@@ -306,6 +306,7 @@ they do not change a decision above. Each addition has an ADR:
 | 0030 | `changeDoc` and `writeDoc` on the server, `DocCache` and `IndexedDBDocCache`, `TrackedSharedMap`. |
 | 0031 | `mapSource` and `boardMove` of the Lattice entry: Lattice rows on a shared map, with write back.  |
 | 0033 | WebRTC: the `signal` frame (protocol version 2), the call core, the trust of data channels.       |
+| 0042 | Document kinds on records: `records`, a string rank, the tree read rule, `dovetail:meta` kind.  |
 
 ## Each server speaks each transport (2026-12-11)
 
