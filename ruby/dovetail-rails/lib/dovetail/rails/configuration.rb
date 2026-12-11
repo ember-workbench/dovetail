@@ -39,10 +39,22 @@ module Dovetail
       # False sends no notification for a mention or a reply. Default true.
       attr_accessor :comment_notify
 
+      # The store of `Dovetail::Rails.ai`. Default: `CacheAiStore` on `Rails.cache`.
+      attr_accessor :ai_store
+      # The shortest time in seconds between two messages with new text of one response.
+      # Default 0.05.
+      attr_accessor :ai_throttle
+      # A proc that gets `(user, response)` and says if the user can stop a response that another
+      # user asked for. Default: no other user can.
+      attr_accessor :ai_cancel
+      # The provider of the model, for the OpenTelemetry span: `anthropic`, `openai` and more.
+      attr_accessor :ai_provider
+
       def initialize
         @endpoint_workers = 4
         @lock_ttl = 30
         @comment_notify = true
+        @ai_throttle = 0.05
         # A broadcast goes through ActionCable, so it reaches the members in each process.
         @fanout = CableFanout.new
         # The cursors come from Rails.cache, so each process gives the same cursors.

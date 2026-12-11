@@ -38,6 +38,7 @@ def application(fallback: Any = None) -> Any:
                 socketio=made["socketio"],
                 locks=_keeper,
                 comments=_board,
+                ai=_responses,
             )
         elif fallback is not None:
             made["app"].fallback = fallback
@@ -54,6 +55,12 @@ def _board() -> Any:
     from .comments import board
 
     return board()
+
+
+def _responses() -> Any:
+    from .ai import responses
+
+    return responses()
 
 
 def loop() -> asyncio.AbstractEventLoop | None:

@@ -18,7 +18,7 @@ export interface JobServer<U extends User = User> {
 
 /** A span of OpenTelemetry, as far as the tracker uses it. */
 export interface OtelSpan {
-  setAttribute(key: string, value: string | number | boolean): unknown
+  setAttribute(key: string, value: string | number | boolean | string[]): unknown
   recordException(error: Error): unknown
   setStatus(status: { code: number; message?: string }): unknown
   end(): void
@@ -36,7 +36,7 @@ export interface OtelApi {
     ): {
       startActiveSpan<T>(
         name: string,
-        options: { attributes?: Record<string, string | number | boolean> },
+        options: { attributes?: Record<string, string | number | boolean | string[]> },
         context: never,
         run: (span: OtelSpan) => T,
       ): T

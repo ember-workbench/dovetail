@@ -112,6 +112,7 @@
     "type": "addon",
     "main": "addon-main.cjs",
     "app-js": {
+      "./components/dovetail/ai-response.js": "./dist/_app_/components/dovetail/ai-response.js",
       "./components/dovetail/audit-trail.js": "./dist/_app_/components/dovetail/audit-trail.js",
       "./components/dovetail/avatar-stack.js": "./dist/_app_/components/dovetail/avatar-stack.js",
       "./components/dovetail/comments.js": "./dist/_app_/components/dovetail/comments.js",

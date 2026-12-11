@@ -64,3 +64,15 @@ export type {
   RecordComments,
   RecordCommentsOptions,
 } from './comments'
+export { MemoryAiStore, aiResponses } from './ai'
+export type {
+  AiResponseEnd,
+  AiResponseHandle,
+  AiResponseInit,
+  AiResponses,
+  AiResponsesOptions,
+  AiServer,
+  AiStore,
+  AiWork,
+  StoredAiResponse,
+} from './ai'

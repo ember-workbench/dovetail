@@ -287,6 +287,29 @@ resolved threads. A comment is a `comment` resource in the store feed, in the ro
 - The `authorize` hook decides who reads (`join`) and who writes (`write`) the comment room.
 - Only the author changes and deletes a comment, or a user of the `canModerate` rule.
 
+## Streamed AI responses
+
+The server reads the stream of a model, and the members of a room see the text as it comes. A
+response is an `ai-response` resource in the store feed. The module calls no provider: the
+code of the app reads the stream and gives each piece of text to the response.
+
+- Node: `const ai = aiResponses(server)` of `@dovetail-ts/server`, then
+  `ai.stream({ rooms, model, requester: user }, async response => { response.append(text) })`.
+  Give `response.signal` to the call of the provider. Mount `request => ai.fetch(request)` at
+  `/dovetail/ai`.
+- Rails: `Dovetail::Rails.ai.stream(rooms:, model:, requester:) { |response| response << text }`.
+  `Dovetail::Rails.app` serves `POST /dovetail/ai`.
+- Django: `async with ai.astream(rooms=..., model=..., requester=user) as response:` and
+  `await response.append(text)`, of `dovetail_django.ai`. Sync code uses `ai.stream`.
+- Ember: `ai: { url: '/dovetail/ai' }` in `configure()`, then
+  `answers = this.dovetail.aiResponses(this, room)` and, for each of `answers.responses`,
+  `<Dovetail::AiResponse @response={{response}} @onCancel={{fn this.answers.cancel response.id}} />`.
+- The user that asked can stop a response, or a user of the `canCancel` rule. After a cancel,
+  `append` raises (Ruby, Python) or `response.signal` aborts (Node).
+- A message of a response in work has only the new text (`delta`). `mergeAiResponse` of
+  `@dovetail-ts/protocol` puts the text together, and `LiveAiResponses` uses it.
+- Show the text as text, never as HTML.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and

@@ -33,6 +33,8 @@ import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
 import { LiveAudit } from '../audit.ts'
+import { LiveAiResponses } from '../ai.ts'
+import type { LiveAiResponsesOptions } from '../ai.ts'
 import { LiveComments } from '../comments.ts'
 import type { LiveCommentsOptions } from '../comments.ts'
 import { LiveLock } from '../locks.ts'
@@ -86,6 +88,11 @@ export interface DovetailConfig {
    * `fetch` when the requests do not use the global one. `comments()` needs it.
    */
   comments?: Pick<LiveCommentsOptions, 'url' | 'fetch'>
+  /**
+   * The streamed AI responses: the URL of the AI endpoint of the server (as `/dovetail/ai`), and
+   * `fetch` when the requests do not use the global one. Only the Stop button needs it.
+   */
+  ai?: Pick<LiveAiResponsesOptions, 'url' | 'fetch'>
 }
 
 /** The options of `doc()`. */
@@ -243,6 +250,21 @@ export default class DovetailService extends Service {
     const live = new LiveComments(this.#connection(), target, {
       ...config.comments,
       userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The AI responses of one or more rooms, live, until `owner` is destroyed. A server sends them
+   * (`aiResponses`), and `<Dovetail::AiResponse>` shows each one. Set `ai.url` in `configure()`
+   * to let a user stop a response.
+   */
+  aiResponses(owner: object, rooms: string | readonly string[]): LiveAiResponses {
+    const config = this.#configured()
+    const live = new LiveAiResponses(this.#connection(), rooms, {
+      ...config.ai,
       ...(config.getToken ? { getToken: config.getToken } : {}),
     })
     registerDestructor(owner, () => live.destroy())

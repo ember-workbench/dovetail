@@ -51,3 +51,19 @@ export {
 export type { CommentAction, CommentAttributes, CommentResource } from './comments'
 export { LOCK_ACTIONS, LOCK_TYPE, isLock, lockId, lockRoom } from './locks'
 export type { LockAction, LockAttributes, LockResource } from './locks'
+export {
+  AI_RESPONSE_ACTIONS,
+  AI_RESPONSE_STATES,
+  AI_RESPONSE_TYPE,
+  aiRoom,
+  isAiFinished,
+  isAiResponse,
+  mergeAiResponse,
+} from './ai'
+export type {
+  AiResponseAction,
+  AiResponseAttributes,
+  AiResponseResource,
+  AiResponseState,
+  AiUsage,
+} from './ai'

@@ -8,6 +8,7 @@ require_relative "rails/configuration"
 require_relative "rails/cache_feed_log"
 require_relative "rails/cache_job_store"
 require_relative "rails/cache_lock_store"
+require_relative "rails/cache_ai_store"
 require_relative "rails/model_locks"
 require_relative "rails/model_comments"
 require_relative "rails/cable_fanout"
@@ -123,17 +124,29 @@ module Dovetail
         end
       end
 
+      # The streamed AI responses of this process (`Dovetail::Ai::Responses`). The responses are
+      # in `Rails.cache`, so a job worker can write a response that a web process serves.
+      #
+      #   Dovetail::Rails.ai.stream(rooms: "chat:#{chat.id}", requester: user) { |response| response << text }
+      def ai
+        HUB_LOCK.synchronize do
+          @ai ||= Dovetail::Ai::Responses.new(server, store: config.ai_store || CacheAiStore.new(::Rails.cache),
+                                                      throttle: config.ai_throttle, can_cancel: config.ai_cancel,
+                                                      provider: config.ai_provider)
+        end
+      end
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
       # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
       # endpoint (`/sse`), the notification endpoints (`/notifications`), the record locks
-      # (`/locks`) and the comments (`/comments`). Mount it in the
+      # (`/locks`), the comments (`/comments`) and the AI responses (`/ai`). Mount it in the
       # routes: `mount Dovetail::Rails.app => "/dovetail"`.
       def app
         @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }),
-                         Dovetail::CommentsApp.new(-> { comments }))
+                         Dovetail::CommentsApp.new(-> { comments }), Dovetail::AiApp.new(-> { ai }))
       end
 
       # The WebSocket and SSE connections of this process. It starts on first use.
@@ -156,6 +169,8 @@ module Dovetail
         @locks = nil
         @comments&.stop
         @comments = nil
+        @ai&.stop
+        @ai = nil
         @server = nil
         @config = nil
       end

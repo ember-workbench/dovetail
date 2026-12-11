@@ -1,5 +1,6 @@
 // The harnesses of the components of `@dovetail-ts/ember`.
 export { AvatarStackHarness, LiveCursorsHarness, TypingHarness } from './ember/presence'
+export { AiResponseHarness } from './ember/ai'
 export { AuditEventHarness, AuditTrailHarness } from './ember/audit'
 export { FieldPresenceHarness, PresenceFieldHarness, RecordLockHarness } from './ember/locks'
 export { CommentHarness, CommentThreadHarness, CommentsHarness } from './ember/comments'

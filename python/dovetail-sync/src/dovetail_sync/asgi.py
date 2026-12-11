@@ -7,6 +7,7 @@
 - ``GET /notifications`` and ``POST /notifications/read-all``: the notification endpoints.
 - ``POST /locks``: the record locks, when the app has a keeper.
 - ``POST /comments``: the comments, when the app has a board.
+- ``POST /ai``: the cancel of a streamed AI response, when the app has the responses.
 
 The app runs under each ASGI server (Uvicorn, Daphne, Hypercorn) and in each ASGI framework
 (Django, Starlette, FastAPI).
@@ -231,7 +232,8 @@ class DovetailASGI:
     ASGI app of Django. ``locks`` is the keeper of the record locks (``dovetail_sync.locks.Keeper``),
     or a function that gives it: the app then serves ``POST /locks``. ``comments`` is the board of
     the comments (``dovetail_sync.comments.Board``), or a function that gives it: the app then
-    serves ``POST /comments``.
+    serves ``POST /comments``. ``ai`` is the streamed AI responses (``dovetail_sync.ai.Responses``),
+    or a function that gives them: the app then serves ``POST /ai``.
     ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
@@ -247,12 +249,14 @@ class DovetailASGI:
         socketio: bool | dict[str, Any] = True,
         locks: Any = None,
         comments: Any = None,
+        ai: Any = None,
     ) -> None:
         self.server = server
         self.path = path.rstrip("/")
         self.fallback = fallback
         self.locks = locks
         self.comments = comments
+        self.ai = ai
         self.hub = Hub(server, limits, bus)
         self._socketio: ASGIApp | None = None
         if socketio is not False:
@@ -290,6 +294,8 @@ class DovetailASGI:
                 return await self._locks(scope, receive, send)
             if route == "/comments" and self.comments is not None:
                 return await self._comments(scope, receive, send)
+            if route == "/ai" and self.ai is not None:
+                return await self._ai(scope, receive, send)
             if route in ("/ws", "/sse", "/notifications", "/notifications/read-all") or not self.fallback:
                 return await _error(
                     send,
@@ -450,6 +456,11 @@ class DovetailASGI:
         from .comments import MAX_REQUEST
 
         await self._module(self.comments, MAX_REQUEST, scope, receive, send)
+
+    async def _ai(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from .ai import MAX_BODY
+
+        await self._module(self.ai, MAX_BODY, scope, receive, send)
 
     async def _module(self, module: Any, most: int, scope: Scope, receive: Receive, send: Send) -> None:
         """The HTTP endpoint of a module: it reads the body, and the module gives the answer."""
