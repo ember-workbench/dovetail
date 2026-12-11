@@ -23,8 +23,17 @@ module Dovetail
       # Default: a name with `password`, `secret`, `token` or `key`.
       attr_accessor :audit_redact
 
+      # The store of `Dovetail::Rails.locks`. Default: `CacheLockStore` on `Rails.cache`.
+      attr_accessor :lock_store
+      # The seconds that a record lock lasts with no renew. Default 30.
+      attr_accessor :lock_ttl
+      # A proc that gets `(user, lock)` and says if the user can take the lock from its holder.
+      # Default: no user can.
+      attr_accessor :lock_take_over
+
       def initialize
         @endpoint_workers = 4
+        @lock_ttl = 30
         # A broadcast goes through ActionCable, so it reaches the members in each process.
         @fanout = CableFanout.new
         # The cursors come from Rails.cache, so each process gives the same cursors.

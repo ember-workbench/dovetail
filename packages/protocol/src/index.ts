@@ -40,3 +40,5 @@ export type { ClientTransport, CloseInfo, ServerTransport, Transport } from './t
 export { PROTOCOL_VERSION, SIGNAL_VERSION, SUPPORTED_VERSIONS, negotiateVersion } from './version'
 export { AUDIT_TYPE, auditCanonical, auditRoom, isAuditEvent } from './audit'
 export type { AuditAttributes, AuditChange, AuditResource } from './audit'
+export { LOCK_ACTIONS, LOCK_TYPE, isLock, lockId, lockRoom } from './locks'
+export type { LockAction, LockAttributes, LockResource } from './locks'

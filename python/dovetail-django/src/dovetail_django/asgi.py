@@ -8,9 +8,9 @@
 
     application = application(get_asgi_application())
 
-It serves ``/dovetail/ws``, ``/dovetail/sse``, ``/dovetail/socket.io`` and
-``/dovetail/notifications``. Each other path goes to the app that you give, as the Django app or
-the router of Django Channels.
+It serves ``/dovetail/ws``, ``/dovetail/sse``, ``/dovetail/socket.io``,
+``/dovetail/notifications`` and ``/dovetail/locks``. Each other path goes to the app that you
+give, as the Django app or the router of Django Channels.
 """
 
 from __future__ import annotations

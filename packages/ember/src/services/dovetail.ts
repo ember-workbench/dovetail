@@ -28,11 +28,13 @@ import type {
   SyncClientOptions,
 } from '@dovetail-ts/core'
 import type { DocCache, DocEngine, DocStorage } from '@dovetail-ts/crdt'
-import type { StoreOp } from '@dovetail-ts/protocol'
+import type { ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
 import { LiveAudit } from '../audit.ts'
+import { LiveLock } from '../locks.ts'
+import type { LiveLockOptions } from '../locks.ts'
 import { LiveJobs } from '../jobs.ts'
 
 /** The presence timings: the options of `PresenceRoom` without the room and the user. */
@@ -72,6 +74,11 @@ export interface DovetailConfig {
   sync?: Omit<SyncClientOptions, 'connection' | 'sink' | 'queue'>
   /** The timings of each presence room. */
   presence?: PresenceTimings
+  /**
+   * The record locks: the URL of the lock endpoint of the server (as `/dovetail/locks`), and
+   * `fetch` when the requests do not use the global one. `recordLock()` needs it.
+   */
+  recordLocks?: Pick<LiveLockOptions, 'url' | 'fetch' | 'clock'>
 }
 
 /** The options of `doc()`. */
@@ -197,6 +204,24 @@ export default class DovetailService extends Service {
   /** Puts the store feed of `room` in the store until `owner` is destroyed. */
   subscribe(owner: object, room: string): void {
     registerDestructor(owner, this.#sync().subscribe(room))
+  }
+
+  /**
+   * The lock of one record, live, until `owner` is destroyed. It gives the lock back then, when
+   * the local user has it. A server keeps the locks (`recordLocks`), and `<Dovetail::RecordLock>`
+   * shows the lock. Set `recordLocks.url` in `configure()` first.
+   */
+  recordLock(owner: object, target: ResourceIdentifier): LiveLock {
+    const config = this.#configured()
+    if (!config.recordLocks)
+      throw new Error('Dovetail: set `recordLocks.url` in configure() before recordLock().')
+    const live = new LiveLock(this.#connection(), target, {
+      ...config.recordLocks,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
   }
 
   /**

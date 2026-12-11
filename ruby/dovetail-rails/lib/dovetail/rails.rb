@@ -7,6 +7,8 @@ require "concurrent"
 require_relative "rails/configuration"
 require_relative "rails/cache_feed_log"
 require_relative "rails/cache_job_store"
+require_relative "rails/cache_lock_store"
+require_relative "rails/model_locks"
 require_relative "rails/cable_fanout"
 require_relative "rails/model"
 require_relative "rails/audited"
@@ -84,14 +86,37 @@ module Dovetail
       # Runs the block with `actor` as the actor of the audit events that the models make.
       def with_actor(actor, &) = Current.set(actor: actor, &)
 
+      # The record locks of this process (`Dovetail::Locks::Keeper`). The locks are in
+      # `Rails.cache`, so each process sees the same locks. A record can be a model.
+      #
+      #   Dovetail::Rails.locks.acquire(note, current_user)
+      def locks
+        HUB_LOCK.synchronize do
+          @locks ||= ModelLocks.new(server, store: config.lock_store || CacheLockStore.new(::Rails.cache),
+                                            ttl: config.lock_ttl, can_take_over: config.lock_take_over)
+        end
+      end
+
+      # Raises `Dovetail::Rails::Locked` unless `user` has the lock of `record`. Call it before a
+      # write of the record:
+      #
+      #   rescue_from(Dovetail::Rails::Locked) { |error| render json: error.as_json, status: :locked }
+      #   def update = Dovetail::Rails.lock!(@note, current_user) && @note.update!(note_params)
+      def lock!(record, user)
+        return true if locks.held_by?(record, user)
+
+        raise Locked, locks.get(record)
+      end
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
-      # The routes of Dovetail as one Rack app (ADR 0032): the WebSocket endpoint (`/ws`), the SSE
-      # endpoint (`/sse`) and the notification endpoints (`/notifications`). Mount it in the
+      # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
+      # endpoint (`/sse`), the notification endpoints (`/notifications`) and the record locks
+      # (`/locks`). Mount it in the
       # routes: `mount Dovetail::Rails.app => "/dovetail"`.
-      def app = @app ||= App.new(-> { hub }, notifications_app)
+      def app = @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }))
 
       # The WebSocket and SSE connections of this process. It starts on first use.
       def hub
@@ -110,6 +135,7 @@ module Dovetail
         @sweeper = nil
         @jobs = nil
         @audit = nil
+        @locks = nil
         @server = nil
         @config = nil
       end

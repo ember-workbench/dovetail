@@ -53,6 +53,34 @@ export const messages = {
     id: 'dovetail.dead-letters.emptyDescription',
     message: 'The server accepted each change.',
   },
+  lockLabel: { id: 'dovetail.lock.label', message: 'The lock of this record' },
+  lockFree: { id: 'dovetail.lock.free', message: 'No user edits this record.' },
+  lockMine: {
+    id: 'dovetail.lock.mine',
+    message: 'You edit this record. Other users cannot change it.',
+  },
+  lockTheirs: { id: 'dovetail.lock.theirs', message: '{name} edits this record.' },
+  lockTheirsNoName: {
+    id: 'dovetail.lock.theirsNoName',
+    message: 'Another user edits this record.',
+  },
+  lockLost: { id: 'dovetail.lock.lost', message: '{name} took the lock from you.' },
+  lockLostNoName: {
+    id: 'dovetail.lock.lostNoName',
+    message: 'Another user took the lock from you.',
+  },
+  lockEdit: { id: 'dovetail.lock.edit', message: 'Edit' },
+  lockDone: { id: 'dovetail.lock.done', message: 'Done' },
+  lockTakeOver: { id: 'dovetail.lock.takeOver', message: 'Take over' },
+  lockError: {
+    id: 'dovetail.lock.error',
+    message: 'The lock request failed: {error}',
+  },
+  fieldPresenceLabel: {
+    id: 'dovetail.field-presence.label',
+    message: 'In this field: {names}',
+    description: 'The names of the other users whose cursor is in a form field.',
+  },
   auditLabel: { id: 'dovetail.audit.label', message: 'Audit trail' },
   auditEmptyTitle: { id: 'dovetail.audit.emptyTitle', message: 'No events yet' },
   auditEmptyDescription: {

@@ -377,6 +377,14 @@ class Server:
         )
         return cursor
 
+    async def allows(self, user: Any, room: str, action: str) -> bool:
+        """True when ``user`` can do ``action`` (``"join"`` or ``"write"``) in ``room``.
+
+        It is the rule of the per-user rooms, then the host ``authorize`` hook. A module with an
+        HTTP endpoint uses it.
+        """
+        return await self._allowed(user, room, action)
+
     async def _allowed(self, user: Any, room: str, action: str) -> bool:
         if protocol.is_user_room(room) and (user is None or room != protocol.user_room(user_id_of(user))):
             return False

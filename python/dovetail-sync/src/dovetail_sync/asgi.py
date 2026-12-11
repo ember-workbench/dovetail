@@ -5,6 +5,7 @@
   ``Dovetail-Connection`` header, and has the ``Authorization`` header of the stream.
 - ``/socket.io``: the Socket.IO endpoint, with the ``socketio`` extra (python-socketio).
 - ``GET /notifications`` and ``POST /notifications/read-all``: the notification endpoints.
+- ``POST /locks``: the record locks, when the app has a keeper.
 
 The app runs under each ASGI server (Uvicorn, Daphne, Hypercorn) and in each ASGI framework
 (Django, Starlette, FastAPI).
@@ -226,7 +227,9 @@ class DovetailASGI:
         # uvicorn module:app
 
     ``path`` is the path of the routes. ``fallback`` is the ASGI app for each other path, as the
-    ASGI app of Django. ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
+    ASGI app of Django. ``locks`` is the keeper of the record locks (``dovetail_sync.locks.Keeper``),
+    or a function that gives it: the app then serves ``POST /locks``.
+    ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
 
@@ -239,10 +242,12 @@ class DovetailASGI:
         limits: dict[str, int] | None = None,
         bus: Bus | None = None,
         socketio: bool | dict[str, Any] = True,
+        locks: Any = None,
     ) -> None:
         self.server = server
         self.path = path.rstrip("/")
         self.fallback = fallback
+        self.locks = locks
         self.hub = Hub(server, limits, bus)
         self._socketio: ASGIApp | None = None
         if socketio is not False:
@@ -276,6 +281,8 @@ class DovetailASGI:
                 return await self._notifications(scope, send)
             if (method, route) == ("POST", "/notifications/read-all"):
                 return await self._read_all(scope, send)
+            if route == "/locks" and self.locks is not None:
+                return await self._locks(scope, receive, send)
             if route in ("/ws", "/sse", "/notifications", "/notifications/read-all") or not self.fallback:
                 return await _error(
                     send,
@@ -426,6 +433,21 @@ class DovetailASGI:
             await send({"type": "http.response.start", "status": 202, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
         await _error(send, status, "Not found" if status == 404 else "Forbidden")
+
+    async def _locks(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from .locks import MAX_BODY
+
+        keeper = self.locks() if callable(self.locks) else self.locks
+        body = b""
+        while len(body) <= MAX_BODY:
+            event = await receive()
+            if event["type"] != "http.request":
+                return
+            body += event.get("body", b"")
+            if not event.get("more_body"):
+                break
+        status, answer = await keeper.handle(scope["method"], _header(scope, b"authorization"), body)
+        await _json(send, status, answer)
 
     async def _user(self, scope: Scope) -> Any:
         header = _header(scope, b"authorization")

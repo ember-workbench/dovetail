@@ -7,6 +7,7 @@ require_relative "dovetail/server"
 require_relative "dovetail/notifications_app"
 require_relative "dovetail/jobs"
 require_relative "dovetail/audit"
+require_relative "dovetail/locks"
 
 # Real-time and offline sync. See https://ember-workbench.dev/dovetail/.
 module Dovetail

@@ -3,6 +3,7 @@
 import { Connection, DocSession } from '@dovetail-ts/core'
 import type { DeadLetter, PresencePeer, PresenceStatus, PresenceUser } from '@dovetail-ts/core'
 import { MemoryDocStorage } from '@dovetail-ts/crdt'
+import type { JsonObject } from '@dovetail-ts/crdt'
 import { yjsEngine } from '@dovetail-ts/crdt-yjs'
 import { LiveDoc } from '@dovetail-ts/ember'
 import type { PresenceSource } from '@dovetail-ts/ember'
@@ -19,7 +20,11 @@ export interface PeerSpec {
   status?: PresenceStatus
   typing?: boolean
   pointer?: { x: number; y: number }
+  /** The form field that has the focus of the peer. */
+  field?: string
 }
+
+const extraOf = (spec: PeerSpec): JsonObject => (spec.field ? { field: spec.field } : {})
 
 /** A presence with Ana as the local user, and a peer for each spec. */
 export function room(...specs: PeerSpec[]): PresenceSource {
@@ -33,7 +38,7 @@ export function room(...specs: PeerSpec[]): PresenceSource {
     status: spec.status ?? 'online',
     typing: spec.typing ?? false,
     pointer: spec.pointer ?? null,
-    extra: {},
+    extra: extraOf(spec),
   }))
   return {
     state: {

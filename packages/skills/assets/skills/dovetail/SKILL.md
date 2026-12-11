@@ -248,6 +248,26 @@ The events of a record are a hash chain, and the value of a secret field is `[re
   `<Dovetail::AuditTrail @events={{this.audit.events}} @broken={{this.audit.broken}} />`.
 - `verify(target)` on the server checks the chain of a record.
 
+## Record locks and field presence
+
+For a record that one user edits at a time, the server keeps a lock, and the members of the
+lock room (`lock:<type>:<id>`) see who has it. A lock is a `record-lock` resource in the store
+feed. It lasts 30 seconds, and the client of the holder renews it.
+
+- Rails: `mount Dovetail::Rails.app => "/dovetail"` serves `POST /dovetail/locks`. Before a
+  write, call `Dovetail::Rails.lock!(record, current_user)`. It raises `Dovetail::Rails::Locked`.
+- Django: the ASGI app serves `POST /dovetail/locks`. Before a write, call
+  `locks.require(record, request.user)` of `dovetail_django.locks`. It raises `locks.Locked`.
+- Node: `const locks = recordLocks(server)` of `@dovetail-ts/server`, then mount
+  `request => locks.fetch(request)` at `/dovetail/locks`. Before a write, check
+  `await locks.heldBy(target, user)`.
+- Ember: `recordLocks: { url: '/dovetail/locks' }` in `configure()`, then
+  `lock = this.dovetail.recordLock(this, { type: 'note', id })` and
+  `<Dovetail::RecordLock @lock={{this.lock}} />`. Enable the form with `lock.isMine`.
+- The lock in the browser is a help for the user. The server must check the lock.
+- Field presence needs no server code: `{{presenceField this.presence "title"}}` on the input,
+  and `<Dovetail::FieldPresence @presence={{this.presence}} @field="title" />` next to its label.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and

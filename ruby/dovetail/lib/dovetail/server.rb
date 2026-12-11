@@ -159,6 +159,10 @@ module Dovetail
       nil
     end
 
+    # True when `user` can do `action` (`"join"` or `"write"`) in `room`: the rule of the
+    # per-user rooms, then the host `authorize` hook. A module with an HTTP endpoint uses it.
+    def allows?(user, room, action) = allowed?(user, room, action)
+
     # Sends a JSON:API document to the store feed of a room. Gives the cursor after it.
     # Adds a snapshot provider: a block that gets `(room, user)` and gives the documents that are
     # the state of the room now, or nil. A member that joins a room with no `since`, or that

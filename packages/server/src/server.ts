@@ -723,6 +723,14 @@ export class DovetailServer<U extends User = User> {
       if (member !== except) member.send(message)
   }
 
+  /**
+   * True when `user` can do `action` in `room`: the rule of the per-user rooms, then the host
+   * `authorize` hook. A module with an HTTP endpoint uses it.
+   */
+  allows(user: U | null, room: string, action: RoomAction): Promise<boolean> {
+    return this.#allowed(user, room, action)
+  }
+
   async #allowed(user: U | null, room: string, action: RoomAction): Promise<boolean> {
     if (isUserRoom(room) && (user === null || room !== userRoom(user.id))) return false
     if (!this.#options.authorize) return true
