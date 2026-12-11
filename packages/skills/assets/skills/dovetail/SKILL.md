@@ -336,6 +336,27 @@ has the body or a secret.
 - The outbox sends only to a public `https` URL by default. The rule reads the host name only.
 - No user can ask for a retry until the host gives the `canManage` rule.
 
+## Live dashboard tiles
+
+The server sets the numbers of a dashboard, and the users who look at it see each change. A
+tile is a `tile` resource in the store feed, in the room `dashboard:<name>`. The app pushes
+each value: the board does not read a database.
+
+- Node: `const board = tiles(server)` of `@dovetail-ts/server`, then
+  `await board.set('orders', { dashboard: 'sales', label: 'Orders today', value: 1204 })`,
+  `await board.increment('orders')` and `await board.set('latency', { value: 840, status: 'warn' })`.
+- Rails: `Dovetail::Rails.tiles.set("orders", dashboard: "sales", label: "Orders today", value: 1204)`
+  and `Dovetail::Rails.tiles.increment("orders")`. The tiles are in `Rails.cache`.
+- Django: `tiles.set("orders", dashboard="sales", label="Orders today", value=1204)` and
+  `tiles.increment("orders")` of `dovetail_django.tiles` (`aset`, `aincrement` in async code).
+- Ember: `board = this.dovetail.tiles(this, tileRoom('sales'))` and
+  `<Dovetail::TileGrid @tiles={{this.board.tiles}} />`. `@format` gives the text of a number.
+- A tile sends at most one message in each second, and the last value always goes out.
+- `previous` and `status` come from the app. The tile shows the change from `previous`.
+- With a shared cache, `increment` from two processes at one instant can lose a change. For an
+  exact counter, count in the database and call `set`.
+- Each number is also a point of the OpenTelemetry gauge `dovetail.tile.value`.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and

@@ -197,6 +197,28 @@ export const messages = {
     message: 'Work that takes a long time shows here.',
   },
   jobListDismiss: { id: 'dovetail.job-list.dismiss', message: 'Clear finished' },
+  tileOk: { id: 'dovetail.tile.ok', message: 'OK' },
+  tileWarn: { id: 'dovetail.tile.warn', message: 'Warning' },
+  tileCritical: { id: 'dovetail.tile.critical', message: 'Critical' },
+  tileStatus: {
+    id: 'dovetail.tile.status',
+    message: '{label}: {status}',
+    description:
+      'A screen reader says it when the status of a tile changes, as "Latency: Warning".',
+  },
+  tileUp: {
+    id: 'dovetail.tile.up',
+    message: 'Up {change} from the value before',
+    description: 'The change of a number on a dashboard, as "Up 12 from the value before".',
+  },
+  tileDown: { id: 'dovetail.tile.down', message: 'Down {change} from the value before' },
+  tileFlat: { id: 'dovetail.tile.flat', message: 'No change from the value before' },
+  tileGridLabel: { id: 'dovetail.tile-grid.label', message: 'Dashboard' },
+  tileGridEmptyTitle: { id: 'dovetail.tile-grid.emptyTitle', message: 'No tiles' },
+  tileGridEmptyDescription: {
+    id: 'dovetail.tile-grid.emptyDescription',
+    message: 'The numbers of this dashboard show here.',
+  },
   webhookLogLabel: { id: 'dovetail.webhook.label', message: 'Webhook deliveries' },
   webhookIn: {
     id: 'dovetail.webhook.in',

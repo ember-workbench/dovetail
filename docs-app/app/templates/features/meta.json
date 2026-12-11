@@ -15,6 +15,7 @@
     "comments",
     "ai",
     "webhooks",
+    "tiles",
     "transports",
     "hosted-adapters",
     "auth-hooks"

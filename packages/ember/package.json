@@ -126,6 +126,8 @@
       "./components/dovetail/presence.js": "./dist/_app_/components/dovetail/presence.js",
       "./components/dovetail/record-lock.js": "./dist/_app_/components/dovetail/record-lock.js",
       "./components/dovetail/sync-status.js": "./dist/_app_/components/dovetail/sync-status.js",
+      "./components/dovetail/tile-grid.js": "./dist/_app_/components/dovetail/tile-grid.js",
+      "./components/dovetail/tile.js": "./dist/_app_/components/dovetail/tile.js",
       "./components/dovetail/typing.js": "./dist/_app_/components/dovetail/typing.js",
       "./components/dovetail/webhook-log.js": "./dist/_app_/components/dovetail/webhook-log.js",
       "./services/dovetail.js": "./dist/_app_/services/dovetail.js"

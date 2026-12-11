@@ -17,6 +17,11 @@ module Dovetail
       # The store of `Dovetail::Rails.jobs`. Default: `CacheJobStore` on `Rails.cache`.
       attr_accessor :job_store
 
+      # The store of `Dovetail::Rails.tiles`. Default: `CacheTileStore` on `Rails.cache`.
+      attr_accessor :tile_store
+      # The shortest time in seconds between two messages of one tile. Default: 1.
+      attr_accessor :tile_throttle
+
       # The store of `Dovetail::Rails.audit`. Default: `RecordAuditStore`, in the database.
       attr_accessor :audit_store
       # The fields whose values do not go into an audit event: a list of names, or a proc.

@@ -41,6 +41,7 @@ import type { LiveCommentsOptions } from '../comments.ts'
 import { LiveLock } from '../locks.ts'
 import type { LiveLockOptions } from '../locks.ts'
 import { LiveJobs } from '../jobs.ts'
+import { LiveTiles } from '../tiles.ts'
 import { LiveWebhooks } from '../webhooks.ts'
 import type { LiveWebhooksOptions } from '../webhooks.ts'
 
@@ -285,6 +286,17 @@ export default class DovetailService extends Service {
    */
   audit(owner: object, rooms: string | readonly string[]): LiveAudit {
     const live = new LiveAudit(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The tiles of one or more rooms, live, until `owner` is destroyed. A server sets them
+   * (`tiles`), and `<Dovetail::TileGrid>` shows them. The room of a dashboard is
+   * `tileRoom('sales')` of `@dovetail-ts/protocol`.
+   */
+  tiles(owner: object, rooms: string | readonly string[]): LiveTiles {
+    const live = new LiveTiles(this.#connection(), rooms)
     registerDestructor(owner, () => live.destroy())
     return live
   }

@@ -7,6 +7,7 @@ require "concurrent"
 require_relative "rails/configuration"
 require_relative "rails/cache_feed_log"
 require_relative "rails/cache_job_store"
+require_relative "rails/cache_tile_store"
 require_relative "rails/cache_lock_store"
 require_relative "rails/cache_ai_store"
 require_relative "rails/model_locks"
@@ -183,8 +184,23 @@ module Dovetail
       HUB_LOCK = Mutex.new
       private_constant :HUB_LOCK
 
+      # The dashboard tiles of this process (`Dovetail::Tiles::Board`): live numbers for the
+      # members of a dashboard. The tiles are in `Rails.cache`, so a job worker and a web
+      # process see the same tiles.
+      #
+      #   Dovetail::Rails.tiles.set("orders", dashboard: "sales", label: "Orders today", value: 120)
+      #   Dovetail::Rails.tiles.increment("orders")
+      def tiles
+        HUB_LOCK.synchronize do
+          @tiles ||= Dovetail::Tiles::Board.new(server, store: config.tile_store || CacheTileStore.new(::Rails.cache),
+                                                        throttle: config.tile_throttle || 1)
+        end
+      end
+
       # Forgets the server and the configuration. For tests.
       def reset!
+        @tiles&.stop
+        @tiles = nil
         @hub&.stop
         @hub = nil
         @app = nil

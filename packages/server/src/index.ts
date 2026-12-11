@@ -103,3 +103,13 @@ export type {
   WebhookRequest,
   WebhookVerifier,
 } from './webhook-signature'
+export { MemoryTileStore, tiles } from './tiles'
+export type {
+  OtelMetricsApi,
+  StoredTile,
+  TileInit,
+  TileServer,
+  TileStore,
+  Tiles,
+  TilesOptions,
+} from './tiles'

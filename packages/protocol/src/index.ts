@@ -84,3 +84,5 @@ export type {
   WebhookDirection,
   WebhookState,
 } from './webhooks'
+export { MAX_TILE_SERIES, TILE_STATUSES, TILE_TYPE, isTile, tileDelta, tileRoom } from './tiles'
+export type { TileAttributes, TileDelta, TileResource, TileStatus } from './tiles'
