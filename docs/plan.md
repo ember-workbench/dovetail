@@ -333,7 +333,7 @@ API, and works with Benchdog. ADR 0030 has the rules and the groundwork.
 | Module                          | Home     | State |
 | ------------------------------- | -------- | ----- |
 | Live job status                 | Dovetail | Done  |
-| Audit trail                     | Dovetail | Open  |
+| Audit trail                     | Dovetail | Done  |
 | Record locks and field presence | Dovetail | Open  |
 | Comments on any record          | Dovetail | Open  |
 | Streamed AI responses           | Dovetail | Open  |

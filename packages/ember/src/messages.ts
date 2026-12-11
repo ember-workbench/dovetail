@@ -53,6 +53,37 @@ export const messages = {
     id: 'dovetail.dead-letters.emptyDescription',
     message: 'The server accepted each change.',
   },
+  auditLabel: { id: 'dovetail.audit.label', message: 'Audit trail' },
+  auditEmptyTitle: { id: 'dovetail.audit.emptyTitle', message: 'No events yet' },
+  auditEmptyDescription: {
+    id: 'dovetail.audit.emptyDescription',
+    message: 'Each change of this record shows here.',
+  },
+  auditSystem: {
+    id: 'dovetail.audit.system',
+    message: 'The system',
+    description: 'The actor of an event that no user did.',
+  },
+  auditTitle: {
+    id: 'dovetail.audit.title',
+    message: '{actor} {action} {target}',
+    description: 'As "Ana updated note 1". The action is a word of the app.',
+  },
+  auditChange: {
+    id: 'dovetail.audit.change',
+    message: '{field}: {before} → {after}',
+    description: 'One changed field of an event, with its value before and after.',
+  },
+  auditNoValue: {
+    id: 'dovetail.audit.noValue',
+    message: 'empty',
+    description: 'In place of a value that is empty.',
+  },
+  auditBroken: {
+    id: 'dovetail.audit.broken',
+    message: 'This event does not match its hash',
+  },
+  auditLoadOlder: { id: 'dovetail.audit.loadOlder', message: 'Load older' },
   jobQueued: { id: 'dovetail.job.queued', message: 'Queued' },
   jobRunning: { id: 'dovetail.job.running', message: 'Running' },
   jobSucceeded: { id: 'dovetail.job.succeeded', message: 'Done' },

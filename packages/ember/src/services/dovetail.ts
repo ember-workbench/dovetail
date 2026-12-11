@@ -32,6 +32,7 @@ import type { StoreOp } from '@dovetail-ts/protocol'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
+import { LiveAudit } from '../audit.ts'
 import { LiveJobs } from '../jobs.ts'
 
 /** The presence timings: the options of `PresenceRoom` without the room and the user. */
@@ -196,6 +197,16 @@ export default class DovetailService extends Service {
   /** Puts the store feed of `room` in the store until `owner` is destroyed. */
   subscribe(owner: object, room: string): void {
     registerDestructor(owner, this.#sync().subscribe(room))
+  }
+
+  /**
+   * The audit events of one or more rooms, live, until `owner` is destroyed. A server records
+   * them (`auditTrail`), and `<Dovetail::AuditTrail>` shows them.
+   */
+  audit(owner: object, rooms: string | readonly string[]): LiveAudit {
+    const live = new LiveAudit(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
   }
 
   /**

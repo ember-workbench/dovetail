@@ -19,3 +19,38 @@ class Notification(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id}: {self.uid}"
+
+
+class AuditEvent(models.Model):
+    """One event of the audit trail (ADR 0030): the JSON:API resource, and its place in the chain."""
+
+    uid = models.CharField(max_length=255, unique=True)
+    target_type = models.CharField(max_length=255)
+    target_id = models.CharField(max_length=255)
+    seq = models.PositiveIntegerField()
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dovetail_audit_events"
+        constraints = (
+            # One event for each place in the chain of a record.
+            models.UniqueConstraint(fields=["target_type", "target_id", "seq"], name="dovetail_a_chain"),
+        )
+
+    def __str__(self) -> str:
+        return f"{self.target_type} {self.target_id} #{self.seq}"
+
+
+class AuditEventRoom(models.Model):
+    """A room of an audit event."""
+
+    room = models.CharField(max_length=255)
+    event = models.ForeignKey(AuditEvent, on_delete=models.CASCADE, related_name="rooms")
+
+    class Meta:
+        db_table = "dovetail_audit_event_rooms"
+        indexes = (models.Index(fields=["room", "event"], name="dovetail_a_room"),)
+
+    def __str__(self) -> str:
+        return f"{self.room}: {self.event_id}"

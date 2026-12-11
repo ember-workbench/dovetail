@@ -1,6 +1,7 @@
 from django.db import models
 
 import dovetail_django
+from dovetail_django import audit
 
 
 class User(models.Model):
@@ -35,3 +36,26 @@ class Comment(models.Model):
 
     def recipients(self):
         return User.objects.exclude(pk=self.author_id).order_by("pk")
+
+
+@audit.audits()
+class Invoice(models.Model):
+    number = models.CharField(max_length=20)
+    state = models.CharField(max_length=20, default="draft")
+    api_token = models.CharField(max_length=40, default="")
+    team = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
+    amount = models.DecimalField(max_digits=8, decimal_places=2, null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+@audit.audits(
+    only=["title"],
+    type="doc",
+    rooms=lambda draft: [f"audit:doc:{draft.pk}", "team:1"],
+    actor=lambda draft: {"type": "user", "id": draft.owner_id},
+    metadata=lambda draft: {"words": len(draft.body.split())},
+)
+class Draft(models.Model):
+    title = models.CharField(max_length=100)
+    body = models.TextField(default="")
+    owner_id = models.CharField(max_length=20, default="")

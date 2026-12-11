@@ -9,6 +9,7 @@ require_relative "rails/cache_feed_log"
 require_relative "rails/cache_job_store"
 require_relative "rails/cable_fanout"
 require_relative "rails/model"
+require_relative "rails/audited"
 require_relative "rails/channel"
 require_relative "rails/endpoints"
 require_relative "rails/app"
@@ -26,6 +27,9 @@ module Dovetail
     autoload :RecordNotificationStore, "dovetail/rails/record_notification_store"
     autoload :NotificationRecord, "dovetail/rails/record_notification_store"
     autoload :TracksJob, "dovetail/rails/tracks_job"
+    autoload :RecordAuditStore, "dovetail/rails/record_audit_store"
+    autoload :AuditEventRecord, "dovetail/rails/record_audit_store"
+    autoload :AuditEventRoomRecord, "dovetail/rails/record_audit_store"
 
     class << self
       def config = @config ||= Configuration.new
@@ -66,6 +70,20 @@ module Dovetail
         end
       end
 
+      # The audit trail of this process (`Dovetail::Audit::Trail`), in the database
+      # (`rails generate dovetail:audit`). A model with `audits_dovetail` records to it.
+      #
+      #   Dovetail::Rails.audit.record(action: "approved", actor: user_ref, target: invoice_ref)
+      def audit
+        HUB_LOCK.synchronize do
+          @audit ||= Dovetail::Audit::Trail.new(server, store: config.audit_store || RecordAuditStore.new,
+                                                        redact: config.audit_redact)
+        end
+      end
+
+      # Runs the block with `actor` as the actor of the audit events that the models make.
+      def with_actor(actor, &) = Current.set(actor: actor, &)
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
@@ -91,6 +109,7 @@ module Dovetail
         @sweeper&.shutdown
         @sweeper = nil
         @jobs = nil
+        @audit = nil
         @server = nil
         @config = nil
       end
@@ -99,7 +118,10 @@ module Dovetail
     # Loads Dovetail into a Rails app.
     class Railtie < ::Rails::Railtie
       initializer "dovetail.model" do
-        ActiveSupport.on_load(:active_record) { include Dovetail::Rails::Model }
+        ActiveSupport.on_load(:active_record) do
+          include Dovetail::Rails::Model
+          include Dovetail::Rails::Audited
+        end
       end
     end
   end

@@ -112,6 +112,7 @@
     "type": "addon",
     "main": "addon-main.cjs",
     "app-js": {
+      "./components/dovetail/audit-trail.js": "./dist/_app_/components/dovetail/audit-trail.js",
       "./components/dovetail/avatar-stack.js": "./dist/_app_/components/dovetail/avatar-stack.js",
       "./components/dovetail/connection-badge.js": "./dist/_app_/components/dovetail/connection-badge.js",
       "./components/dovetail/dead-letters.js": "./dist/_app_/components/dovetail/dead-letters.js",

@@ -17,6 +17,12 @@ module Dovetail
       # The store of `Dovetail::Rails.jobs`. Default: `CacheJobStore` on `Rails.cache`.
       attr_accessor :job_store
 
+      # The store of `Dovetail::Rails.audit`. Default: `RecordAuditStore`, in the database.
+      attr_accessor :audit_store
+      # The fields whose values do not go into an audit event: a list of names, or a proc.
+      # Default: a name with `password`, `secret`, `token` or `key`.
+      attr_accessor :audit_redact
+
       def initialize
         @endpoint_workers = 4
         # A broadcast goes through ActionCable, so it reaches the members in each process.

@@ -232,6 +232,22 @@ badge, `@status` and `@queued` on the sync status, and `@deadLetters`, `@onRetry
 (`ConnectionBadge`, `SyncStatus`, `DeadLetters`, `AvatarStack`, `Typing`, `LiveCursors`,
 `Presence`).
 
+## Audit trail
+
+The server records who did what to a record, and the members of the audit room
+(`audit:<type>:<id>`) see each event. An event is an `audit-event` resource in the store feed.
+The events of a record are a hash chain, and the value of a secret field is `[redacted]`.
+
+- Rails: `rails generate dovetail:audit`, then `audits_dovetail` in the model, and
+  `Dovetail::Rails::Current.actor = current_user` in a `before_action`.
+- Django: `"dovetail_django.audit.ActorMiddleware"` after the authentication middleware, then
+  `@audit.audits()` of `dovetail_django.audit` on the model.
+- Node: `auditTrail(server, { store })` of `@dovetail-ts/server`, then
+  `audit.record({ action: 'updated', actor, target, changes: { title: ['Plan', 'Plan B'] } })`.
+- Ember: `audit = this.dovetail.audit(this, room)`, then
+  `<Dovetail::AuditTrail @events={{this.audit.events}} @broken={{this.audit.broken}} />`.
+- `verify(target)` on the server checks the chain of a record.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and

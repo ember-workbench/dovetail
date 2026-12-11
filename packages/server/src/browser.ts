@@ -25,6 +25,23 @@ export type {
 } from './stores'
 export { inPageServer } from './in-page'
 export type { InPageNetwork, InPageServer } from './in-page'
+export {
+  AuditConflict,
+  MemoryAuditStore,
+  REDACTED,
+  auditHash,
+  auditTrail,
+  verifyAuditChain,
+} from './audit'
+export type {
+  AuditCheck,
+  AuditInit,
+  AuditPage,
+  AuditServer,
+  AuditStore,
+  AuditTrail,
+  AuditTrailOptions,
+} from './audit'
 export { MemoryJobStore, trackJobs } from './jobs'
 export type {
   JobHandle,

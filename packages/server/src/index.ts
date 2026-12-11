@@ -33,6 +33,23 @@ export { dovetailRoutes, listen, nodeServer } from './http'
 export type { ListenOptions, Listening, NodeServerOptions } from './http'
 export { attachSocketIo } from './socketio'
 export type { AttachSocketIoOptions, SocketIoServerOptions } from './socketio'
+export {
+  AuditConflict,
+  MemoryAuditStore,
+  REDACTED,
+  auditHash,
+  auditTrail,
+  verifyAuditChain,
+} from './audit'
+export type {
+  AuditCheck,
+  AuditInit,
+  AuditPage,
+  AuditServer,
+  AuditStore,
+  AuditTrail,
+  AuditTrailOptions,
+} from './audit'
 export { MemoryJobStore, trackJobs } from './jobs'
 export type {
   JobHandle,
