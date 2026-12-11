@@ -48,6 +48,27 @@ def loop() -> asyncio.AbstractEventLoop | None:
     return app.hub.loop if app else None
 
 
+def wait(refusal: str, function: Any, *args: Any, **kwargs: Any) -> Any:
+    """Runs a coroutine function of the server from sync code, and gives its result.
+
+    In async code it raises ``RuntimeError(refusal)``.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError(refusal)
+    running = loop()
+    # The connections of this process are in one event loop, and their queues are not safe for
+    # another thread. Thus the work goes to that loop.
+    if running is not None and running.is_running():
+        return asyncio.run_coroutine_threadsafe(function(*args, **kwargs), running).result()
+    from asgiref.sync import async_to_sync
+
+    return async_to_sync(function)(*args, **kwargs)
+
+
 def reset() -> None:
     with _lock:
         if "app" in _built:

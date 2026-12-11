@@ -229,6 +229,69 @@ class TestRoomsAndTheStoreFeed:
 
 
 class TestCursorsAndReset:
+    async def test_sends_the_snapshot_of_a_room_after_the_ack_of_a_join_with_no_since(self):
+        server = Server(
+            authenticate=lambda token: {"id": token},
+            authorize=lambda *args: True,
+            limits={"max_ops": 2},
+            feed_log=MemoryFeedLog(clock=lambda: 0),
+        )
+        seen = []
+
+        def first(room, user):
+            seen.append((room, user and user["id"]))
+            return [{"data": {"type": "job", "id": id}} for id in "abc"] if room == "job:1" else []
+
+        async def second(room, user):
+            return [{"data": {"type": "job", "id": "d"}}] if room == "job:1" else None
+
+        stop = server.snapshot(first)
+        server.snapshot(second)
+        await server.publish("job:1", {"data": {"type": "job", "id": "a"}})
+        a, wa, _ = await connect(server, token="u1")
+        await send(a, {"type": "join", "id": "j1", "room": "job:1"})
+        assert wa.next() == {"type": "ack", "ref": "j1", "cursor": "c1"}
+        feeds = [wa.next(), wa.next()]
+        assert all(feed["type"] == "feed" and feed["cursor"] == "c1" for feed in feeds)
+        assert [op["document"]["data"]["id"] for feed in feeds for op in feed["ops"]] == list("abcd")
+        assert seen == [("job:1", "u1")]
+        # A room with no snapshot gets no feed.
+        await send(a, {"type": "join", "id": "j2", "room": "note:1"})
+        assert wa.next()["ref"] == "j2"
+        assert wa.frames == []
+        # A provider that is removed gives nothing more.
+        stop()
+        await send(a, {"type": "join", "id": "j3", "room": "job:1"})
+        wa.next()
+        assert [op["document"]["data"]["id"] for op in wa.next()["ops"]] == ["d"]
+
+    async def test_sends_the_snapshot_after_a_reset_and_not_after_a_replay(self):
+        server = Server(feed_log=MemoryFeedLog(clock=lambda: 0))
+        server.snapshot(lambda room, user: [{"data": {"type": "job", "id": "a"}}])
+        a, wa, _ = await connect(server, room="job:1")
+        assert wa.next()["cursor"] == "c0"
+        await server.publish("job:1", {"data": {"type": "job", "id": "b"}})
+        wa.next()
+        await send(a, {"type": "join", "id": "j2", "room": "job:1", "since": "c1"})
+        assert wa.next() == {"type": "ack", "ref": "j2", "cursor": "c1"}
+        assert wa.frames == []
+        await send(a, {"type": "join", "id": "j3", "room": "job:1", "since": "c9"})
+        assert wa.next() == {"type": "ack", "ref": "j3", "cursor": "c1", "reset": True}
+        assert wa.next()["cursor"] == "c1"
+
+    async def test_reports_a_snapshot_provider_that_raises_and_sends_the_other_snapshots(self):
+        errors = []
+        server = Server(on_error=errors.append)
+
+        def bad(room, user):
+            raise RuntimeError("hunter2")
+
+        server.snapshot(bad)
+        server.snapshot(lambda room, user: [{"data": {"type": "job", "id": "a"}}])
+        _, wa, _ = await connect(server, room="job:1")
+        assert len(wa.next()["ops"]) == 1
+        assert len(errors) == 1
+
     async def test_answers_a_join_with_reset_when_it_cannot_replay_after_since(self):
         s = Server(feed_log=MemoryFeedLog(history=2, clock=lambda: 0))
         a, w, _ = await connect(s)

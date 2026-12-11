@@ -173,6 +173,73 @@ RSpec.describe Dovetail::Server do
       expect(wa.next).to include("type" => "feed", "cursor" => "c2", "ops" => [{ "op" => "delete", "ref" => { "type" => "note", "id" => "2" } }])
     end
 
+    it "sends the snapshot of a room after the ack of a join with no since" do
+      seen = []
+      stop = server.snapshot do |room, user|
+        seen << [room, user && user["id"]]
+        room == "job:1" ? %w[a b c].map { |id| { "data" => { "type" => "job", "id" => id } } } : []
+      end
+      server.snapshot { |room, _user| room == "job:1" ? [{ "data" => { "type" => "job", "id" => "d" } }] : nil }
+      server.publish("job:1", { "data" => { "type" => "job", "id" => "a" } })
+      a, wa, = client("u1")
+      send(a, { "type" => "join", "id" => "j1", "room" => "job:1" })
+      expect(wa.next).to eq("type" => "ack", "ref" => "j1", "cursor" => "c1")
+      feed = wa.next
+      expect(feed).to include("type" => "feed", "room" => "job:1", "cursor" => "c1")
+      expect(feed["ops"].map { |op| op["document"]["data"]["id"] }).to eq(%w[a b c d])
+      expect(seen).to eq([["job:1", "u1"]])
+      # A room with no snapshot gets no feed.
+      send(a, { "type" => "join", "id" => "j2", "room" => "note:1" })
+      expect(wa.next).to include("ref" => "j2")
+      expect(wa.next).to be_nil
+      # A provider that is removed gives nothing more.
+      stop.call
+      send(a, { "type" => "join", "id" => "j3", "room" => "job:1" })
+      wa.next
+      expect(wa.next["ops"].map { |op| op["document"]["data"]["id"] }).to eq(%w[d])
+    end
+
+    it "sends the snapshot in chunks of max_ops" do
+      small = described_class.new(limits: { max_ops: 2 }, on_warning: ->(_message) {})
+      small.snapshot { |_room, _user| %w[a b c].map { |id| { "data" => { "type" => "job", "id" => id } } } }
+      wire = Wire.new
+      session = small.connect(wire)
+      session.receive(JSON.generate({ "type" => "hello", "versions" => [1] }))
+      session.receive(JSON.generate({ "type" => "join", "id" => "j", "room" => "job:1" }))
+      wire.next
+      wire.next
+      expect([wire.next, wire.next].map { |feed| feed["ops"].size }).to eq([2, 1])
+    end
+
+    it "sends the snapshot after a reset, and not after a replay" do
+      server.snapshot { |_room, _user| [{ "data" => { "type" => "job", "id" => "a" } }] }
+      a, wa, = client(nil, "job:1")
+      expect(wa.next).to include("type" => "feed", "cursor" => "c0")
+      server.publish("job:1", { "data" => { "type" => "job", "id" => "b" } })
+      wa.next
+      send(a, { "type" => "join", "id" => "j2", "room" => "job:1", "since" => "c1" })
+      expect(wa.next).to eq("type" => "ack", "ref" => "j2", "cursor" => "c1")
+      expect(wa.next).to be_nil
+      send(a, { "type" => "join", "id" => "j3", "room" => "job:1", "since" => "c9" })
+      expect(wa.next).to eq("type" => "ack", "ref" => "j3", "cursor" => "c1", "reset" => true)
+      expect(wa.next).to include("type" => "feed", "cursor" => "c1")
+    end
+
+    it "reports a snapshot provider that raises, and still sends the other snapshots" do
+      errors = []
+      loud = described_class.new(on_error: ->(e) { errors << e }, on_warning: ->(_message) {})
+      loud.snapshot { |_room, _user| raise "hunter2" }
+      loud.snapshot { |_room, _user| [{ "data" => { "type" => "job", "id" => "a" } }] }
+      wire = Wire.new
+      session = loud.connect(wire)
+      session.receive(JSON.generate({ "type" => "hello", "versions" => [1] }))
+      wire.next
+      session.receive(JSON.generate({ "type" => "join", "id" => "j", "room" => "job:1" }))
+      wire.next
+      expect(wire.next["ops"].size).to eq(1)
+      expect(errors.size).to eq(1)
+    end
+
     it "refuses a notification outside the per-user room, in a write and in publish" do
       fake = { "type" => "notification", "id" => "n1",
                "attributes" => { "verb" => "x", "createdAt" => "2026-12-03T10:00:00.000Z", "readAt" => nil, "seenAt" => nil },

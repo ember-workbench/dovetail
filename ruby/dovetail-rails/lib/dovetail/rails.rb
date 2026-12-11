@@ -6,6 +6,7 @@ require "action_cable"
 require "concurrent"
 require_relative "rails/configuration"
 require_relative "rails/cache_feed_log"
+require_relative "rails/cache_job_store"
 require_relative "rails/cable_fanout"
 require_relative "rails/model"
 require_relative "rails/channel"
@@ -24,6 +25,7 @@ module Dovetail
   module Rails
     autoload :RecordNotificationStore, "dovetail/rails/record_notification_store"
     autoload :NotificationRecord, "dovetail/rails/record_notification_store"
+    autoload :TracksJob, "dovetail/rails/tracks_job"
 
     class << self
       def config = @config ||= Configuration.new
@@ -54,6 +56,16 @@ module Dovetail
         server.notify(user.respond_to?(:id) ? user.id.to_s : user.to_s, verb: verb, actor: actor, target: target, **options)
       end
 
+      # The job tracker of this process (`Dovetail::Jobs::Tracker`): live status for long work.
+      # The jobs are in `Rails.cache`, so a job worker and a web process see the same jobs.
+      #
+      #   Dovetail::Rails.jobs.run(name: "export", rooms: "user:#{user.id}") { |job| ... }
+      def jobs
+        HUB_LOCK.synchronize do
+          @jobs ||= Dovetail::Jobs::Tracker.new(server, store: config.job_store || CacheJobStore.new(::Rails.cache))
+        end
+      end
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
@@ -78,6 +90,7 @@ module Dovetail
         @app = nil
         @sweeper&.shutdown
         @sweeper = nil
+        @jobs = nil
         @server = nil
         @config = nil
       end

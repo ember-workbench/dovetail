@@ -116,6 +116,7 @@ module Dovetail
                    feed_log: MemoryFeedLog.new, on_error: nil, on_session_end: nil, allow_anonymous: false,
                    validate_update: nil, authorize_awareness: nil, on_warning: ->(message) { warn(message) })
       @validate_update = validate_update
+      @snapshots = []
       @authorize_awareness = authorize_awareness
       warn_without_authorize(authenticate, authorize, on_warning)
       @authenticate = authenticate
@@ -159,6 +160,15 @@ module Dovetail
     end
 
     # Sends a JSON:API document to the store feed of a room. Gives the cursor after it.
+    # Adds a snapshot provider: a block that gets `(room, user)` and gives the documents that are
+    # the state of the room now, or nil. A member that joins a room with no `since`, or that
+    # gets `reset`, gets these documents in a feed after the ack. Thus a client that loads the
+    # page later sees the state that the room has now. It gives a proc that removes the provider.
+    def snapshot(&provider)
+      @snapshots << provider
+      -> { @snapshots.delete(provider) }
+    end
+
     def publish(room, document)
       if !Protocol.user_room?(room) && notification?(document)
         raise ArgumentError, "dovetail: a notification goes only to a per-user room"
@@ -375,11 +385,24 @@ module Dovetail
       # The log cannot give each op after `since`: the client must load the room again (R11).
       ack["reset"] = true if since && entries.nil?
       session.send_message(ack)
-      return unless entries
+      return send_snapshot(session, room, ack["cursor"]) unless entries
 
       entries.each_slice(@limits[:max_ops]) do |chunk|
         session.send_message("type" => "feed", "room" => room, "cursor" => "c#{chunk.last[0]}",
                              "ops" => chunk.map(&:last))
+      end
+    end
+
+    # The state of the room now, for a member that has no cursor to replay from.
+    def send_snapshot(session, room, cursor)
+      ops = @snapshots.dup.flat_map do |provider|
+        Array(provider.call(room, session.user)).map { |document| { "op" => "upsert", "document" => document } }
+      rescue StandardError => e
+        @on_error&.call(e)
+        []
+      end
+      ops.each_slice(@limits[:max_ops]) do |chunk|
+        session.send_message("type" => "feed", "room" => room, "cursor" => cursor, "ops" => chunk)
       end
     end
 

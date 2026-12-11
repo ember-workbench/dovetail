@@ -14,6 +14,9 @@ module Dovetail
       # worker pool of ActionCable. Each thread can use one database connection.
       attr_accessor :endpoint_workers
 
+      # The store of `Dovetail::Rails.jobs`. Default: `CacheJobStore` on `Rails.cache`.
+      attr_accessor :job_store
+
       def initialize
         @endpoint_workers = 4
         # A broadcast goes through ActionCable, so it reaches the members in each process.

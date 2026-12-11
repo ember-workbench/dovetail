@@ -197,6 +197,7 @@ class Server:
         self._authorize_awareness = authorize_awareness
         self._awareness: dict[str, dict[str, tuple[dict[str, Any], float]]] = {}
         self._sessions = 0
+        self._snapshots: list[Callable[[str, Any], Any]] = []
 
     def connect(self, sink: Sink) -> Session:
         """Serves one connection."""
@@ -223,6 +224,22 @@ class Server:
         except Exception as error:
             await self._report(error)
             return None
+
+    def snapshot(self, provider: Callable[[str, Any], Any]) -> Callable[[], None]:
+        """Adds a snapshot provider: ``(room, user)`` gives the documents that are the state of the
+        room now, or None. It can be a coroutine function.
+
+        A member that joins a room with no ``since``, or that gets ``reset``, gets these documents
+        in a feed after the ack. Thus a client that loads the page later sees the state that the
+        room has now. It gives the function that removes the provider.
+        """
+        self._snapshots.append(provider)
+
+        def remove() -> None:
+            if provider in self._snapshots:
+                self._snapshots.remove(provider)
+
+        return remove
 
     async def publish(self, room: str, document: dict[str, Any]) -> str:
         """Sends a JSON:API document to the store feed of a room. Gives the cursor after it."""
@@ -465,6 +482,8 @@ class Server:
         if since is not None and entries is None:
             ack["reset"] = True
         session.send_message(ack)
+        if entries is None:
+            return await self._send_snapshot(session, room, ack["cursor"])
         if not entries:
             return
         size = self.limits["max_ops"]
@@ -472,6 +491,21 @@ class Server:
             chunk = entries[start : start + size]
             session.send_message(
                 {"type": "feed", "room": room, "cursor": f"c{chunk[-1][0]}", "ops": [op for _, op in chunk]}
+            )
+
+    async def _send_snapshot(self, session: Session, room: str, cursor: str) -> None:
+        """The state of the room now, for a member that has no cursor to replay from."""
+        ops: list[dict[str, Any]] = []
+        for provider in list(self._snapshots):
+            try:
+                documents = await call(provider, room, session.user)
+                ops.extend({"op": "upsert", "document": document} for document in documents or [])
+            except Exception as error:
+                await self._report(error)
+        size = self.limits["max_ops"]
+        for start in range(0, len(ops), size):
+            session.send_message(
+                {"type": "feed", "room": room, "cursor": cursor, "ops": ops[start : start + size]}
             )
 
     async def _leave(self, session: Session, room: str) -> None:

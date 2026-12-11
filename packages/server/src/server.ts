@@ -184,6 +184,19 @@ export interface DovetailServerOptions<U extends User = User> {
 }
 
 /** A session that ended: its id (as in the `welcome`), its user and the rooms it had joined. */
+/**
+ * Gives the documents that are the state of a room now. The user is the user of the member that
+ * joins, or null. A provider gives nothing for a room that it does not know.
+ */
+export type SnapshotProvider<U extends User = User> = (
+  room: string,
+  user: U | null,
+) =>
+  | readonly JsonApiDocument[]
+  | null
+  | undefined
+  | Promise<readonly JsonApiDocument[] | null | undefined>
+
 export interface SessionInfo<U extends User = User> {
   id: string
   user: U | null
@@ -303,6 +316,7 @@ export class DovetailServer<U extends User = User> {
   readonly limits: ServerLimits
   readonly notifications: NotificationStore
   readonly #options: DovetailServerOptions<U>
+  readonly #snapshots = new Set<SnapshotProvider<U>>()
   readonly #docs: DocPersistence
   readonly #clock: ServerClock
   readonly #rooms = new Map<string, Room<U>>()
@@ -491,6 +505,17 @@ export class DovetailServer<U extends User = User> {
     } finally {
       handle.destroy()
     }
+  }
+
+  /**
+   * Adds a snapshot provider. A member that joins a room with no `since`, or that gets `reset`,
+   * gets the documents of each provider in a feed after the ack. Thus a client that loads the
+   * page later sees the state that the room has now. It gives the function that removes the
+   * provider.
+   */
+  snapshot(provider: SnapshotProvider<U>): () => void {
+    this.#snapshots.add(provider)
+    return () => void this.#snapshots.delete(provider)
   }
 
   /** Sends the delete of one record to the store feed of a room. Gives the cursor after it. */
@@ -889,8 +914,9 @@ export class DovetailServer<U extends User = User> {
     room.bySession.set(session.id, session)
     session.rooms.add(name)
     const reset = since !== undefined && !room.canReplay(since)
-    session.send({ type: 'ack', ref: id, cursor: room.cursor, ...(reset ? { reset } : {}) })
-    if (since === undefined || reset) return
+    const cursor = room.cursor
+    session.send({ type: 'ack', ref: id, cursor, ...(reset ? { reset } : {}) })
+    if (since === undefined || reset) return this.#sendSnapshot(session, name, cursor)
     const after = room.seqOf(since) ?? room.seq
     const entries = room.log.filter(entry => entry.seq > after)
     for (let i = 0; i < entries.length; i += this.limits.maxOps) {
@@ -902,6 +928,22 @@ export class DovetailServer<U extends User = User> {
         ops: chunk.map(entry => entry.op),
       })
     }
+  }
+
+  /** The state of the room now, for a member that has no cursor to replay from. */
+  async #sendSnapshot(session: Session<U>, name: string, cursor: string): Promise<void> {
+    const ops: StoreOp[] = []
+    for (const provider of [...this.#snapshots]) {
+      try {
+        for (const document of (await provider(name, session.user)) ?? [])
+          ops.push({ op: 'upsert', document })
+      } catch (error) {
+        this.#options.onError?.(error)
+      }
+    }
+    if (session.closed || !session.rooms.has(name)) return
+    for (let i = 0; i < ops.length; i += this.limits.maxOps)
+      session.send({ type: 'feed', room: name, cursor, ops: ops.slice(i, i + this.limits.maxOps) })
   }
 
   #leave(session: Session<U>, name: string): void {

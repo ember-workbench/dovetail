@@ -116,6 +116,8 @@
       "./components/dovetail/connection-badge.js": "./dist/_app_/components/dovetail/connection-badge.js",
       "./components/dovetail/dead-letters.js": "./dist/_app_/components/dovetail/dead-letters.js",
       "./components/dovetail/editor.js": "./dist/_app_/components/dovetail/editor.js",
+      "./components/dovetail/job-list.js": "./dist/_app_/components/dovetail/job-list.js",
+      "./components/dovetail/job-progress.js": "./dist/_app_/components/dovetail/job-progress.js",
       "./components/dovetail/live-cursors.js": "./dist/_app_/components/dovetail/live-cursors.js",
       "./components/dovetail/presence.js": "./dist/_app_/components/dovetail/presence.js",
       "./components/dovetail/sync-status.js": "./dist/_app_/components/dovetail/sync-status.js",

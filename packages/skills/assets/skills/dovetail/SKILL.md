@@ -232,6 +232,24 @@ badge, `@status` and `@queued` on the sync status, and `@deadLetters`, `@onRetry
 (`ConnectionBadge`, `SyncStatus`, `DeadLetters`, `AvatarStack`, `Typing`, `LiveCursors`,
 `Presence`).
 
+## Live job status
+
+For work that takes a long time (an export, an import, a scan), the server tracks a job, and
+the members of a room see its state and its progress. A job is a `job` resource in the store
+feed.
+
+- Node: `trackJobs(server)` of `@dovetail-ts/server`, then
+  `jobs.run({ name: 'export', rooms: userRoom(user.id) }, async job => { job.progress(5, 20) })`.
+- Rails: `include Dovetail::Rails::TracksJob` in an ActiveJob job, then
+  `tracks_dovetail rooms: ->(job) { "user:#{job.arguments.first}" }`. In `perform`, call
+  `dovetail_job.progress(done, total)`.
+- Django: `@jobs.tracked(rooms=lambda user_id: f"user:{user_id}")` of `dovetail_django.jobs` on
+  the function. In it, call `jobs.current().progress(done, total)`.
+- Ember: `jobs = this.dovetail.jobs(this, room)`, then `<Dovetail::JobList @jobs={{this.jobs.jobs}} />`.
+  `<Dovetail::JobProgress @job={{job}} />` shows one job.
+- Each member of the room reads the job. Use the per-user room for the work of one user, and put
+  no secret in the name, the message, the log or the result.
+
 ## Notifications
 
 The server sends each notification to the per-user room `user:<id>`. Make the inbox first, wrap

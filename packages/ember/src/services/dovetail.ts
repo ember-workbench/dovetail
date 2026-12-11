@@ -32,6 +32,7 @@ import type { StoreOp } from '@dovetail-ts/protocol'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
+import { LiveJobs } from '../jobs.ts'
 
 /** The presence timings: the options of `PresenceRoom` without the room and the user. */
 export type PresenceTimings = Pick<
@@ -195,6 +196,16 @@ export default class DovetailService extends Service {
   /** Puts the store feed of `room` in the store until `owner` is destroyed. */
   subscribe(owner: object, room: string): void {
     registerDestructor(owner, this.#sync().subscribe(room))
+  }
+
+  /**
+   * The jobs of one or more rooms, live, until `owner` is destroyed. A server tracks them
+   * (`trackJobs`), and `<Dovetail::JobList>` shows them.
+   */
+  jobs(owner: object, rooms: string | readonly string[]): LiveJobs {
+    const live = new LiveJobs(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
   }
 
   /**

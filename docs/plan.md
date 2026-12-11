@@ -323,6 +323,27 @@ The maintainer changed decision 3 and decision 4 on 2026-12-11 (ADR 0032):
 | 3    | The Django server, with WebSocket, SSE and Socket.IO.                | Done  |
 | 4    | Socket.IO on the Rails gem.                                          | Open  |
 
+## Modules (2026-12-11)
+
+The maintainer asked on 2026-12-11 for modules: features that an app adds with code that is
+written before, on each server (Node, Rails, Django) and on each transport. Each module has
+components, harnesses, stories, a guide page and tests. Each module uses only the OpenTelemetry
+API, and works with Benchdog. ADR 0030 has the rules and the groundwork.
+
+| Module                          | Home     | State |
+| ------------------------------- | -------- | ----- |
+| Live job status                 | Dovetail | Done  |
+| Audit trail                     | Dovetail | Open  |
+| Record locks and field presence | Dovetail | Open  |
+| Comments on any record          | Dovetail | Open  |
+| Streamed AI responses           | Dovetail | Open  |
+| Webhook inbox and outbox        | Dovetail | Open  |
+| Live dashboard tiles            | Dovetail | Open  |
+| Support chat                    | Dovetail | Open  |
+| Device handoff                  | Mortise  | Open  |
+| Import wizard                   | Mortise  | Open  |
+| Approvals                       | Mortise  | Open  |
+
 ## Open risks
 
 - The Loro and Automerge ProseMirror bindings can be less complete than `y-prosemirror`. The
