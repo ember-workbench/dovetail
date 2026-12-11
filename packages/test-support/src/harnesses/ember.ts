@@ -2,6 +2,7 @@
 export { AvatarStackHarness, LiveCursorsHarness, TypingHarness } from './ember/presence'
 export { AuditEventHarness, AuditTrailHarness } from './ember/audit'
 export { FieldPresenceHarness, PresenceFieldHarness, RecordLockHarness } from './ember/locks'
+export { CommentHarness, CommentThreadHarness, CommentsHarness } from './ember/comments'
 export { DeadLettersHarness } from './ember/dead-letters'
 export { JobListHarness, JobProgressHarness } from './ember/jobs'
 export { ConnectionBadgeHarness, SyncStatusHarness } from './ember/status'

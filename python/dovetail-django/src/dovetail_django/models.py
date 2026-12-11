@@ -54,3 +54,20 @@ class AuditEventRoom(models.Model):
 
     def __str__(self) -> str:
         return f"{self.room}: {self.event_id}"
+
+
+class RecordComment(models.Model):
+    """One comment on a record of any type (ADR 0033): the JSON:API resource, and its record."""
+
+    uid = models.CharField(max_length=255, unique=True)
+    target_type = models.CharField(max_length=255)
+    target_id = models.CharField(max_length=255)
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dovetail_comments"
+        indexes = (models.Index(fields=["target_type", "target_id", "id"], name="dovetail_c_target"),)
+
+    def __str__(self) -> str:
+        return f"{self.target_type} {self.target_id}: {self.uid}"

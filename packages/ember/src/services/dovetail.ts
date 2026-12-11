@@ -33,6 +33,8 @@ import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
 import { LiveAudit } from '../audit.ts'
+import { LiveComments } from '../comments.ts'
+import type { LiveCommentsOptions } from '../comments.ts'
 import { LiveLock } from '../locks.ts'
 import type { LiveLockOptions } from '../locks.ts'
 import { LiveJobs } from '../jobs.ts'
@@ -79,6 +81,11 @@ export interface DovetailConfig {
    * `fetch` when the requests do not use the global one. `recordLock()` needs it.
    */
   recordLocks?: Pick<LiveLockOptions, 'url' | 'fetch' | 'clock'>
+  /**
+   * The comments: the URL of the comment endpoint of the server (as `/dovetail/comments`), and
+   * `fetch` when the requests do not use the global one. `comments()` needs it.
+   */
+  comments?: Pick<LiveCommentsOptions, 'url' | 'fetch'>
 }
 
 /** The options of `doc()`. */
@@ -217,6 +224,24 @@ export default class DovetailService extends Service {
       throw new Error('Dovetail: set `recordLocks.url` in configure() before recordLock().')
     const live = new LiveLock(this.#connection(), target, {
       ...config.recordLocks,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The comments of one record, live, until `owner` is destroyed. A server keeps the comments
+   * (`recordComments`), and `<Dovetail::Comments>` shows them. Set `comments.url` in
+   * `configure()` first.
+   */
+  comments(owner: object, target: ResourceIdentifier): LiveComments {
+    const config = this.#configured()
+    if (!config.comments)
+      throw new Error('Dovetail: set `comments.url` in configure() before comments().')
+    const live = new LiveComments(this.#connection(), target, {
+      ...config.comments,
       userId: config.user.id,
       ...(config.getToken ? { getToken: config.getToken } : {}),
     })

@@ -40,5 +40,14 @@ export type { ClientTransport, CloseInfo, ServerTransport, Transport } from './t
 export { PROTOCOL_VERSION, SIGNAL_VERSION, SUPPORTED_VERSIONS, negotiateVersion } from './version'
 export { AUDIT_TYPE, auditCanonical, auditRoom, isAuditEvent } from './audit'
 export type { AuditAttributes, AuditChange, AuditResource } from './audit'
+export {
+  COMMENT_ACTIONS,
+  COMMENT_MAX_BODY,
+  COMMENT_MAX_MENTIONS,
+  COMMENT_TYPE,
+  commentRoom,
+  isComment,
+} from './comments'
+export type { CommentAction, CommentAttributes, CommentResource } from './comments'
 export { LOCK_ACTIONS, LOCK_TYPE, isLock, lockId, lockRoom } from './locks'
 export type { LockAction, LockAttributes, LockResource } from './locks'

@@ -9,6 +9,7 @@ require_relative "rails/cache_feed_log"
 require_relative "rails/cache_job_store"
 require_relative "rails/cache_lock_store"
 require_relative "rails/model_locks"
+require_relative "rails/model_comments"
 require_relative "rails/cable_fanout"
 require_relative "rails/model"
 require_relative "rails/audited"
@@ -32,6 +33,8 @@ module Dovetail
     autoload :RecordAuditStore, "dovetail/rails/record_audit_store"
     autoload :AuditEventRecord, "dovetail/rails/record_audit_store"
     autoload :AuditEventRoomRecord, "dovetail/rails/record_audit_store"
+    autoload :RecordCommentStore, "dovetail/rails/record_comment_store"
+    autoload :CommentRecord, "dovetail/rails/record_comment_store"
 
     class << self
       def config = @config ||= Configuration.new
@@ -108,15 +111,30 @@ module Dovetail
         raise Locked, locks.get(record)
       end
 
+      # The comments of this process (`Dovetail::Comments::Board`), in the database
+      # (`rails generate dovetail:comments`). A record can be a model.
+      #
+      #   Dovetail::Rails.comments.create(target: note, author: current_user, body: "Looks good")
+      def comments
+        HUB_LOCK.synchronize do
+          @comments ||= ModelComments.new(server, store: config.comment_store || RecordCommentStore.new,
+                                                  can_moderate: config.comment_moderate,
+                                                  notify: config.comment_notify)
+        end
+      end
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
       # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
-      # endpoint (`/sse`), the notification endpoints (`/notifications`) and the record locks
-      # (`/locks`). Mount it in the
+      # endpoint (`/sse`), the notification endpoints (`/notifications`), the record locks
+      # (`/locks`) and the comments (`/comments`). Mount it in the
       # routes: `mount Dovetail::Rails.app => "/dovetail"`.
-      def app = @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }))
+      def app
+        @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }),
+                         Dovetail::CommentsApp.new(-> { comments }))
+      end
 
       # The WebSocket and SSE connections of this process. It starts on first use.
       def hub
@@ -136,6 +154,8 @@ module Dovetail
         @jobs = nil
         @audit = nil
         @locks = nil
+        @comments&.stop
+        @comments = nil
         @server = nil
         @config = nil
       end

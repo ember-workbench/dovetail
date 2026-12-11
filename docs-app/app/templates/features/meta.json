@@ -12,6 +12,7 @@
     "jobs",
     "audit",
     "locks",
+    "comments",
     "transports",
     "hosted-adapters",
     "auth-hooks"

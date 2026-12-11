@@ -31,9 +31,18 @@ module Dovetail
       # Default: no user can.
       attr_accessor :lock_take_over
 
+      # The store of `Dovetail::Rails.comments`. Default: `RecordCommentStore`, in the database.
+      attr_accessor :comment_store
+      # A proc that gets `(user, comment)` and says if the user can change and delete the comment
+      # of another user. Default: no user can.
+      attr_accessor :comment_moderate
+      # False sends no notification for a mention or a reply. Default true.
+      attr_accessor :comment_notify
+
       def initialize
         @endpoint_workers = 4
         @lock_ttl = 30
+        @comment_notify = true
         # A broadcast goes through ActionCable, so it reaches the members in each process.
         @fanout = CableFanout.new
         # The cursors come from Rails.cache, so each process gives the same cursors.

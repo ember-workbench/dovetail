@@ -10,6 +10,7 @@ module Dovetail
     #   `Dovetail-Connection` header, and has the `Authorization` header of the stream.
     # - `GET /notifications` and `POST /notifications/read-all`: the notification endpoints.
     # - `POST /locks`: the record locks (`Dovetail::LocksApp`).
+    # - `POST /comments`: the comments (`Dovetail::CommentsApp`).
     #
     # The Rack server must give the socket of a request (`rack.hijack`), as Puma does.
     class App
@@ -18,10 +19,11 @@ module Dovetail
                       "x-accel-buffering" => "no" }.freeze
 
       # `hub` is a proc that gives the Endpoints::Hub.
-      def initialize(hub, notifications, locks = nil)
+      def initialize(hub, notifications, locks = nil, comments = nil)
         @hub = hub
         @notifications = notifications
         @locks = locks
+        @comments = comments
       end
 
       def call(env)
@@ -31,6 +33,7 @@ module Dovetail
         in ["GET", "/sse"] then stream(env)
         in ["POST", "/sse"] then post(env)
         in [_, "/locks"] if @locks then @locks.call(env)
+        in [_, "/comments"] if @comments then @comments.call(env)
         else
           return error(404, "Not found") unless path == "/notifications" || path.start_with?("/notifications/")
 

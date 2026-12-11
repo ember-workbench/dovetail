@@ -56,3 +56,11 @@ export type {
 } from './jobs'
 export { MemoryLockStore, recordLocks } from './locks'
 export type { LockResult, LockServer, LockStore, RecordLocks, RecordLocksOptions } from './locks'
+export { CommentError, MemoryCommentStore, recordComments } from './comments'
+export type {
+  CommentInit,
+  CommentServer,
+  CommentStore,
+  RecordComments,
+  RecordCommentsOptions,
+} from './comments'

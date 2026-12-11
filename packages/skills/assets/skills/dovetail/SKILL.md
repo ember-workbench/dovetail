@@ -268,6 +268,25 @@ feed. It lasts 30 seconds, and the client of the holder renews it.
 - Field presence needs no server code: `{{presenceField this.presence "title"}}` on the input,
   and `<Dovetail::FieldPresence @presence={{this.presence}} @field="title" />` next to its label.
 
+## Comments
+
+Each record of each type can have comments: threads with one level of replies, mentions, and
+resolved threads. A comment is a `comment` resource in the store feed, in the room
+`comments:<type>:<id>`. A mention and a reply make a notification.
+
+- Rails: `bin/rails generate dovetail:comments`, then `db:migrate`. `Dovetail::Rails.app` serves
+  `POST /dovetail/comments`. From code:
+  `Dovetail::Rails.comments.create(target: record, author: user, body: "...")`.
+- Django: `manage.py migrate`. The ASGI app serves `POST /dovetail/comments`. From code:
+  `comments.create(record, user, "...")` of `dovetail_django.comments`.
+- Node: `const comments = recordComments(server, { store })` of `@dovetail-ts/server`, then
+  mount `request => comments.fetch(request)` at `/dovetail/comments`.
+- Ember: `comments: { url: '/dovetail/comments' }` in `configure()`, then
+  `comments = this.dovetail.comments(this, { type: 'note', id })` and
+  `<Dovetail::Comments @comments={{this.comments}} @people={{this.people}} />`.
+- The `authorize` hook decides who reads (`join`) and who writes (`write`) the comment room.
+- Only the author changes and deletes a comment, or a user of the `canModerate` rule.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and
