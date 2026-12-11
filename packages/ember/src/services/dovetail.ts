@@ -41,6 +41,8 @@ import type { LiveCommentsOptions } from '../comments.ts'
 import { LiveLock } from '../locks.ts'
 import type { LiveLockOptions } from '../locks.ts'
 import { LiveJobs } from '../jobs.ts'
+import { LiveSupport, LiveSupportInbox } from '../support.ts'
+import type { LiveSupportOptions } from '../support.ts'
 import { LiveTiles } from '../tiles.ts'
 import { LiveWebhooks } from '../webhooks.ts'
 import type { LiveWebhooksOptions } from '../webhooks.ts'
@@ -92,6 +94,12 @@ export interface DovetailConfig {
    * `fetch` when the requests do not use the global one. `comments()` needs it.
    */
   comments?: Pick<LiveCommentsOptions, 'url' | 'fetch'>
+  /**
+   * The support chat: the URL of the support endpoint of the server (as `/dovetail/support`),
+   * and `fetch` when the requests do not use the global one. `support()` and `supportInbox()`
+   * need it.
+   */
+  support?: Pick<LiveSupportOptions, 'url' | 'fetch'>
   /**
    * The streamed AI responses: the URL of the AI endpoint of the server (as `/dovetail/ai`), and
    * `fetch` when the requests do not use the global one. Only the Stop button needs it.
@@ -288,6 +296,38 @@ export default class DovetailService extends Service {
     const live = new LiveAudit(this.#connection(), rooms)
     registerDestructor(owner, () => live.destroy())
     return live
+  }
+
+  /**
+   * The support conversation of the local user, live, until `owner` is destroyed. A server
+   * keeps the conversations (`supportChat`), and `<Dovetail::SupportChat>` shows this one. Set
+   * `support.url` in `configure()` first.
+   */
+  support(owner: object): LiveSupport {
+    const live = new LiveSupport(this.#connection(), this.#supportOptions('support()'))
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The conversations of each customer, live, for a support agent, until `owner` is destroyed.
+   * `<Dovetail::SupportInbox>` shows them. The server lets only an agent join (`isAgent`).
+   */
+  supportInbox(owner: object): LiveSupportInbox {
+    const live = new LiveSupportInbox(this.#connection(), this.#supportOptions('supportInbox()'))
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  #supportOptions(method: string): LiveSupportOptions {
+    const config = this.#configured()
+    if (!config.support)
+      throw new Error(`Dovetail: set \`support.url\` in configure() before ${method}.`)
+    return {
+      ...config.support,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    }
   }
 
   /**

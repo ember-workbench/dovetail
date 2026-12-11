@@ -7,6 +7,7 @@
 - ``GET /notifications`` and ``POST /notifications/read-all``: the notification endpoints.
 - ``POST /locks``: the record locks, when the app has a keeper.
 - ``POST /comments``: the comments, when the app has a board.
+- ``POST /support``: the support chat, when the app has a desk.
 - ``POST /ai``: the cancel of a streamed AI response, when the app has the responses.
 - ``POST /webhooks/<source>`` and ``POST /webhooks``: the webhook inbox and the retry of a
   delivery, when the app has the webhooks.
@@ -237,7 +238,9 @@ class DovetailASGI:
     serves ``POST /comments``. ``ai`` is the streamed AI responses (``dovetail_sync.ai.Responses``),
     or a function that gives them: the app then serves ``POST /ai``. ``webhooks`` is the webhook
     inbox and outbox (``dovetail_sync.webhooks.Webhooks``), or a function that gives it: the app
-    then serves ``POST /webhooks/<source>`` and ``POST /webhooks``.
+    then serves ``POST /webhooks/<source>`` and ``POST /webhooks``. ``support`` is the desk of the
+    support chat (``dovetail_sync.support.Desk``), or a function that gives it: the app then
+    serves ``POST /support``.
     ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
@@ -255,6 +258,7 @@ class DovetailASGI:
         comments: Any = None,
         ai: Any = None,
         webhooks: Any = None,
+        support: Any = None,
     ) -> None:
         self.server = server
         self.path = path.rstrip("/")
@@ -263,6 +267,7 @@ class DovetailASGI:
         self.comments = comments
         self.ai = ai
         self.webhooks = webhooks
+        self.support = support
         self.hub = Hub(server, limits, bus)
         self._socketio: ASGIApp | None = None
         if socketio is not False:
@@ -300,6 +305,8 @@ class DovetailASGI:
                 return await self._locks(scope, receive, send)
             if route == "/comments" and self.comments is not None:
                 return await self._comments(scope, receive, send)
+            if route == "/support" and self.support is not None:
+                return await self._support(scope, receive, send)
             if route == "/ai" and self.ai is not None:
                 return await self._ai(scope, receive, send)
             if self.webhooks is not None and (route == "/webhooks" or route.startswith("/webhooks/")):
@@ -464,6 +471,11 @@ class DovetailASGI:
         from .comments import MAX_REQUEST
 
         await self._module(self.comments, MAX_REQUEST, scope, receive, send)
+
+    async def _support(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from .support import MAX_REQUEST
+
+        await self._module(self.support, MAX_REQUEST, scope, receive, send)
 
     async def _ai(self, scope: Scope, receive: Receive, send: Send) -> None:
         from .ai import MAX_BODY

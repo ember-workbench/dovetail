@@ -119,6 +119,39 @@ RSpec.describe Dovetail::Server do
       expect(wire.next).to include("ref" => "j1", "code" => "forbidden")
     end
 
+    it "lets a room guard decide a room before the authorize hook" do
+      asked = []
+      s = described_class.new(authenticate: ->(token) { { "id" => token } },
+                              authorize: ->(_user, room, _action) { asked << room and true })
+      stop = s.guard do |user, room, action|
+        next nil unless room.start_with?("desk:")
+
+        action == "join" && user && user["id"] == "agent"
+      end
+      expect(s.allows?({ "id" => "agent" }, "desk:1", "join")).to be(true)
+      expect(s.allows?({ "id" => "agent" }, "desk:1", "write")).to be(false)
+      expect(s.allows?({ "id" => "u1" }, "desk:1", "join")).to be(false)
+      expect(asked).to be_empty
+      expect(s.allows?({ "id" => "u1" }, "note:1", "join")).to be(true)
+      expect(asked).to eq(["note:1"])
+      expect(s.allows?({ "id" => "agent" }, "user:u2", "join")).to be(false)
+      wire = Wire.new
+      session = s.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1], "token" => "u1" })
+      wire.next
+      send(session, { "type" => "join", "id" => "j1", "room" => "desk:1" })
+      expect(wire.next).to include("ref" => "j1", "code" => "forbidden")
+      stop.call
+      expect(s.allows?({ "id" => "u1" }, "desk:1", "join")).to be(true)
+    end
+
+    it "lets a room guard refuse a room when the host has no authorize hook" do
+      s = described_class.new
+      s.guard { |_user, room, _action| room == "desk" ? false : nil }
+      expect(s.allows?(nil, "desk", "join")).to be(false)
+      expect(s.allows?(nil, "note:1", "join")).to be(true)
+    end
+
     it "lets a user join only the own per-user room" do
       a, wa, = client("u1")
       send(a, { "type" => "join", "id" => "j1", "room" => "user:u2" })
@@ -197,6 +230,25 @@ RSpec.describe Dovetail::Server do
       send(a, { "type" => "join", "id" => "j3", "room" => "job:1" })
       wa.next
       expect(wa.next["ops"].map { |op| op["document"]["data"]["id"] }).to eq(%w[d])
+    end
+
+    it "sends a change that comes during the snapshot read after the snapshot" do
+      server.snapshot do |room, _user|
+        next [] unless room == "lock:1"
+
+        # The provider read the lock, and then the lock ended before the snapshot went out.
+        server.remove("lock:1", { "type" => "lock", "id" => "a" })
+        [{ "data" => { "type" => "lock", "id" => "a" } }]
+      end
+      a, wa, = client("u1")
+      send(a, { "type" => "join", "id" => "j1", "room" => "lock:1" })
+      expect(wa.next).to include("type" => "ack", "ref" => "j1")
+      # The old state first, then the change: the member ends with the newest state.
+      expect(wa.next["ops"].map { |op| op["op"] }).to eq(%w[upsert])
+      expect(wa.next["ops"].map { |op| op["op"] }).to eq(%w[delete])
+      # A later change goes out at once.
+      server.publish("lock:1", { "data" => { "type" => "lock", "id" => "c" } })
+      expect(wa.next["ops"].map { |op| op["op"] }).to eq(%w[upsert])
     end
 
     it "sends the snapshot in chunks of max_ops" do

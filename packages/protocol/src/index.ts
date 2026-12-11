@@ -86,3 +86,28 @@ export type {
 } from './webhooks'
 export { MAX_TILE_SERIES, TILE_STATUSES, TILE_TYPE, isTile, tileDelta, tileRoom } from './tiles'
 export type { TileAttributes, TileDelta, TileResource, TileStatus } from './tiles'
+export {
+  SUPPORT_ACTIONS,
+  SUPPORT_CONVERSATION_TYPE,
+  SUPPORT_EVENTS,
+  SUPPORT_INBOX_ROOM,
+  SUPPORT_MAX_BODY,
+  SUPPORT_MAX_SUBJECT,
+  SUPPORT_MESSAGE_TYPE,
+  SUPPORT_ROLES,
+  SUPPORT_STATES,
+  isSupportConversation,
+  isSupportMessage,
+  isSupportRoom,
+  supportRoom,
+} from './support'
+export type {
+  SupportAction,
+  SupportConversationAttributes,
+  SupportConversationResource,
+  SupportEvent,
+  SupportMessageAttributes,
+  SupportMessageResource,
+  SupportRole,
+  SupportState,
+} from './support'

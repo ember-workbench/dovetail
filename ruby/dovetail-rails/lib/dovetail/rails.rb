@@ -41,6 +41,9 @@ module Dovetail
     autoload :WebhookRecord, "dovetail/rails/record_webhook_store"
     autoload :WebhookRoomRecord, "dovetail/rails/record_webhook_store"
     autoload :WebhookAttemptJob, "dovetail/rails/webhook_attempt_job"
+    autoload :RecordSupportStore, "dovetail/rails/record_support_store"
+    autoload :SupportConversationRecord, "dovetail/rails/record_support_store"
+    autoload :SupportMessageRecord, "dovetail/rails/record_support_store"
 
     class << self
       def config = @config ||= Configuration.new
@@ -56,10 +59,14 @@ module Dovetail
       SWEEP_EVERY = 5
 
       # The server of this process. It starts on first use, with the configuration, and with
-      # one awareness sweep for the process (not one for each subscription).
+      # one awareness sweep for the process (not one for each subscription). The rooms of the
+      # support agents are closed from the start. With `support_agent` or `support_store`, the
+      # support desk starts with the server, so a member that joins gets the conversations.
       def server
         @server ||= Dovetail::Server.new(**config.to_h).tap do |made|
           @sweeper = Concurrent::TimerTask.execute(execution_interval: SWEEP_EVERY) { made.sweep_awareness }
+          made.guard(&Dovetail::Support.guard(method(:support_agent?)))
+          @support = support_desk(made) if config.support_agent || config.support_store
         end
       end
 
@@ -129,6 +136,15 @@ module Dovetail
         end
       end
 
+      # The support chat of this process (`Dovetail::Support::Desk`), in the database
+      # (`rails generate dovetail:support`). `config.support_agent` says which users are agents.
+      #
+      #   Dovetail::Rails.support.start(customer: current_user, body: "My export is empty")
+      def support
+        made = server
+        HUB_LOCK.synchronize { @support ||= support_desk(made) }
+      end
+
       # The streamed AI responses of this process (`Dovetail::Ai::Responses`). The responses are
       # in `Rails.cache`, so a job worker can write a response that a web process serves.
       #
@@ -155,12 +171,13 @@ module Dovetail
 
       # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
       # endpoint (`/sse`), the notification endpoints (`/notifications`), the record locks
-      # (`/locks`), the comments (`/comments`), the AI responses (`/ai`) and the webhooks
-      # (`/webhooks`). Mount it in the routes: `mount Dovetail::Rails.app => "/dovetail"`.
+      # (`/locks`), the comments (`/comments`), the AI responses (`/ai`), the webhooks
+      # (`/webhooks`) and the support chat (`/support`). Mount it in the routes: `mount Dovetail::Rails.app => "/dovetail"`.
       def app
         @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }),
                          Dovetail::CommentsApp.new(-> { comments }), Dovetail::AiApp.new(-> { ai }),
-                         Dovetail::WebhooksApp.new(-> { webhooks }, max_body: config.webhook_max_body))
+                         Dovetail::WebhooksApp.new(-> { webhooks }, max_body: config.webhook_max_body),
+                         Dovetail::SupportApp.new(-> { support }))
       end
 
       # The WebSocket and SSE connections of this process. It starts on first use.
@@ -169,6 +186,15 @@ module Dovetail
       end
 
       private
+
+      # The rule of `config.support_agent`. It reads the configuration at each call.
+      def support_agent?(user) = config.support_agent&.call(user)
+
+      def support_desk(server)
+        Dovetail::Support::Desk.new(server, store: config.support_store || RecordSupportStore.new,
+                                            agent: method(:support_agent?), on_message: config.support_on_message,
+                                            on_error: config.on_error)
+      end
 
       def webhook_options
         plan = config.webhook_scheduler || ->(id, at) { WebhookAttemptJob.set(wait_until: at).perform_later(id) }
@@ -215,6 +241,8 @@ module Dovetail
         @ai = nil
         @webhooks&.stop
         @webhooks = nil
+        @support&.stop
+        @support = nil
         @server = nil
         @config = nil
       end

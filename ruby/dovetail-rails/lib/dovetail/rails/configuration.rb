@@ -84,6 +84,15 @@ module Dovetail
       # status. Default: Net::HTTP.
       attr_accessor :webhook_http
 
+      # A callable that gets a user and says if the user is a support agent. An agent reads and
+      # answers each conversation of `Dovetail::Rails.support`. Default: no user is an agent.
+      attr_accessor :support_agent
+      # The store of `Dovetail::Rails.support`. Default: `RecordSupportStore`, in the database.
+      attr_accessor :support_store
+      # A callable that gets `(message, conversation)` for each message of a customer or of an
+      # agent, as to send an email to a customer that is away. An error of it goes to `on_error`.
+      attr_accessor :support_on_message
+
       def initialize
         @webhook_rooms = Dovetail::Webhooks::ROOM
         @webhook_backoff = [5, 30, 300, 1800, 7200]

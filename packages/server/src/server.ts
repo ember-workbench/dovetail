@@ -183,6 +183,16 @@ export interface DovetailServerOptions<U extends User = User> {
   iceServers?(user: U | null): IceServer[] | Promise<IceServer[]>
 }
 
+/**
+ * A rule of a module for its own rooms. `true` allows and `false` refuses, and the host
+ * `authorize` hook is not asked. `undefined` is for a room that the module does not know.
+ */
+export type RoomGuard<U extends User = User> = (
+  user: U | null,
+  room: string,
+  action: RoomAction,
+) => boolean | undefined | Promise<boolean | undefined>
+
 /** A session that ended: its id (as in the `welcome`), its user and the rooms it had joined. */
 /**
  * Gives the documents that are the state of a room now. The user is the user of the member that
@@ -246,7 +256,19 @@ class Session<U extends User> {
     readonly transport: ServerTransport,
   ) {}
 
+  /**
+   * The feed messages of each room whose snapshot the server reads now. They go out after the
+   * snapshot, so a change that comes during the read is not lost under the older snapshot.
+   */
+  held = new Map<string, ServerMessage[]>()
+
   send(message: ServerMessage): void {
+    const waiting = message.type === 'feed' ? this.held.get(message.room) : undefined
+    if (waiting) waiting.push(message)
+    else this.sendNow(message)
+  }
+
+  sendNow(message: ServerMessage): void {
     if (this.transport.isOpen) this.transport.send(message)
   }
 }
@@ -317,6 +339,7 @@ export class DovetailServer<U extends User = User> {
   readonly notifications: NotificationStore
   readonly #options: DovetailServerOptions<U>
   readonly #snapshots = new Set<SnapshotProvider<U>>()
+  readonly #guards = new Set<RoomGuard<U>>()
   readonly #docs: DocPersistence
   readonly #clock: ServerClock
   readonly #rooms = new Map<string, Room<U>>()
@@ -505,6 +528,17 @@ export class DovetailServer<U extends User = User> {
     } finally {
       handle.destroy()
     }
+  }
+
+  /**
+   * Adds a room guard: the rule of a module for its own rooms. The first guard that gives
+   * `true` or `false` decides, after the rule of the per-user rooms and before the host
+   * `authorize` hook. Thus a module keeps its rooms private with no code of the host. It gives
+   * the function that removes the guard.
+   */
+  guard(rule: RoomGuard<U>): () => void {
+    this.#guards.add(rule)
+    return () => void this.#guards.delete(rule)
   }
 
   /**
@@ -724,8 +758,8 @@ export class DovetailServer<U extends User = User> {
   }
 
   /**
-   * True when `user` can do `action` in `room`: the rule of the per-user rooms, then the host
-   * `authorize` hook. A module with an HTTP endpoint uses it.
+   * True when `user` can do `action` in `room`: the rule of the per-user rooms, then the room
+   * guards of the modules, then the host `authorize` hook. A module with an HTTP endpoint uses it.
    */
   allows(user: U | null, room: string, action: RoomAction): Promise<boolean> {
     return this.#allowed(user, room, action)
@@ -733,6 +767,10 @@ export class DovetailServer<U extends User = User> {
 
   async #allowed(user: U | null, room: string, action: RoomAction): Promise<boolean> {
     if (isUserRoom(room) && (user === null || room !== userRoom(user.id))) return false
+    for (const rule of [...this.#guards]) {
+      const decided = await rule(user, room, action)
+      if (decided !== undefined) return decided === true
+    }
     if (!this.#options.authorize) return true
     return (await this.#options.authorize(user, room, action)) === true
   }
@@ -940,7 +978,11 @@ export class DovetailServer<U extends User = User> {
 
   /** The state of the room now, for a member that has no cursor to replay from. */
   async #sendSnapshot(session: Session<U>, name: string, cursor: string): Promise<void> {
+    if (this.#snapshots.size === 0) return
     const ops: StoreOp[] = []
+    // A second join of the same room during the read uses the queue of the first one.
+    const mine = !session.held.has(name)
+    if (mine) session.held.set(name, [])
     for (const provider of [...this.#snapshots]) {
       try {
         for (const document of (await provider(name, session.user)) ?? [])
@@ -949,9 +991,17 @@ export class DovetailServer<U extends User = User> {
         this.#options.onError?.(error)
       }
     }
+    const waiting = mine ? (session.held.get(name) ?? []) : []
+    if (mine) session.held.delete(name)
     if (session.closed || !session.rooms.has(name)) return
     for (let i = 0; i < ops.length; i += this.limits.maxOps)
-      session.send({ type: 'feed', room: name, cursor, ops: ops.slice(i, i + this.limits.maxOps) })
+      session.sendNow({
+        type: 'feed',
+        room: name,
+        cursor,
+        ops: ops.slice(i, i + this.limits.maxOps),
+      })
+    for (const message of waiting) session.sendNow(message)
   }
 
   #leave(session: Session<U>, name: string): void {

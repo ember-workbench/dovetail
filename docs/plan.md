@@ -339,7 +339,7 @@ API, and works with Benchdog. ADR 0030 has the rules and the groundwork.
 | Streamed AI responses           | Dovetail | Done  |
 | Webhook inbox and outbox        | Dovetail | Done  |
 | Live dashboard tiles            | Dovetail | Done  |
-| Support chat                    | Dovetail | Open  |
+| Support chat                    | Dovetail | Done  |
 | Device handoff                  | Mortise  | Open  |
 | Import wizard                   | Mortise  | Open  |
 | Approvals                       | Mortise  | Open  |

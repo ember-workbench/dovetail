@@ -9,7 +9,8 @@
     application = application(get_asgi_application())
 
 It serves ``/dovetail/ws``, ``/dovetail/sse``, ``/dovetail/socket.io``,
-``/dovetail/notifications`` and ``/dovetail/locks``. Each other path goes to the app that you
+``/dovetail/notifications`` and ``/dovetail/locks``, and ``/dovetail/support`` with the
+``DOVETAIL["SUPPORT"]`` entry. Each other path goes to the app that you
 give, as the Django app or the router of Django Channels.
 """
 

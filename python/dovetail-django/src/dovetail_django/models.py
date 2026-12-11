@@ -108,3 +108,41 @@ class WebhookDeliveryRoom(models.Model):
 
     def __str__(self) -> str:
         return f"{self.room}: {self.delivery_id}"
+
+
+class SupportConversation(models.Model):
+    """One conversation of the support chat: the JSON:API resource, and the columns of the filters."""
+
+    uid = models.CharField(max_length=255, unique=True)
+    customer_id = models.CharField(max_length=255)
+    state = models.CharField(max_length=16)
+    #: The time of the last message, or of the start: the order of the inbox.
+    last_message_at = models.DateTimeField()
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dovetail_support_conversations"
+        indexes = (
+            models.Index(fields=["customer_id", "id"], name="dovetail_s_customer"),
+            models.Index(fields=["last_message_at", "id"], name="dovetail_s_inbox"),
+        )
+
+    def __str__(self) -> str:
+        return f"{self.customer_id}: {self.uid} ({self.state})"
+
+
+class SupportMessage(models.Model):
+    """One message of a conversation of the support chat: the JSON:API resource."""
+
+    uid = models.CharField(max_length=255, unique=True)
+    conversation_uid = models.CharField(max_length=255)
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dovetail_support_messages"
+        indexes = (models.Index(fields=["conversation_uid", "id"], name="dovetail_s_messages"),)
+
+    def __str__(self) -> str:
+        return f"{self.conversation_uid}: {self.uid}"

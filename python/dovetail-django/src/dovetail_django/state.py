@@ -17,6 +17,9 @@ def built() -> dict[str, Any]:
             from .conf import build
 
             _built.update(build())
+            if _has_support():
+                # The desk guards the rooms of the agents, so the server has it from its start.
+                _desk()
         return _built
 
 
@@ -40,6 +43,7 @@ def application(fallback: Any = None) -> Any:
                 comments=_board,
                 ai=_responses,
                 webhooks=_webhooks,
+                support=_desk if _has_support() else None,
             )
         elif fallback is not None:
             made["app"].fallback = fallback
@@ -68,6 +72,18 @@ def _webhooks() -> Any:
     from .webhooks import hub
 
     return hub()
+
+
+def _has_support() -> bool:
+    from .conf import options
+
+    return options().get("SUPPORT") is not None
+
+
+def _desk() -> Any:
+    from .support import desk
+
+    return desk()
 
 
 def loop() -> asyncio.AbstractEventLoop | None:

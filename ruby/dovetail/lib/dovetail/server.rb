@@ -54,6 +54,9 @@ module Dovetail
       # A Monitor, not a Mutex: a frame can close the session (a bad hello) while it holds it.
       @lock = Monitor.new
       @open = true
+      # The feed messages of each room whose snapshot the server reads now.
+      @held = {}
+      @hold = Monitor.new
     end
 
     def open? = @open
@@ -75,6 +78,27 @@ module Dovetail
     end
 
     def send_message(message)
+      @hold.synchronize do
+        waiting = @held[message["room"]] if message["type"] == "feed"
+        waiting ? waiting << message : send_now(message)
+      end
+    end
+
+    # Holds the feed messages of `room` while the block reads the snapshot of the room. The
+    # messages that the block gives go out first, then the held ones. Thus a change that comes
+    # during the read is not lost under the older snapshot.
+    def hold_feed(room)
+      # A second join of the same room during the read uses the queue of the first one.
+      mine = @hold.synchronize { @held.key?(room) ? false : (@held[room] = []) && true }
+      first = yield
+    ensure
+      @hold.synchronize do
+        waiting = mine ? @held.delete(room) : []
+        (Array(first) + waiting).each { |message| send_now(message) }
+      end
+    end
+
+    def send_now(message)
       @sink.send_text(Protocol.encode(message)) if @open
     end
 
@@ -117,6 +141,7 @@ module Dovetail
                    validate_update: nil, authorize_awareness: nil, on_warning: ->(message) { warn(message) })
       @validate_update = validate_update
       @snapshots = []
+      @guards = []
       @authorize_awareness = authorize_awareness
       warn_without_authorize(authenticate, authorize, on_warning)
       @authenticate = authenticate
@@ -159,8 +184,19 @@ module Dovetail
       nil
     end
 
+    # Adds a room guard: the rule of a module for its own rooms. The block gets the user, the
+    # room and the action. `true` allows and `false` refuses, and the host `authorize` hook is
+    # not asked. `nil` is for a room that the module does not know. The first guard that gives
+    # `true` or `false` decides, after the rule of the per-user rooms. Thus a module keeps its
+    # rooms private with no code of the host. It gives a proc that removes the guard.
+    def guard(&rule)
+      @guards << rule
+      -> { @guards.delete(rule) }
+    end
+
     # True when `user` can do `action` (`"join"` or `"write"`) in `room`: the rule of the
-    # per-user rooms, then the host `authorize` hook. A module with an HTTP endpoint uses it.
+    # per-user rooms, then the room guards of the modules, then the host `authorize` hook. A
+    # module with an HTTP endpoint uses it.
     def allows?(user, room, action) = allowed?(user, room, action)
 
     # Sends a JSON:API document to the store feed of a room. Gives the cursor after it.
@@ -297,6 +333,10 @@ module Dovetail
     def allowed?(user, room, action)
       return false if Protocol.user_room?(room) && (user.nil? || room != Protocol.user_room(user_id(user)))
 
+      @guards.dup.each do |rule|
+        decided = rule.call(user, room, action)
+        return decided == true unless decided.nil?
+      end
       @authorize.nil? || @authorize.call(user, room, action) == true
     end
 
@@ -399,14 +439,18 @@ module Dovetail
 
     # The state of the room now, for a member that has no cursor to replay from.
     def send_snapshot(session, room, cursor)
-      ops = @snapshots.dup.flat_map do |provider|
-        Array(provider.call(room, session.user)).map { |document| { "op" => "upsert", "document" => document } }
-      rescue StandardError => e
-        @on_error&.call(e)
-        []
-      end
-      ops.each_slice(@limits[:max_ops]) do |chunk|
-        session.send_message("type" => "feed", "room" => room, "cursor" => cursor, "ops" => chunk)
+      return if @snapshots.empty?
+
+      session.hold_feed(room) do
+        ops = @snapshots.dup.flat_map do |provider|
+          Array(provider.call(room, session.user)).map { |document| { "op" => "upsert", "document" => document } }
+        rescue StandardError => e
+          @on_error&.call(e)
+          []
+        end
+        ops.each_slice(@limits[:max_ops]).map do |chunk|
+          { "type" => "feed", "room" => room, "cursor" => cursor, "ops" => chunk }
+        end
       end
     end
 

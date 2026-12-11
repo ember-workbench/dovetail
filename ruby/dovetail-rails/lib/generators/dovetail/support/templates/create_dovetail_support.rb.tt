@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+# The support chat of Dovetail: one row for each conversation, and one row for each message.
+class CreateDovetailSupport < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
+  def change
+    create_table :dovetail_support_conversations do |t|
+      t.string :uid, null: false
+      t.string :customer_id, null: false
+      # The time of the last message as ISO 8601 text, in UTC. Before the first message, it is
+      # the time of the start of the conversation.
+      t.string :last_message_at, null: false
+      t.text :payload, null: false
+      t.datetime :created_at, null: false
+    end
+    add_index :dovetail_support_conversations, :uid, unique: true
+    add_index :dovetail_support_conversations, %i[customer_id id],
+              name: "index_dovetail_support_conversations_on_customer"
+    add_index :dovetail_support_conversations, %i[last_message_at id],
+              name: "index_dovetail_support_conversations_on_inbox"
+
+    create_table :dovetail_support_messages do |t|
+      t.string :uid, null: false
+      t.string :conversation_uid, null: false
+      t.text :payload, null: false
+      t.datetime :created_at, null: false
+    end
+    add_index :dovetail_support_messages, :uid, unique: true
+    add_index :dovetail_support_messages, %i[conversation_uid id],
+              name: "index_dovetail_support_messages_on_conversation"
+  end
+end

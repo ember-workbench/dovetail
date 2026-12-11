@@ -357,6 +357,30 @@ each value: the board does not read a database.
   exact counter, count in the database and call `set`.
 - Each number is also a point of the OpenTelemetry gauge `dovetail.tile.value`.
 
+## Support chat
+
+A customer writes to the support team from the app, and an agent answers from an inbox. A
+conversation is a `support-conversation` resource and a message is a `support-message` resource
+in the store feed. A customer is a user that the server authenticated.
+
+- Node: `const support = supportChat(server, { isAgent: user => user.staff })` of
+  `@dovetail-ts/server`, and `app.post('/dovetail/support', c => support.fetch(c.req.raw))`.
+- Rails: `rails generate dovetail:support`, `db:migrate`, and
+  `config.support_agent = ->(user) { user.staff? }` in the initializer. `Dovetail::Rails.support`
+  is the desk (`send_message` sends).
+- Django: `migrate`, and `DOVETAIL["SUPPORT"] = {"IS_AGENT": lambda user: user.is_staff}`.
+  `dovetail_django.support` has `start`, `send`, `close` (`astart`, `asend` in async code). Set
+  `NAME_OF`, because the Django `User` has no `name`.
+- Ember: `support: { url: '/dovetail/support' }` in `configure()`. A customer:
+  `chat = this.dovetail.support(this)` and `<Dovetail::SupportChat @chat={{this.chat}} />`. An
+  agent: `inbox = this.dovetail.supportInbox(this)` and
+  `<Dovetail::SupportInbox @inbox={{this.inbox}} />`.
+- The desk protects the rooms `support-inbox` and `support:<id>` with a room guard
+  (`server.guard(rule)`): only an agent joins them. The `authorize` hook does not have to know
+  them.
+- A customer has one open conversation. The first agent that answers gets it.
+- The desk sends no email: `onMessage` (`support_on_message`, `ON_MESSAGE`) gets each message.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and

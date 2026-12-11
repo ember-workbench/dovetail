@@ -30,7 +30,7 @@ HOOKS = {
 #: The settings that take an object, a class or the dotted path of one of them.
 OBJECTS = {"DOCS": "docs", "NOTIFICATIONS": "notifications", "FEED_LOG": "feed_log", "FANOUT": "fanout"}
 VALUES = {"LIMITS": "limits", "AWARENESS_TIMEOUT": "awareness_timeout", "ALLOW_ANONYMOUS": "allow_anonymous"}
-OTHER = ("PATH", "SOCKETIO", "CHANNEL_LAYER", "CACHE", "ON_WARNING", "RELAY", "JOBS", "AUDIT", "LOCKS", "COMMENTS", "AI", "WEBHOOKS", "TILES")
+OTHER = ("PATH", "SOCKETIO", "CHANNEL_LAYER", "CACHE", "ON_WARNING", "RELAY", "JOBS", "AUDIT", "LOCKS", "COMMENTS", "AI", "WEBHOOKS", "TILES", "SUPPORT")
 
 #: A channel layer drops a message for a channel that is full. One channel of the process gets
 #: the broadcasts of each room, so a small capacity loses frames.

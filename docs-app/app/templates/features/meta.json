@@ -16,6 +16,7 @@
     "ai",
     "webhooks",
     "tiles",
+    "support",
     "transports",
     "hosted-adapters",
     "auth-hooks"

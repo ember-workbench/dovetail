@@ -119,6 +119,41 @@ class TestRoomsAndTheStoreFeed:
         assert (error["ref"], error["code"]) == ("j1", "forbidden")
         assert session.rooms == set()
 
+    async def test_lets_a_room_guard_decide_a_room_before_the_authorize_hook(self):
+        asked = []
+
+        def authorize(user, room, action):
+            asked.append(room)
+            return True
+
+        s = Server(authenticate=lambda token: {"id": token}, authorize=authorize)
+
+        async def rule(user, room, action):
+            if not room.startswith("desk:"):
+                return None
+            return action == "join" and user is not None and user["id"] == "agent"
+
+        stop = s.guard(rule)
+        assert await s.allows({"id": "agent"}, "desk:1", "join") is True
+        assert await s.allows({"id": "agent"}, "desk:1", "write") is False
+        assert await s.allows({"id": "u1"}, "desk:1", "join") is False
+        assert asked == []
+        assert await s.allows({"id": "u1"}, "note:1", "join") is True
+        assert asked == ["note:1"]
+        assert await s.allows({"id": "agent"}, "user:u2", "join") is False
+        session, wire, _ = await connect(s, "u1")
+        await send(session, {"type": "join", "id": "j1", "room": "desk:1"})
+        error = wire.next()
+        assert (error["ref"], error["code"]) == ("j1", "forbidden")
+        stop()
+        assert await s.allows({"id": "u1"}, "desk:1", "join") is True
+
+    async def test_lets_a_room_guard_refuse_a_room_when_the_host_has_no_authorize_hook(self):
+        s = Server()
+        s.guard(lambda user, room, action: False if room == "desk" else None)
+        assert await s.allows(None, "desk", "join") is False
+        assert await s.allows(None, "note:1", "join") is True
+
     async def test_lets_a_user_join_only_the_own_per_user_room(self, server):
         a, wa, _ = await connect(server, "u1")
         await send(a, {"type": "join", "id": "j1", "room": "user:u2"})
@@ -264,6 +299,27 @@ class TestCursorsAndReset:
         await send(a, {"type": "join", "id": "j3", "room": "job:1"})
         wa.next()
         assert [op["document"]["data"]["id"] for op in wa.next()["ops"]] == ["d"]
+
+    async def test_sends_a_change_that_comes_during_the_snapshot_read_after_the_snapshot(self):
+        server = Server(feed_log=MemoryFeedLog(clock=lambda: 0))
+
+        async def provider(room, user):
+            if room != "lock:1":
+                return []
+            # The provider read the lock, and then the lock ended before the snapshot went out.
+            await server.remove("lock:1", {"type": "lock", "id": "a"})
+            return [{"data": {"type": "lock", "id": "a"}}]
+
+        server.snapshot(provider)
+        a, wa, _ = await connect(server)
+        await send(a, {"type": "join", "id": "j1", "room": "lock:1"})
+        assert wa.next()["ref"] == "j1"
+        # The old state first, then the change: the member ends with the newest state.
+        assert [op["op"] for op in wa.next()["ops"]] == ["upsert"]
+        assert [op["op"] for op in wa.next()["ops"]] == ["delete"]
+        # A later change goes out at once.
+        await server.publish("lock:1", {"data": {"type": "lock", "id": "c"}})
+        assert [op["op"] for op in wa.next()["ops"]] == ["upsert"]
 
     async def test_sends_the_snapshot_after_a_reset_and_not_after_a_replay(self):
         server = Server(feed_log=MemoryFeedLog(clock=lambda: 0))

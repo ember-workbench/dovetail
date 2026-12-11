@@ -99,6 +99,9 @@ class Session:
         self.version: int | None = None
         self._lock = asyncio.Lock()
         self._open = True
+        # The feed messages of each room whose snapshot the server reads now. They go out after
+        # the snapshot, so a change that comes during the read is not lost under the older one.
+        self.held: dict[str, list[Message]] = {}
 
     @property
     def is_open(self) -> bool:
@@ -120,6 +123,13 @@ class Session:
             await self._end()
 
     def send_message(self, message: Message) -> None:
+        waiting = self.held.get(message.get("room", "")) if message.get("type") == "feed" else None
+        if waiting is not None:
+            waiting.append(message)
+        else:
+            self.send_now(message)
+
+    def send_now(self, message: Message) -> None:
         if self._open:
             self.sink.send_text(protocol.encode(message))
 
@@ -198,6 +208,7 @@ class Server:
         self._awareness: dict[str, dict[str, tuple[dict[str, Any], float]]] = {}
         self._sessions = 0
         self._snapshots: list[Callable[[str, Any], Any]] = []
+        self._guards: list[Callable[[Any, str, str], Any]] = []
 
     def connect(self, sink: Sink) -> Session:
         """Serves one connection."""
@@ -224,6 +235,23 @@ class Server:
         except Exception as error:
             await self._report(error)
             return None
+
+    def guard(self, rule: Callable[[Any, str, str], Any]) -> Callable[[], None]:
+        """Adds a room guard: the rule of a module for its own rooms.
+
+        ``rule(user, room, action)`` gives True to allow and False to refuse, and the host
+        ``authorize`` hook is not asked. None is for a room that the module does not know. The
+        first guard that gives True or False decides, after the rule of the per-user rooms. Thus
+        a module keeps its rooms private with no code of the host. The rule can be a coroutine
+        function. It gives the function that removes the guard.
+        """
+        self._guards.append(rule)
+
+        def stop() -> None:
+            if rule in self._guards:
+                self._guards.remove(rule)
+
+        return stop
 
     def snapshot(self, provider: Callable[[str, Any], Any]) -> Callable[[], None]:
         """Adds a snapshot provider: ``(room, user)`` gives the documents that are the state of the
@@ -380,14 +408,18 @@ class Server:
     async def allows(self, user: Any, room: str, action: str) -> bool:
         """True when ``user`` can do ``action`` (``"join"`` or ``"write"``) in ``room``.
 
-        It is the rule of the per-user rooms, then the host ``authorize`` hook. A module with an
-        HTTP endpoint uses it.
+        It is the rule of the per-user rooms, then the room guards of the modules, then the host
+        ``authorize`` hook. A module with an HTTP endpoint uses it.
         """
         return await self._allowed(user, room, action)
 
     async def _allowed(self, user: Any, room: str, action: str) -> bool:
         if protocol.is_user_room(room) and (user is None or room != protocol.user_room(user_id_of(user))):
             return False
+        for rule in list(self._guards):
+            decided = await call(rule, user, room, action)
+            if decided is not None:
+                return decided is True
         if self._authorize is None:
             return True
         return (await call(self._authorize, user, room, action)) is True
@@ -503,18 +535,29 @@ class Server:
 
     async def _send_snapshot(self, session: Session, room: str, cursor: str) -> None:
         """The state of the room now, for a member that has no cursor to replay from."""
+        if not self._snapshots:
+            return
         ops: list[dict[str, Any]] = []
-        for provider in list(self._snapshots):
-            try:
-                documents = await call(provider, room, session.user)
-                ops.extend({"op": "upsert", "document": document} for document in documents or [])
-            except Exception as error:
-                await self._report(error)
+        # A second join of the same room during the read uses the queue of the first one.
+        mine = room not in session.held
+        if mine:
+            session.held[room] = []
+        try:
+            for provider in list(self._snapshots):
+                try:
+                    documents = await call(provider, room, session.user)
+                    ops.extend({"op": "upsert", "document": document} for document in documents or [])
+                except Exception as error:
+                    await self._report(error)
+        finally:
+            waiting = session.held.pop(room, []) if mine else []
         size = self.limits["max_ops"]
         for start in range(0, len(ops), size):
-            session.send_message(
+            session.send_now(
                 {"type": "feed", "room": room, "cursor": cursor, "ops": ops[start : start + size]}
             )
+        for message in waiting:
+            session.send_now(message)
 
     async def _leave(self, session: Session, room: str) -> None:
         await self._clear_awareness(session.id, room)
