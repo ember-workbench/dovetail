@@ -10,6 +10,7 @@ require_relative "dovetail/audit"
 require_relative "dovetail/locks"
 require_relative "dovetail/comments"
 require_relative "dovetail/ai"
+require_relative "dovetail/webhooks"
 
 # Real-time and offline sync. See https://ember-workbench.dev/dovetail/.
 module Dovetail

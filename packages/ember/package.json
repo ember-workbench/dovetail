@@ -127,6 +127,7 @@
       "./components/dovetail/record-lock.js": "./dist/_app_/components/dovetail/record-lock.js",
       "./components/dovetail/sync-status.js": "./dist/_app_/components/dovetail/sync-status.js",
       "./components/dovetail/typing.js": "./dist/_app_/components/dovetail/typing.js",
+      "./components/dovetail/webhook-log.js": "./dist/_app_/components/dovetail/webhook-log.js",
       "./services/dovetail.js": "./dist/_app_/services/dovetail.js"
     }
   }

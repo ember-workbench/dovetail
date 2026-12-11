@@ -23,6 +23,14 @@ export class RecordLockHarness extends DovetailHarness {
     return (await this.mainText.text()).trim()
   }
 
+  /**
+   * True while a request to the server is in work. The buttons are disabled then, so wait for
+   * false before a click that follows another click.
+   */
+  async isPending(): Promise<boolean> {
+    return (await this.self.attribute('data-pending')) === 'true'
+  }
+
   /** The news that another user took the lock, or null. */
   async lost(): Promise<string | null> {
     return textOf(this.lostText)

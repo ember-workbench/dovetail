@@ -36,6 +36,10 @@ module Dovetail
     autoload :AuditEventRoomRecord, "dovetail/rails/record_audit_store"
     autoload :RecordCommentStore, "dovetail/rails/record_comment_store"
     autoload :CommentRecord, "dovetail/rails/record_comment_store"
+    autoload :RecordWebhookStore, "dovetail/rails/record_webhook_store"
+    autoload :WebhookRecord, "dovetail/rails/record_webhook_store"
+    autoload :WebhookRoomRecord, "dovetail/rails/record_webhook_store"
+    autoload :WebhookAttemptJob, "dovetail/rails/webhook_attempt_job"
 
     class << self
       def config = @config ||= Configuration.new
@@ -136,23 +140,45 @@ module Dovetail
         end
       end
 
+      # The webhook inbox and outbox of this process (`Dovetail::Webhooks::Hub`), in the database
+      # (`rails generate dovetail:webhooks`). Each attempt of the outbox is an ActiveJob job.
+      #
+      #   Dovetail::Rails.webhooks.deliver("crm", event: "invoice.paid", payload: { id: invoice.id })
+      def webhooks
+        HUB_LOCK.synchronize { @webhooks ||= Dovetail::Webhooks::Hub.new(server, **webhook_options) }
+      end
+
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
       # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
       # endpoint (`/sse`), the notification endpoints (`/notifications`), the record locks
-      # (`/locks`), the comments (`/comments`) and the AI responses (`/ai`). Mount it in the
-      # routes: `mount Dovetail::Rails.app => "/dovetail"`.
+      # (`/locks`), the comments (`/comments`), the AI responses (`/ai`) and the webhooks
+      # (`/webhooks`). Mount it in the routes: `mount Dovetail::Rails.app => "/dovetail"`.
       def app
         @app ||= App.new(-> { hub }, notifications_app, Dovetail::LocksApp.new(-> { locks }),
-                         Dovetail::CommentsApp.new(-> { comments }), Dovetail::AiApp.new(-> { ai }))
+                         Dovetail::CommentsApp.new(-> { comments }), Dovetail::AiApp.new(-> { ai }),
+                         Dovetail::WebhooksApp.new(-> { webhooks }, max_body: config.webhook_max_body))
       end
 
       # The WebSocket and SSE connections of this process. It starts on first use.
       def hub
         HUB_LOCK.synchronize { @hub ||= Endpoints::Hub.new(-> { server }, workers: config.endpoint_workers) }
       end
+
+      private
+
+      def webhook_options
+        plan = config.webhook_scheduler || ->(id, at) { WebhookAttemptJob.set(wait_until: at).perform_later(id) }
+        { store: config.webhook_store || RecordWebhookStore.new, rooms: config.webhook_rooms,
+          backoff: config.webhook_backoff, timeout: config.webhook_timeout, keep: config.webhook_keep,
+          can_manage: config.webhook_manage, allow_url: config.webhook_allow_url,
+          endpoints: config.webhook_endpoints, scheduler: plan,
+          http: config.webhook_http || Dovetail::Webhooks::NET_HTTP }
+      end
+
+      public
 
       HUB_LOCK = Mutex.new
       private_constant :HUB_LOCK
@@ -171,6 +197,8 @@ module Dovetail
         @comments = nil
         @ai&.stop
         @ai = nil
+        @webhooks&.stop
+        @webhooks = nil
         @server = nil
         @config = nil
       end

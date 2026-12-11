@@ -26,6 +26,8 @@ module('Ember | <Dovetail::RecordLock>', function (hooks) {
     await lock.state.should.equal('mine')
     await lock.message.should.equal('You edit this record. Other users cannot change it.')
     await lock.action.should.equal('done')
+    // The feed can show the lock before the request of the Edit button ends.
+    await lock.isPending.should.equal(false)
     await lock.done()
     await lock.state.should.equal('free')
     await lock.action.should.equal('edit')

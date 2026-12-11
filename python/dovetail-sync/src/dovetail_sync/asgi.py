@@ -8,6 +8,8 @@
 - ``POST /locks``: the record locks, when the app has a keeper.
 - ``POST /comments``: the comments, when the app has a board.
 - ``POST /ai``: the cancel of a streamed AI response, when the app has the responses.
+- ``POST /webhooks/<source>`` and ``POST /webhooks``: the webhook inbox and the retry of a
+  delivery, when the app has the webhooks.
 
 The app runs under each ASGI server (Uvicorn, Daphne, Hypercorn) and in each ASGI framework
 (Django, Starlette, FastAPI).
@@ -233,7 +235,9 @@ class DovetailASGI:
     or a function that gives it: the app then serves ``POST /locks``. ``comments`` is the board of
     the comments (``dovetail_sync.comments.Board``), or a function that gives it: the app then
     serves ``POST /comments``. ``ai`` is the streamed AI responses (``dovetail_sync.ai.Responses``),
-    or a function that gives them: the app then serves ``POST /ai``.
+    or a function that gives them: the app then serves ``POST /ai``. ``webhooks`` is the webhook
+    inbox and outbox (``dovetail_sync.webhooks.Webhooks``), or a function that gives it: the app
+    then serves ``POST /webhooks/<source>`` and ``POST /webhooks``.
     ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
@@ -250,6 +254,7 @@ class DovetailASGI:
         locks: Any = None,
         comments: Any = None,
         ai: Any = None,
+        webhooks: Any = None,
     ) -> None:
         self.server = server
         self.path = path.rstrip("/")
@@ -257,6 +262,7 @@ class DovetailASGI:
         self.locks = locks
         self.comments = comments
         self.ai = ai
+        self.webhooks = webhooks
         self.hub = Hub(server, limits, bus)
         self._socketio: ASGIApp | None = None
         if socketio is not False:
@@ -296,6 +302,8 @@ class DovetailASGI:
                 return await self._comments(scope, receive, send)
             if route == "/ai" and self.ai is not None:
                 return await self._ai(scope, receive, send)
+            if self.webhooks is not None and (route == "/webhooks" or route.startswith("/webhooks/")):
+                return await self._webhooks(route[10:], scope, receive, send)
             if route in ("/ws", "/sse", "/notifications", "/notifications/read-all") or not self.fallback:
                 return await _error(
                     send,
@@ -462,17 +470,31 @@ class DovetailASGI:
 
         await self._module(self.ai, MAX_BODY, scope, receive, send)
 
+    async def _webhooks(self, name: str, scope: Scope, receive: Receive, send: Send) -> None:
+        from .webhooks import MAX_REQUEST
+
+        if not name:
+            return await self._module(self.webhooks, MAX_REQUEST, scope, receive, send)
+        if "/" in name:
+            return await _error(send, 404, "Not found")
+        if scope["method"] != "POST":
+            return await _error(send, 405, "Method not allowed")
+        hooks = self.webhooks() if callable(self.webhooks) else self.webhooks
+        body = await _body(receive, hooks.max_body)
+        if body is None:
+            return
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1") for key, value in scope.get("headers", [])
+        }
+        status, answer = await hooks.receive(name, headers, body)
+        await _json(send, status, answer)
+
     async def _module(self, module: Any, most: int, scope: Scope, receive: Receive, send: Send) -> None:
         """The HTTP endpoint of a module: it reads the body, and the module gives the answer."""
         module = module() if callable(module) else module
-        body = b""
-        while len(body) <= most:
-            event = await receive()
-            if event["type"] != "http.request":
-                return
-            body += event.get("body", b"")
-            if not event.get("more_body"):
-                break
+        body = await _body(receive, most)
+        if body is None:
+            return
         status, answer = await module.handle(scope["method"], _header(scope, b"authorization"), body)
         await _json(send, status, answer)
 
@@ -506,6 +528,19 @@ class DovetailASGI:
             return await _error(send, 401, "Unauthorized")
         updated = await self.server.mark_all_read(user_id_of(user))
         await _json(send, 200, {"meta": {"updated": updated}})
+
+
+async def _body(receive: Receive, most: int) -> bytes | None:
+    """The body of a request, until one byte more than ``most``. None when the client went away."""
+    body = b""
+    while len(body) <= most:
+        event = await receive()
+        if event["type"] != "http.request":
+            return None
+        body += event.get("body", b"")
+        if not event.get("more_body"):
+            break
+    return body
 
 
 def _header(scope: Scope, name: bytes) -> str:

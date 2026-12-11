@@ -337,7 +337,7 @@ API, and works with Benchdog. ADR 0030 has the rules and the groundwork.
 | Record locks and field presence | Dovetail | Done  |
 | Comments on any record          | Dovetail | Done  |
 | Streamed AI responses           | Dovetail | Done  |
-| Webhook inbox and outbox        | Dovetail | Open  |
+| Webhook inbox and outbox        | Dovetail | Done  |
 | Live dashboard tiles            | Dovetail | Open  |
 | Support chat                    | Dovetail | Open  |
 | Device handoff                  | Mortise  | Open  |

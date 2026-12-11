@@ -254,6 +254,6 @@ no dependency on Benchdog.
 ## Tests
 
 `RecordLockHarness` of `@dovetail-ts/test-support` reads the lock: `message()`, `lost()`,
-`error()`, `action()`, `edit()`, `done()` and `takeOver()`. `FieldPresenceHarness` has `field()`,
+`error()`, `isPending()`, `action()`, `edit()`, `done()` and `takeOver()`. `FieldPresenceHarness` has `field()`,
 `names()` and `label()`. `PresenceFieldHarness` is an input with the modifier: `field()`,
 `focus()` and `blur()`. Read [Harnesses](../testing/harnesses.md).

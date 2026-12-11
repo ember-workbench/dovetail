@@ -39,6 +39,7 @@ def application(fallback: Any = None) -> Any:
                 locks=_keeper,
                 comments=_board,
                 ai=_responses,
+                webhooks=_webhooks,
             )
         elif fallback is not None:
             made["app"].fallback = fallback
@@ -61,6 +62,12 @@ def _responses() -> Any:
     from .ai import responses
 
     return responses()
+
+
+def _webhooks() -> Any:
+    from .webhooks import hub
+
+    return hub()
 
 
 def loop() -> asyncio.AbstractEventLoop | None:

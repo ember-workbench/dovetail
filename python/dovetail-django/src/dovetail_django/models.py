@@ -71,3 +71,40 @@ class RecordComment(models.Model):
 
     def __str__(self) -> str:
         return f"{self.target_type} {self.target_id}: {self.uid}"
+
+
+class WebhookDelivery(models.Model):
+    """One webhook of the inbox or the outbox (ADR 0035): the JSON:API resource, and its body.
+
+    The unique ``uid`` makes the inbox take a webhook only once.
+    """
+
+    uid = models.CharField(max_length=255, unique=True)
+    direction = models.CharField(max_length=3)
+    state = models.CharField(max_length=16)
+    next_attempt_at = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField(null=True)
+    payload = models.JSONField()
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "dovetail_webhooks"
+        indexes = (models.Index(fields=["direction", "state", "next_attempt_at"], name="dovetail_w_due"),)
+
+    def __str__(self) -> str:
+        return f"{self.direction} {self.uid}: {self.state}"
+
+
+class WebhookDeliveryRoom(models.Model):
+    """A room of a webhook delivery."""
+
+    room = models.CharField(max_length=255)
+    delivery = models.ForeignKey(WebhookDelivery, on_delete=models.CASCADE, related_name="rooms")
+
+    class Meta:
+        db_table = "dovetail_webhook_rooms"
+        indexes = (models.Index(fields=["room", "delivery"], name="dovetail_w_room"),)
+
+    def __str__(self) -> str:
+        return f"{self.room}: {self.delivery_id}"

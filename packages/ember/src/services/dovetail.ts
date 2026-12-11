@@ -29,6 +29,7 @@ import type {
 } from '@dovetail-ts/core'
 import type { DocCache, DocEngine, DocStorage } from '@dovetail-ts/crdt'
 import type { ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
+import { WEBHOOK_ROOM } from '@dovetail-ts/protocol'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
@@ -40,6 +41,8 @@ import type { LiveCommentsOptions } from '../comments.ts'
 import { LiveLock } from '../locks.ts'
 import type { LiveLockOptions } from '../locks.ts'
 import { LiveJobs } from '../jobs.ts'
+import { LiveWebhooks } from '../webhooks.ts'
+import type { LiveWebhooksOptions } from '../webhooks.ts'
 
 /** The presence timings: the options of `PresenceRoom` without the room and the user. */
 export type PresenceTimings = Pick<
@@ -93,6 +96,11 @@ export interface DovetailConfig {
    * `fetch` when the requests do not use the global one. Only the Stop button needs it.
    */
   ai?: Pick<LiveAiResponsesOptions, 'url' | 'fetch'>
+  /**
+   * The webhook inbox and outbox: the URL of the webhook endpoint of the server (as
+   * `/dovetail/webhooks`), and `fetch` when the app has its own. `retry` needs the URL.
+   */
+  webhooks?: Pick<LiveWebhooksOptions, 'url' | 'fetch'>
 }
 
 /** The options of `doc()`. */
@@ -287,6 +295,21 @@ export default class DovetailService extends Service {
    */
   jobs(owner: object, rooms: string | readonly string[]): LiveJobs {
     const live = new LiveJobs(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The webhook deliveries of one or more rooms, live, until `owner` is destroyed. A server
+   * keeps them (`webhooks`), and `<Dovetail::WebhookLog>` shows them. Set `webhooks.url` in
+   * `configure()` to let a user ask for one more attempt.
+   */
+  webhooks(owner: object, rooms: string | readonly string[] = WEBHOOK_ROOM): LiveWebhooks {
+    const config = this.#configured()
+    const live = new LiveWebhooks(this.#connection(), rooms, {
+      ...config.webhooks,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
     registerDestructor(owner, () => live.destroy())
     return live
   }

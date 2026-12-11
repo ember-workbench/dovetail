@@ -310,6 +310,32 @@ code of the app reads the stream and gives each piece of text to the response.
   `@dovetail-ts/protocol` puts the text together, and `LiveAiResponses` uses it.
 - Show the text as text, never as HTML.
 
+## Webhook inbox and outbox
+
+The inbox takes the signed webhooks of other services, each one only once. The outbox sends
+the webhooks of the app, signed as Standard Webhooks, and tries again after a failure. A
+delivery is a `webhook-delivery` resource in the store feed, in the room `webhooks`. It never
+has the body or a secret.
+
+- Node: `const hooks = webhooks(server, { canManage })` of `@dovetail-ts/server`, then
+  `hooks.source('stripe', { verify: stripeWebhook(secret), handle })`,
+  `hooks.endpoint('crm', { url, secret })` and `await hooks.send('crm', { event, payload })`.
+  Mount `hooks.receive(source, request)` at `/dovetail/webhooks/:source` and `hooks.fetch` at
+  `/dovetail/webhooks`. Call `hooks.resume()` when the process starts.
+- Rails: `rails generate dovetail:webhooks`, then
+  `Dovetail::Rails.webhooks.source("stripe", verify: Dovetail::Webhooks::Signature.stripe(secret)) { |webhook| }`
+  and `Dovetail::Rails.webhooks.deliver("crm", event:, payload:)`. Each attempt is an
+  ActiveJob job. `Dovetail::Rails.app` serves the routes.
+- Django: `DOVETAIL["WEBHOOKS"]` with `SOURCES` and `ENDPOINTS`, then
+  `webhooks.send("crm", event=..., payload=...)` of `dovetail_django.webhooks`. Run the worker
+  `manage.py dovetail_webhooks`.
+- Ember: `webhooks: { url: '/dovetail/webhooks' }` in `configure()`, then
+  `webhooks = this.dovetail.webhooks(this)` and
+  `<Dovetail::WebhookLog @deliveries={{this.webhooks.deliveries}} @onRetry={{this.webhooks.retry}} />`.
+- The inbox endpoint must read the body as the sender sent it. Do not parse it before.
+- The outbox sends only to a public `https` URL by default. The rule reads the host name only.
+- No user can ask for a retry until the host gives the `canManage` rule.
+
 ## Live job status
 
 For work that takes a long time (an export, an import, a scan), the server tracks a job, and
