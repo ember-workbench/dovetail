@@ -146,6 +146,9 @@ inbox `url: '/dovetail'`.
   that short time does not reach the new member.
 - The awareness states and the default doc store are in the memory of each process. Give
   `config.docs` a shared store when you run more than one cable process.
+- The gems speak protocol version 1 only, so they do not carry the `signal` frame of calls. A
+  call on Rails goes to `left` at `join()`, with the error `CALLS_UNAVAILABLE`. Read
+  [Calls](../features/calls.md).
 
 ## Rack without Rails
 

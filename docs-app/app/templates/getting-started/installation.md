@@ -30,6 +30,7 @@ Add more packages when you need them:
 | `@dovetail-ts/liveblocks`      | Doc sync, presence and the store feed on Liveblocks.   |
 | `@dovetail-ts/partykit`        | Doc sync, presence and the store feed on PartyKit.     |
 | `@dovetail-ts/supabase`        | The store feed and presence on Supabase Realtime.      |
+| `@dovetail-ts/call`            | WebRTC calls of up to 4 people. Not released yet.      |
 | `@dovetail-ts/test-support`    | Harnesses and fakes for your tests (a dev dependency). |
 
 ## Install a server

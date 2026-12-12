@@ -78,6 +78,7 @@
           <li class="wide-only roomy-only"><a href="#sync">Sync</a></li>
           <li class="wide-only roomy-only"><a href="#co-edit">Co-edit</a></li>
           <li class="wide-only roomy-only"><a href="#notifications">Notifications</a></li>
+          <li class="wide-only roomy-only"><a href="#calls">Calls</a></li>
           <li class="wide-only"><a href="#install">Install</a></li>
           <li><a href="guide/">Guide</a></li>
           <li><a href="stories/">Stories</a></li>
@@ -434,6 +435,96 @@
             </div>
           </article>
         </div>
+      </section>
+      <section id="calls">
+        <p class="eyebrow">Calls</p>
+        <h2>
+          Calls in a room<a
+            class="section-link"
+            href="#calls"
+            aria-label="Link to “Calls in a room”"
+            >#</a
+          >
+        </h2>
+        <p>
+          WebRTC calls use the connection that your app already has. The media goes from browser to
+          browser, or through your TURN server. The Dovetail server does not see the media.
+        </p>
+        <div class="features three">
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Signals on your connection
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                The offers, answers and ICE candidates go on the Dovetail connection, as the
+                <code>signal</code> frame of protocol version 2. The server checks each signal, and
+                does not store it.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Mesh calls for up to 4
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                <code>meshCall</code> of <code>@dovetail-ts/call</code> connects each person to each
+                other person. Audio, video and a screen, with mute. A fifth person sets
+                <code>full</code>.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">TURN credentials</h3>
+              <p class="jn-card-description" data-slot="card-description">
+                <code>turnCredentials</code> makes time-limited credentials for your own TURN
+                server, in the format of coturn. The <code>iceServers</code> hook sends them to each
+                client.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                No default STUN or TURN
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                Dovetail names no public STUN or TURN host. With no ICE server, a call uses host
+                candidates only. That is enough on one network.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Presence on data channels
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                Opt in with <code>channelPresence: true</code> for a lower delay. Each state still
+                goes to the server, and the server stays the authority of the user id.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                More than one server
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                With a bus, a signal to a session on another Node server goes on the bus. The server
+                of the sender makes all the checks.
+              </p>
+            </div>
+          </article>
+        </div>
+        <p>
+          Only the Node server carries signals now. The Rails gem, the Django server and the hosted
+          adapters speak protocol version 1. On them, a call stops with
+          <code>CALLS_UNAVAILABLE</code>. <code>@dovetail-ts/call</code> has no UI, and it is not
+          released yet. Read <a href="guide/features/calls.md">Calls</a> in the guide.
+        </p>
       </section>
       <section id="servers">
         <p class="eyebrow">Servers</p>
