@@ -12,6 +12,11 @@ The server must turn on signals (`signals` of `createDovetailServer`), so that i
 version 2. The call finds the other peers in the presence of the room, and sends its offers,
 answers and ICE candidates with the `signal` frame.
 
+Only the Node server (`@dovetail-ts/server`) carries signals: over WebSocket or SSE, in the page,
+and on more servers with a bus. The Rails gem, the Django server and the other adapters speak
+protocol version 1 only. On them, a call goes to the state `left` at `join()`, and its `error`
+is `CALLS_UNAVAILABLE` ("calls are not available on this server").
+
 ```ts
 import { meshCall } from '@dovetail-ts/call'
 import { Connection, PresenceRoom } from '@dovetail-ts/core'

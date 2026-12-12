@@ -589,6 +589,8 @@ export class DovetailServer<U extends User = User> {
         case 'frame':
           // The SSE routes take the frames (ADR 0028).
           return
+        case 'signal':
+          return this.#signalFromBus(message)
         default:
           throw new Error('dovetail: the bus gave a message of an unknown type')
       }
@@ -823,15 +825,37 @@ export class DovetailServer<U extends User = User> {
       typeof allow === 'function' ? (await allow(session.user, room)) === true : allow === true
     if (!allowed) throw new Refusal('forbidden', 'You cannot send signals in this room.')
     if (session.closed || !session.rooms.has(room)) return
+    const user = session.user ? { user: { id: session.user.id } } : {}
+    // A target that is not on this server can be on another server of the bus.
+    if (!this.#rooms.get(room)?.bySession.has(to)) {
+      this.#toBus({ type: 'signal', server: this.id, room, from: session.id, to, ...user, data })
+      return
+    }
+    this.#deliverSignal(room, to, { type: 'signal', room, from: session.id, ...user, data })
+  }
+
+  /**
+   * Gives a signal to its target when the target is a session of version 2 in the room.
+   * Otherwise it drops the signal and tells no one.
+   */
+  #deliverSignal(room: string, to: string, message: SignalMessage): void {
     const target = this.#rooms.get(room)?.bySession.get(to)
     if (!target || target.closed || (target.version ?? 1) < SIGNAL_VERSION) return
-    target.send({
-      type: 'signal',
-      room,
-      from: session.id,
-      ...(session.user ? { user: { id: session.user.id } } : {}),
-      data,
-    })
+    target.send(message)
+  }
+
+  /**
+   * Gives a signal of another server to its target on this server. The server of the sender made
+   * the checks. This server checks the frame, as for each message of the bus, and gives it only
+   * when it has signals on.
+   */
+  #signalFromBus(message: Extract<BusMessage, { type: 'signal' }>): void {
+    if (!this.#options.signals) return
+    const { room, from, to, user, data } = message
+    const frame: SignalMessage = { type: 'signal', room, from, ...(user ? { user } : {}), data }
+    const result = parseMessage(frame, { from: 'server' })
+    if (!result.ok) throw new Error(`dovetail: ${result.error.message}`)
+    this.#deliverSignal(room, to, frame)
   }
 
   /** Takes one signal from the signal rate of the session. False when it has none. */

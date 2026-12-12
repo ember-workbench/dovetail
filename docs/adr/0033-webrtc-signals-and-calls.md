@@ -525,9 +525,8 @@ are the details:
 - The limits are two new fields of `ServerLimits`: `maxSignalBytes` (16 384) and
   `maxSignalsPerSecond` (20, with a burst of 60, `signalBurst`).
 - The server does not acknowledge a signal that it relays. Only a refusal has an answer.
-- In this branch, a signal does not go on the bus. A server with a bus relays a signal only to a
-  target on the same server, and drops it for a target on another server. The `signal` bus
-  message of point 2 is part of WI-C6.
+- A signal goes on the bus when its target is not a member of the room on the server of the
+  sender (WI-C6, point 6). Before WI-C6, a server with a bus dropped such a signal.
 
 ### 2. The client
 
@@ -630,10 +629,35 @@ over the channel, closes the channel, and sees the next field come through the s
 
 ### 6. The adapters that carry signals
 
-In this branch, only the Node server carries signals: the WebSocket endpoint, the SSE routes on
-one server, `inPageServer()` and `FakeHub`. The Rails gem and the other adapters speak version 1
-only, so a call there reports that calls are not available. The bus does not carry signals yet
-(see point 1 of this addendum).
+Only the Node server carries signals: the WebSocket endpoint, the SSE routes, `inPageServer()`
+and `FakeHub`, on one server or on more servers with a bus. WI-C6 (added 2026-12-12) adds the
+Node part of the bus:
+
+- `BusMessage` has the type `signal`, with `server`, `room`, `from`, `to`, `user` (when the
+  sender has a user) and `data`.
+- The server of the sender makes all the checks of point 1: the version, the join, the size, the
+  rate and the `signals` option. A signal that it refuses does not go on the bus.
+- When the target is a member of the room on the server of the sender, that server gives the
+  signal, and the bus does not carry it. Otherwise the signal goes on the bus, because the server
+  cannot know if the target is on another server.
+- The server that gets a `signal` from the bus checks the frame with `parseMessage`. It gives the
+  frame only to a session of version 2 that is a member of that room. Otherwise it drops the
+  frame and tells no one. A frame that is not valid goes to `onError`. A server without the
+  `signals` option drops each signal of the bus. It does not call the `signals` hook again.
+- `PostgresServerBus` needs no change. A signal over `maxPayload` goes through the table, as a
+  large doc update does. A signal costs one NOTIFY to each server, also when the target is on no
+  server.
+- Update all the servers of an app before you turn `signals` on. A server of an older release
+  sends a `signal` of the bus to `onError` and drops it.
+
+The tests: two servers on `MemoryServerBus` (`packages/server/tests/signal-bus.test.ts`), and two
+servers on `PostgresServerBus` with PGlite and a signal over `maxPayload`. The conformance cases
+did not change, because the wire protocol did not change.
+
+The Rails gem, the Django server and the adapters of the other vendors (Hocuspocus, Liveblocks,
+PartyKit, Supabase, Neon and the others) do not change in this branch. They speak version 1
+only. A call on them goes to the state `left` at `join()`, with the `error` `CALLS_UNAVAILABLE`
+("calls are not available on this server"). The Rails path and the Django path of the plan wait for the maintainer.
 
 ### Measures of WI-C3
 

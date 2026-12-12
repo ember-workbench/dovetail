@@ -230,7 +230,11 @@ The defaults of the Node server are `maxSignalBytes` 16 384, `maxSignalsPerSecon
 `signalBurst` 60. A signal also counts in the frame limit of the connection. A signal needs no
 `write` right: it changes no state of the room. The join right of the sender applies, as for
 awareness. In this release, only the Node server (WebSocket, SSE, the in-page server and
-`FakeHub`) carries signals, and a signal does not go on the bus of more servers.
+`FakeHub`) carries signals. With more servers, the Node server sends a signal on its bus when
+the target is not on that server (the `signal` bus message, ADR 0033). The server of the sender
+makes all the checks of the table. The server of the target gives the frame only to a session of
+version 2 in the room. The Rails gem, the Django server and the other adapters speak version 1
+only, so a client there gets version 1 and a call reports that calls are not available.
 
 ## Notifications
 

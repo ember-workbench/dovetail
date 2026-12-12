@@ -87,7 +87,8 @@ With `signals`, the server speaks protocol version 2 and relays the `signal` fra
 `@dovetail-ts/call` from one peer to one other peer in the same room (ADR 0033). It does not
 store a signal. It refuses a signal to a room that the sender did not join (`not-joined`), and
 drops a signal to a session that is not in the room. Without `signals`, the server speaks version
-1 only, and nothing changes. A signal does not go on the bus yet.
+1 only, and nothing changes. With a bus, a signal to a session on another server goes on the
+bus. Read [More than one server](#more-than-one-server).
 
 `turnCredentials({ secret, urls, user, ttlSeconds })` makes one ICE server with time-limited TURN
 credentials, in the format of the TURN REST API (coturn `use-auth-secret`). The user name is
@@ -174,6 +175,10 @@ const server = createDovetailServer({ bus, docs, notifications /* and the hooks 
   Postgres NOTIFY and Redis pub/sub do this.
 - With a bus, each `POST /sse` sends its frame on the bus to the server of its stream (ADR 0028),
   so a POST can go to each server.
+- With `signals`, a signal to a session that is not on the server of the sender goes on the bus
+  as a `signal` message (ADR 0033). The server of the sender makes the checks. The server of
+  the target gives it only to a session of version 2 in the room. Update all the servers before
+  you turn `signals` on: an older server sends a `signal` of the bus to `onError`.
 - `MemoryServerBus` is a bus in memory, for tests with two servers in one process.
 
 ## Postgres
