@@ -6,6 +6,10 @@
     "legalFiles": ["LICENSE"]
   },
   "pages": false,
+  "pypi": [
+    { "dir": "python/dovetail-sync", "name": "dovetail-sync" },
+    { "dir": "python/dovetail-django", "name": "dovetail-django" }
+  ],
   "rubygems": [
     { "dir": "ruby/dovetail", "name": "dovetail" },
     { "dir": "ruby/dovetail-rails", "name": "dovetail-rails" }
