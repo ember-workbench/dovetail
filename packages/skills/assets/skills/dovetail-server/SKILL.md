@@ -1,17 +1,19 @@
 ---
 name: dovetail-server
-description: Run and secure a Dovetail server, on Node (@dovetail-ts/server) or Rails (the dovetail and dovetail-rails gems). Use when you write the authenticate, authorize, handleWrite, validateUpdate or authorizeAwareness hooks, set limits or stores, run more than one server with a bus, publish records or notifications, use broadcasts_dovetail, or check a server before production.
+description: Run and secure a Dovetail server, on Node (@dovetail-ts/server), Rails (the dovetail and dovetail-rails gems) or Django (dovetail-django). Use when you write the authenticate, authorize, handleWrite, validateUpdate or authorizeAwareness hooks, set limits or stores, run more than one server with a bus or a channel layer, publish records or notifications, use broadcasts_dovetail or @broadcasts, serve Socket.IO, or check a server before production.
 ---
 
 # The Dovetail server
 
-The Node server and the Rails gems follow the same rules and pass the same conformance suite.
+The Node server, the Rails gems and the Django app follow the same rules and pass the same
+conformance suite.
 The server trusts only its own hooks. Each frame of a client is untrusted data, and the server
 checks it before use. Your hooks decide who the user is, what the user can do, and which data
 is valid.
 
-Full guide: https://ember-workbench.dev/dovetail/guide/servers/node-server.md and
-https://ember-workbench.dev/dovetail/guide/servers/rails.md
+Full guide: https://ember-workbench.dev/dovetail/guide/servers/node-server.md,
+https://ember-workbench.dev/dovetail/guide/servers/rails.md and
+https://ember-workbench.dev/dovetail/guide/servers/django.md
 
 ## Node: start a server
 
@@ -253,14 +255,96 @@ Dovetail::Rails.notify(user, verb: "mentioned", actor: author, target: note)
   `config.docs` a shared store when you run more than one cable process.
 - For Rack without Rails, use `Dovetail::Server.new(...)` of the `dovetail` gem.
 
+## Django
+
+```bash
+pip install dovetail-django  # or "dovetail-django[socketio]" for Socket.IO
+python manage.py migrate
+```
+
+```python
+# settings.py
+INSTALLED_APPS = [..., "channels", "dovetail_django"]
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": ["redis://127.0.0.1:6379/0"], "capacity": 1000},
+    }
+}
+DOVETAIL = {
+    "AUTHENTICATE": "myapp.dovetail.authenticate",
+    "AUTHORIZE": "myapp.dovetail.authorize",
+    "HANDLE_WRITE": "myapp.dovetail.handle_write",
+    "VALIDATE_UPDATE": "myapp.dovetail.validate_update",
+    "ON_ERROR": "myapp.dovetail.on_error",
+    "ON_WARNING": "myapp.dovetail.on_warning",
+}
+
+# myapp/dovetail.py
+def authenticate(token):
+    # The token is "<user id>.<secret>". The table keeps only the SHA-256 digest of the secret.
+    user_id, _, secret = token.partition(".")
+    if not user_id.isdigit() or not secret:
+        return None  # Never query with a blank token.
+    user = User.objects.filter(pk=user_id).first()
+    digest = hashlib.sha256(secret.encode()).hexdigest()
+    if user and user.dovetail_token_digest and hmac.compare_digest(user.dovetail_token_digest, digest):
+        return user
+    return None
+
+
+def authorize(user, room, action):
+    return user.can(action, room) is True
+
+# mysite/asgi.py
+application = ProtocolTypeRouter(
+    {
+        "http": http,
+        "websocket": AllowedHostsOriginValidator(
+            URLRouter([path("ws/dovetail/", DovetailConsumer.as_asgi())])
+        ),
+    }
+)
+application = with_socketio(application)  # from dovetail_django.socketio import application
+
+# mysite/urls.py
+path("dovetail/", include("dovetail_django.urls")),
+
+# models.py
+@broadcasts(to=lambda note: f"note:{note.pk}", attributes=["title", "body", "updated_at"])
+class Note(models.Model): ...
+
+@notifies(to="recipient", verb="commented", actor="author", target="note")
+class Comment(models.Model): ...
+
+dovetail_django.notify(user, verb="mentioned", actor=author, target=note)
+```
+
+- The client uses `WebSocketTransport` at `/ws/dovetail/`, or `SocketIoTransport`.
+- The keys of `DOVETAIL` are the hook names in capitals, as a dotted path or an object. A hook can
+  be a plain function or an `async def` function. The server runs a plain one through
+  `sync_to_async`, so it can use the ORM. `AUTHORIZE` allows only when it returns `True`.
+- `HANDLE_WRITE` gets the write `id`. Skip a resend, as on Node.
+- `@broadcasts` needs `attributes=` (an allowlist) or `document=`. It sends after the commit. A
+  queryset `update()` or `bulk_create()` sends nothing: call `dovetail_django.publish` after it.
+- Sync code calls `notify`, `publish` and `remove`. Async code calls `anotify`, `apublish` and
+  `aremove`.
+- The relays go through the channel layer, so each process gets them. Set its `capacity` above
+  the default 100. A lost relay closes the session with 1013, and the client joins again.
+- The feed cursors come from the Django cache. The cache must have an atomic `incr`: Redis or
+  Memcached.
+- The packages have no limits on connections or on the frame rate. Set them in the ASGI server
+  or in a proxy.
+- For asyncio without Django, use `Server(...)` of `dovetail-sync`.
+
 ## Security checklist
 
 Do each step before production. Read
 https://ember-workbench.dev/dovetail/guide/servers/security.md.
 
 1. Give `authenticate`. Keep token digests, and compare them in constant time
-   (`timingSafeEqual`, Ruby `secure_compare`). Never give a missing or blank token to a
-   database query.
+   (`timingSafeEqual`, Ruby `secure_compare`, Python `hmac.compare_digest`). Never give a missing
+   or blank token to a database query.
 2. Give `authorize`. Make it return `true` only for a permitted user, room and action.
 3. Check each write in `handleWrite`. Skip a resend with the write `id`.
 4. Give `validateUpdate` for each CRDT engine that you use.
@@ -269,9 +353,11 @@ https://ember-workbench.dev/dovetail/guide/servers/security.md.
 6. Replace the memory stores (`MemoryDocPersistence`, `MemoryNotificationStore`, Ruby
    `MemoryFeedLog`).
 7. Keep the default limits, or make them smaller. On Rails, set the socket limits in
-   ActionCable or in a proxy.
+   ActionCable or in a proxy. On Django, set them in the ASGI server or in a proxy.
 8. Give your `ws` server `maxPayload: server.limits.maxMessageBytes`.
 9. Serve the app and the server from one origin. The routes set no CORS headers.
 10. Use `wss:` and `https:` URLs only.
-11. On Rails, give `attributes:` to each `broadcasts_dovetail`.
-12. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`) to your logs.
+11. On Rails, give `attributes:` to each `broadcasts_dovetail`. On Django, give `attributes=` to
+    each `@broadcasts`.
+12. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`, Django `ON_ERROR`,
+    `ON_WARNING`) to your logs.

@@ -11,7 +11,8 @@ Real-time and offline sync for Ember. Dovetail is a tool of
 - Presence and status components (avatars, live cursors, typing, the connection badge) use
   [Joinery](https://ember-workbench.dev/ember-joinery/).
 - One notification stream feeds toasts, an inbox and activity feeds.
-- A Node server and a Rails gem speak one wire protocol and pass one conformance suite.
+- A Node server, a Rails gem and a Django app speak one wire protocol and pass one conformance
+  suite.
 
 A dovetail joint holds two boards together. Each board keeps its own shape.
 
@@ -42,8 +43,8 @@ pnpm add yjs @tiptap/core @tiptap/pm @tiptap/starter-kit @tiptap/y-tiptap \
   @tiptap/extension-collaboration @tiptap/extension-collaboration-caret
 ```
 
-Then install a server: `pnpm add @dovetail-ts/server` for Node, or `bundle add dovetail-rails`
-for Rails. Read the
+Then install a server: `pnpm add @dovetail-ts/server` for Node, `bundle add dovetail-rails` for
+Rails, or `pip install dovetail-django` for Django. Read the
 [installation page](https://ember-workbench.dev/dovetail/guide/getting-started/installation.md).
 
 ## A minimal example
@@ -96,33 +97,35 @@ import { Editor } from '@dovetail-ts/ember/editor'
 
 ## The packages
 
-| Package                        | Contents                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `@dovetail-ts/protocol`        | The wire messages, the version negotiation and `parseMessage`. No dependency.     |
-| `@dovetail-ts/core`            | `Connection`, rooms, the optimistic ledger, the offline queue and presence.       |
-| `@dovetail-ts/warp-drive`      | The store feed for WarpDrive: upsert of JSON:API documents, rebase and rollback.  |
-| `@dovetail-ts/ember`           | The `dovetail` service, the editor and the presence and status components.        |
-| `@dovetail-ts/notifications`   | The notification stream, the inbox, activity feeds and the toast bridge.          |
-| `@dovetail-ts/tiptap`          | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
-| `@dovetail-ts/crdt`            | The `DocEngine` and `DocStorage` interfaces.                                      |
-| `@dovetail-ts/crdt-yjs`        | The Yjs engine. This is the reference engine.                                     |
-| `@dovetail-ts/crdt-loro`       | The Loro engine.                                                                  |
-| `@dovetail-ts/crdt-automerge`  | The Automerge engine.                                                             |
-| `@dovetail-ts/transport-ws`    | The WebSocket transport.                                                          |
-| `@dovetail-ts/transport-sse`   | The SSE transport.                                                                |
-| `@dovetail-ts/transport-cable` | The Rails ActionCable transport.                                                  |
-| `@dovetail-ts/hocuspocus`      | The Hocuspocus adapter: doc sync and presence. Yjs only.                          |
-| `@dovetail-ts/liveblocks`      | The Liveblocks adapter: doc sync, presence and the store feed.                    |
-| `@dovetail-ts/partykit`        | The PartyKit and PartyServer adapter: doc sync, presence and the store feed.      |
-| `@dovetail-ts/supabase`        | The Supabase Realtime adapter: the store feed and presence.                       |
-| `@dovetail-ts/neon`            | Not on npm in 1.0. The Neon Realtime store feed comes in 1.1.                     |
-| `@dovetail-ts/server`          | The Node server: rooms, relay, presence, the store feed and the auth hooks.       |
-| `@dovetail-ts/conformance`     | The protocol conformance suite. It runs against any Dovetail server URL.          |
-| `@dovetail-ts/integrations`    | Switchyard, Millwork, Benchdog and Lattice bindings (subpath exports).            |
-| `@dovetail-ts/inspector`       | A Switchyard inspector panel for the connection, the queue and the rooms.         |
-| `@dovetail-ts/test-support`    | Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch. |
-| `@dovetail-ts/skills`          | Installs the Dovetail agent skills into the `.claude/` directory of a repo.       |
-| `@dovetail-ts/cli`             | Copies the components and transports into your app (`npx @dovetail-ts/cli add`).  |
+| Package                           | Contents                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `@dovetail-ts/protocol`           | The wire messages, the version negotiation and `parseMessage`. No dependency.     |
+| `@dovetail-ts/core`               | `Connection`, rooms, the optimistic ledger, the offline queue and presence.       |
+| `@dovetail-ts/warp-drive`         | The store feed for WarpDrive: upsert of JSON:API documents, rebase and rollback.  |
+| `@dovetail-ts/ember`              | The `dovetail` service, the editor and the presence and status components.        |
+| `@dovetail-ts/notifications`      | The notification stream, the inbox, activity feeds and the toast bridge.          |
+| `@dovetail-ts/tiptap`             | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
+| `@dovetail-ts/crdt`               | The `DocEngine` and `DocStorage` interfaces.                                      |
+| `@dovetail-ts/crdt-yjs`           | The Yjs engine. This is the reference engine.                                     |
+| `@dovetail-ts/crdt-loro`          | The Loro engine.                                                                  |
+| `@dovetail-ts/crdt-automerge`     | The Automerge engine.                                                             |
+| `@dovetail-ts/transport-ws`       | The WebSocket transport.                                                          |
+| `@dovetail-ts/transport-sse`      | The SSE transport.                                                                |
+| `@dovetail-ts/transport-cable`    | The Rails ActionCable transport.                                                  |
+| `@dovetail-ts/transport-socketio` | The Socket.IO transport, with a fallback to long polling.                         |
+| `@dovetail-ts/hocuspocus`         | The Hocuspocus adapter: doc sync and presence. Yjs only.                          |
+| `@dovetail-ts/liveblocks`         | The Liveblocks adapter: doc sync, presence and the store feed.                    |
+| `@dovetail-ts/partykit`           | The PartyKit and PartyServer adapter: doc sync, presence and the store feed.      |
+| `@dovetail-ts/supabase`           | The Supabase Realtime adapter: the store feed and presence.                       |
+| `@dovetail-ts/neon`               | Not on npm in 1.0. The Neon Realtime store feed comes in 1.1.                     |
+| `@dovetail-ts/server`             | The Node server: rooms, relay, presence, the store feed and the auth hooks.       |
+| `@dovetail-ts/server/socketio`    | The Node server on a Socket.IO namespace (`attachSocketIo`).                      |
+| `@dovetail-ts/conformance`        | The protocol conformance suite. It runs against any Dovetail server URL.          |
+| `@dovetail-ts/integrations`       | Switchyard, Millwork, Benchdog and Lattice bindings (subpath exports).            |
+| `@dovetail-ts/inspector`          | A Switchyard inspector panel for the connection, the queue and the rooms.         |
+| `@dovetail-ts/test-support`       | Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch. |
+| `@dovetail-ts/skills`             | Installs the Dovetail agent skills into the `.claude/` directory of a repo.       |
+| `@dovetail-ts/cli`                | Copies the components and transports into your app (`npx @dovetail-ts/cli add`).  |
 
 ## The gems
 
@@ -130,6 +133,13 @@ import { Editor } from '@dovetail-ts/ember/editor'
 | ---------------- | ------------------------------------------------------------------------------ |
 | `dovetail`       | The protocol, rooms, the store feed, the doc relay and notifications for Rack. |
 | `dovetail-rails` | An ActionCable channel, model broadcasts, notifications and a generator.       |
+
+## The Python packages
+
+| Package           | Contents                                                                         |
+| ----------------- | -------------------------------------------------------------------------------- |
+| `dovetail-sync`   | The protocol, rooms, the store feed, the doc relay and notifications on asyncio. |
+| `dovetail-django` | A Channels consumer, Socket.IO, model decorators, notifications and migrations.  |
 
 ## Security
 

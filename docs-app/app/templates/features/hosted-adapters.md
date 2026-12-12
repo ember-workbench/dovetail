@@ -133,7 +133,7 @@ const stopPresence = supabasePresence(supabase, handle.awareness, { channel: 'ro
 Neon Realtime is in beta, and its transport protocol is not stable yet. So `@dovetail-ts/neon`
 is not on npm in 1.0: the package stays private in the repository. In 1.1, it will push the
 changes of a Neon live query into a `StoreSink`, with the row mapper of the Supabase adapter.
-Until then, use Supabase, the Dovetail server or the Rails gem for a store feed.
+Until then, use Supabase, the Dovetail server, the Rails gem or the Django app for a store feed.
 
 ## Live tests
 

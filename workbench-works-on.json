@@ -22,6 +22,16 @@
           "guide": "guide/servers/rails.md"
         },
         {
+          "host": "django",
+          "package": "dovetail-django",
+          "registry": "pypi",
+          "version": null,
+          "path": "python/dovetail-django",
+          "install": "pip install dovetail-django",
+          "note": "The Dovetail server for Django: a Channels consumer, Socket.IO, model broadcast, notifications and the auth hooks.",
+          "guide": "guide/servers/django.md"
+        },
+        {
           "host": "node",
           "package": "@dovetail-ts/server",
           "registry": "npm",

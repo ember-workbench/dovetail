@@ -1,7 +1,8 @@
 # Conformance
 
 `@dovetail-ts/conformance` is the protocol conformance suite. It runs against any Dovetail server.
-The Node server and the Rails gem both pass it. A new server or transport is done when it passes.
+The Node server, the Rails gem and the Django app pass it. A new server or transport is done when
+it passes.
 
 ## Run the cases against your server
 
@@ -38,18 +39,22 @@ The server under test must install these hooks:
 |                | Each other upsert gets an ack with its document and the attribute `editedBy` (the user id).                                                                                                                                         |
 
 The Node fixture is `packages/conformance/suite/fixture.ts`. The Rails fixture is
-`ruby/dovetail-rails/conformance/server.rb`. Copy one of them for a new server.
+`ruby/dovetail-rails/conformance/server.rb`. The Django fixture is
+`python/dovetail-django/conformance/hooks.py`. Copy one of them for a new server.
 
 ## In the Dovetail repo
 
 `pnpm conformance` runs the suite:
 
 - `suite/cases.suite.test.ts` checks that each case is a valid script of the protocol.
-- `suite/node.suite.test.ts` runs the cases against the Node server, over WebSocket and SSE.
+- `suite/node.suite.test.ts` runs the cases against the Node server, over WebSocket, SSE and
+  Socket.IO.
 - `suite/rails.suite.test.ts` runs the cases against the Rails gem over ActionCable. The global
   setup starts the dummy Rails app on a free port.
+- `suite/django.suite.test.ts` runs the cases against the Django app, over the Channels WebSocket
+  and over Socket.IO. The global setup starts one Django app for each run, with uv and Daphne.
 
 ## Add a case
 
 Each change to the protocol needs a new conformance case. Add it to `conformanceCases()`, and run
-the suite against both servers.
+the suite against each server.

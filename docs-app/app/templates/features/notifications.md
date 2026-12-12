@@ -33,7 +33,9 @@ await server.notify('u2', {
 
 `notify` makes the resource, stores it in the notification store, and publishes it to the
 per-user room. The Rails gem has `Dovetail::Rails.notify` and the `notifies_dovetail` model macro.
-Read [Node server](../servers/node-server.md) and [Rails](../servers/rails.md).
+The Django app has `dovetail_django.notify` and the `@notifies` model decorator. Read
+[Node server](../servers/node-server.md), [Rails](../servers/rails.md) and
+[Django](../servers/django.md).
 
 ## The inbox model
 

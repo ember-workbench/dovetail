@@ -9,7 +9,7 @@ Dovetail pushes server changes into the WarpDrive store, shows local changes at 
 writes in an offline queue, and gives presence, notifications and live co-edit.
 
 - Co-edit with Tiptap: the `dovetail-coedit` skill.
-- The Node server and the Rails gems: the `dovetail-server` skill.
+- The Node server, the Rails gems and the Django app: the `dovetail-server` skill.
 - Tests: the `dovetail-testing` skill.
 
 Full guide: https://ember-workbench.dev/dovetail/guide/getting-started/introduction.md
@@ -80,16 +80,18 @@ Rules:
 
 ## Pick a transport
 
-| Package                        | Class                  | Server                                 |
-| ------------------------------ | ---------------------- | -------------------------------------- |
-| `@dovetail-ts/transport-ws`    | `WebSocketTransport`   | The `/ws` route of the Node server.    |
-| `@dovetail-ts/transport-sse`   | `SseTransport`         | The `/sse` routes of the Node server.  |
-| `@dovetail-ts/transport-cable` | `CableTransport`       | `Dovetail::Channel` of the Rails gem.  |
-| `@dovetail-ts/partykit`        | `PartySocketTransport` | A PartyKit party that runs the server. |
+| Package                           | Class                  | Server                                                 |
+| --------------------------------- | ---------------------- | ------------------------------------------------------ |
+| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of the Node server, or Django.         |
+| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of the Node server.                  |
+| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.                  |
+| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | A Socket.IO namespace of the Node server or of Django. |
+| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server.                 |
 
 ```ts
 import { SseTransport } from '@dovetail-ts/transport-sse'
 import { CableTransport } from '@dovetail-ts/transport-cable'
+import { SocketIoTransport } from '@dovetail-ts/transport-socketio'
 
 // SSE: use it when a proxy blocks WebSockets. Give the same Authorization header each time.
 const sse = () =>
@@ -99,6 +101,8 @@ const sse = () =>
   })
 // ActionCable, for the Rails gem. Give `consumer` in place of `url` to use the consumer of the app.
 const cable = () => new CableTransport({ url: 'wss://example.com/cable' })
+// Socket.IO, with a fallback to long polling. The namespace is `/dovetail` by default.
+const socketio = () => new SocketIoTransport({ url: 'https://example.com' })
 ```
 
 ## The service state
@@ -256,6 +260,7 @@ const stop = dovetail.sync ? inbox.connect(dovetail.sync) : () => {}
   local "mark as read" reaches the inbox only through the ledger and the sink.
 - Give `getToken` to the inbox too. It sends `Authorization: Bearer <token>` with each request.
 - On Rails, mount the routes at `/dovetail/notifications` and give the inbox `url: '/dovetail'`.
+  On Django, include `dovetail_django.urls` at `dovetail/` and give the same `url`.
 - `markRead(id)` and `archive(id)` are optimistic writes, so they queue offline.
 - Give `describe` to show names. The default text uses the ids.
 

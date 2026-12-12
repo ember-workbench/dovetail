@@ -7,13 +7,13 @@ code.
 
 ## Pick a transport
 
-| Package                           | Class                  | Server                                                 |
-| --------------------------------- | ---------------------- | ------------------------------------------------------ |
-| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of the Node server.                    |
-| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of the Node server.                  |
-| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.                  |
-| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | A Socket.IO namespace of the Node server or of Django. |
-| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server core.            |
+| Package                           | Class                  | Server                                                      |
+| --------------------------------- | ---------------------- | ----------------------------------------------------------- |
+| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of the Node server, or the Django consumer. |
+| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of the Node server.                       |
+| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.                       |
+| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | A Socket.IO namespace of the Node server or of Django.      |
+| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server core.                 |
 
 Give the `Connection` (or the Ember service) a factory that makes a new transport:
 

@@ -396,6 +396,12 @@ ADR 0032 records the choices of M12 and M13 in "Notes from the build". The main 
 - Each Django session adds its groups again at each sweep, as the ADR says.
   `ChannelLayerFanout(refresh_every=…)` makes these adds less frequent.
 - The conformance suite starts one Django app for each of its three runs.
+- The inbox asks for `notifications` with no slash. The Django URL list answers it, and also
+  `notifications/`.
+- `dovetail_django.notify` takes a model instance or an identifier for `actor` and `target`, as
+  `Dovetail::Rails.notify` does.
+- The `workbench` CLI is not in this repository, so M14 did not check that it shows the PyPI
+  packages. The maintainer checks it, and sets PyPI trusted publishing for the two projects.
 
 ### Answers of the maintainer (2026-12-12)
 

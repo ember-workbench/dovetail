@@ -76,6 +76,17 @@ describe('the shipped text', () => {
     }
   })
 
+  it('names only Python packages that exist', () => {
+    const pythons = new Set(
+      readdirSync(join(root, 'python')).filter(dir =>
+        existsSync(join(root, 'python', dir, 'pyproject.toml')),
+      ),
+    )
+    const named = [...all.matchAll(/pip install\s+"?([\w-]+)/g)]
+    expect(named.length).toBeGreaterThan(0)
+    for (const [, name] of named) expect(pythons.has(name!), name).toBe(true)
+  })
+
   it('imports only names that the package exports', () => {
     const imports = [
       ...all.matchAll(
@@ -112,6 +123,7 @@ describe('the shipped text', () => {
       'WebSocketTransport',
       'CableTransport',
       'SseTransport',
+      'SocketIoTransport',
       'dbName',
       'authenticate',
       'timingSafeEqual',
@@ -125,6 +137,11 @@ describe('the shipped text', () => {
       'maxMessageBytes',
       'maxPayload',
       'broadcasts_dovetail',
+      '@broadcasts',
+      'attributes=',
+      'DovetailConsumer',
+      'compare_digest',
+      'is True',
       'attributes:',
       'retry(',
       'discard(',

@@ -15,12 +15,12 @@ keeps the other files of `.claude/`. Add `--dry-run` to see the files that it wr
 
 ## The skills
 
-| Skill              | What it tells the agent                                                                                  |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| `dovetail`         | The `dovetail` service, transports, live records, writes, the offline queue, presence and notifications. |
-| `dovetail-server`  | The Node server, the Rails gems, the auth hooks, limits, stores and the security checklist.              |
-| `dovetail-coedit`  | The Tiptap editor, the CRDT engines and their capabilities, carets, undo, versions and comments.         |
-| `dovetail-testing` | `inPageServer`, `FakeHub`, `NetworkSwitch`, `FakeClock`, the harnesses and the `should` matchers.        |
+| Skill              | What it tells the agent                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `dovetail`         | The `dovetail` service, transports, live records, writes, the offline queue, presence and notifications.    |
+| `dovetail-server`  | The Node server, the Rails gems, the Django app, the auth hooks, limits, stores and the security checklist. |
+| `dovetail-coedit`  | The Tiptap editor, the CRDT engines and their capabilities, carets, undo, versions and comments.            |
+| `dovetail-testing` | `inPageServer`, `FakeHub`, `NetworkSwitch`, `FakeClock`, the harnesses and the `should` matchers.           |
 
 The skills follow the rules of this guide. For example, a server that an agent writes has an
 `authorize` hook that returns `true` only, and a test that it writes uses a harness, not a raw DOM

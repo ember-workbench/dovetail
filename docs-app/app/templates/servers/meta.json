@@ -1,1 +1,1 @@
-{ "order": ["node-server", "rails", "security", "wire-protocol", "conformance"] }
+{ "order": ["node-server", "rails", "django", "security", "wire-protocol", "conformance"] }

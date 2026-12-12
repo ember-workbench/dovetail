@@ -73,13 +73,34 @@ Dovetail::Rails.configure do |config|
 end
 ```
 
+On Django, give the dotted paths of the hooks in the `DOVETAIL` setting:
+
+```python
+# myapp/dovetail.py, with "AUTHENTICATE": "myapp.dovetail.authenticate" in DOVETAIL
+def authenticate(token):
+    # The token is "<user id>.<secret>". The table keeps only the SHA-256 digest of the secret.
+    user_id, _, secret = token.partition(".")
+    if not user_id.isdigit() or not secret:
+        return None
+    user = User.objects.filter(pk=user_id).first()
+    digest = hashlib.sha256(secret.encode()).hexdigest()
+    if user and user.dovetail_token_digest and hmac.compare_digest(user.dovetail_token_digest, digest):
+        return user
+    return None
+
+
+def authorize(user, room, action):
+    return user.can(action, room) is True
+```
+
 - `authenticate` gives the user (an object with an `id`), or null to refuse the `hello`. Without
   the hook, each user is null.
-- Set `allowAnonymous: true` (Ruby: `allow_anonymous: true`) to give a missing or blank token to
-  the hook as `undefined` (Ruby: `nil`). Never give a blank token to a database query:
+- Set `allowAnonymous: true` (Ruby: `allow_anonymous: true`, Django: `"ALLOW_ANONYMOUS": True`)
+  to give a missing or blank token to the hook as `undefined` (Ruby: `nil`, Python: `None`). Never give a blank token to a database query:
   `User.find_by(dovetail_token: nil)` finds the first user with no token.
 - Keep a digest of each token, not the token, and compare it in constant time
-  (`timingSafeEqual` of `node:crypto`, Ruby `ActiveSupport::SecurityUtils.secure_compare`).
+  (`timingSafeEqual` of `node:crypto`, Ruby `ActiveSupport::SecurityUtils.secure_compare`,
+  Python `hmac.compare_digest`).
 - `authorize` gives true or false. Only `true` allows: `undefined` or another value refuses. A
   refusal is an `error` with the code `forbidden`. Without the hook, each join and each write is
   allowed, and a server with `authenticate` warns at the start (`onWarning`, Ruby `on_warning`).

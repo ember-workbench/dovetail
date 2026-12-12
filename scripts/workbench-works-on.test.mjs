@@ -30,6 +30,7 @@ test('the rack has each server and each hosted adapter of the repo', () => {
     'packages/partykit',
     'packages/server',
     'packages/supabase',
+    'python/dovetail-django',
     'ruby/dovetail-rails',
   ])
 })

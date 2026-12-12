@@ -1,12 +1,13 @@
 # Security
 
-This page gives the trust model of Dovetail. The Node server and the Rails gem have the same
-rules. Read it before you go to production.
+This page gives the trust model of Dovetail. The Node server, the Rails gem and the Django app
+have the same rules. Read it before you go to production.
 
 ## The trust model
 
 The server trusts only its own hooks. Each frame of a client is untrusted data. `parseMessage`
-(Ruby `Dovetail::Protocol.parse`) checks each frame before the server uses it. Your hooks decide
+(Ruby `Dovetail::Protocol.parse`, Python `dovetail_sync.protocol.parse`) checks each frame before
+the server uses it. Your hooks decide
 who the user is, what the user can do, and which data is valid.
 
 ## The token
@@ -14,10 +15,11 @@ who the user is, what the user can do, and which data is valid.
 - The client sends a token in the `hello` (`getToken()`). `authenticate(token)` gives the user,
   or null to refuse the connection.
 - The server refuses a missing or blank token before it calls `authenticate`. Set
-  `allowAnonymous` (Ruby `allow_anonymous`) only when anonymous users are permitted. Then the hook
-  gets `undefined` (Ruby `nil`).
+  `allowAnonymous` (Ruby `allow_anonymous`, Django `ALLOW_ANONYMOUS`) only when anonymous users
+  are permitted. Then the hook gets `undefined` (Ruby `nil`, Python `None`).
 - Keep a digest of each token, not the token. Compare the digest in constant time
-  (`timingSafeEqual`, Ruby `ActiveSupport::SecurityUtils.secure_compare`).
+  (`timingSafeEqual`, Ruby `ActiveSupport::SecurityUtils.secure_compare`, Python
+  `hmac.compare_digest`).
 - Never give a blank token to a database query. `User.find_by(dovetail_token: nil)` finds the
   first user with no token. Keep the blank check in the hook too.
 - An `error` message never has the token or the text of a server exception.
@@ -74,12 +76,25 @@ Read [Auth hooks](../features/auth-hooks.md) for the code.
 - Give your `ws` server `maxPayload`, so it does not read a large frame into memory.
 - The Ruby gems have no socket limits. ActionCable and the Rack server own the sockets, so set
   the limits there, or in a proxy.
+- The Python packages have no limits on connections or on the frame rate. The ASGI server owns
+  the sockets, so set the limits there, or in a proxy.
 
 ## Rails
 
 - `broadcasts_dovetail` needs `attributes:` (an allowlist) or `document:`. A column that is not in
   the allowlist never goes to the feed.
 - The channel replaces the token of a `hello` frame with `[FILTERED]` in the ActionCable log.
+
+## Django
+
+- `@broadcasts` needs `attributes=` (an allowlist) or `document=`. A field that is not in the
+  allowlist never goes to the feed.
+- The notification views read a bearer token, so they have no CSRF check. Never put the Dovetail
+  token in a cookie.
+- Put `AllowedHostsOriginValidator` around the routes of the consumer. It refuses a WebSocket from
+  another origin.
+- python-socketio allows only the same origin by default. Keep that default of
+  `cors_allowed_origins`.
 
 ## A production checklist
 
@@ -89,12 +104,13 @@ Read [Auth hooks](../features/auth-hooks.md) for the code.
 4. Give `validateUpdate` for each CRDT engine that you use.
 5. Give `authorizeAwareness` when the name of a user must come from your data.
 6. Replace the memory stores (`MemoryDocPersistence`, `MemoryNotificationStore`, Ruby
-   `MemoryFeedLog`). They are for development and tests only.
+   `MemoryFeedLog`, Python `dovetail_sync.stores`). They are for development and tests only.
 7. Keep the default limits, or make them smaller. On Rails, set the socket limits in ActionCable
-   or in a proxy.
+   or in a proxy. On Django, set them in the ASGI server or in a proxy.
 8. Give your `ws` server `maxPayload: server.limits.maxMessageBytes`.
 9. Serve the app and the server from one origin. The routes set no CORS headers.
 10. Use `wss:` and `https:` URLs only. The token goes in each `hello` and each SSE request.
 11. On Rails, give `attributes:` to each `broadcasts_dovetail`, with only the columns that each
-    member of the room can see.
-12. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`) to your logs.
+    member of the room can see. On Django, give `attributes=` to each `@broadcasts`.
+12. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`, Django `ON_ERROR`,
+    `ON_WARNING`) to your logs.

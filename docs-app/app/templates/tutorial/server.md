@@ -3,6 +3,10 @@
 The server of the notes app is a Node process. It serves the Dovetail routes (the WebSocket
 endpoint and the notification endpoints) and a small API that gives the notes.
 
+The tutorial uses the Node server. A Rails or Django server speaks the same protocol, so the
+client steps do not change. For those servers, read [Rails](../servers/rails.md) or
+[Django](../servers/django.md).
+
 ## Install the server packages
 
 In a new folder for the server:
