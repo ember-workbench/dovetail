@@ -45,8 +45,8 @@ import ConnectionBadge from 'my-app/dovetail/ember/components/dovetail/connectio
 - From `@dovetail-ts/notifications`: `activity-feed`, `inbox`, `inbox-button` and
   `toast-bridge`.
 - From `@dovetail-ts/inspector`: `dovetail-inspector`.
-- The transports: `transport-ws`, `transport-sse` and `transport-cable`. Copy a transport to
-  make a transport of your own. The copy keeps `parseMessage` of `@dovetail-ts/protocol`, so each frame still goes
+- The transports: `transport-ws`, `transport-sse`, `transport-cable` and `transport-socketio`.
+  Copy a transport to make a transport of your own. The copy keeps `parseMessage` of `@dovetail-ts/protocol`, so each frame still goes
   through the same check. Read [Transports](../features/transports.md).
 
 The copies are TypeScript (`.gts` and `.ts`), as the source of Dovetail is. Your app needs

@@ -9,7 +9,8 @@
     { "package": "packages/inspector", "include": ["components/*.gts"] },
     { "package": "packages/transport-ws", "items": { "transport-ws": "index.ts" } },
     { "package": "packages/transport-sse", "items": { "transport-sse": "index.ts" } },
-    { "package": "packages/transport-cable", "items": { "transport-cable": "index.ts" } }
+    { "package": "packages/transport-cable", "items": { "transport-cable": "index.ts" } },
+    { "package": "packages/transport-socketio", "items": { "transport-socketio": "index.ts" } }
   ],
   "notes": [
     {

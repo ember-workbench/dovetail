@@ -28,7 +28,7 @@
           "version": "2.1.0",
           "path": "packages/server",
           "install": "pnpm add @dovetail-ts/server",
-          "note": "The Dovetail server for Node, on Hono and ws, with rooms, presence, the store feed, notifications and the auth hooks.",
+          "note": "The Dovetail server for Node, on Hono, ws and Socket.IO, with rooms, presence, the store feed, notifications and the auth hooks.",
           "guide": "guide/servers/node-server.md"
         }
       ]

@@ -41,6 +41,7 @@
     "@dovetail-ts/protocol": "workspace:*"
   },
   "devDependencies": {
+    "socket.io": "^4.8.4",
     "tsup": "^8.5.1"
   },
   "publishConfig": {

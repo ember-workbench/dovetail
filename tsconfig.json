@@ -56,6 +56,9 @@
       "path": "./packages/transport-cable"
     },
     {
+      "path": "./packages/transport-socketio"
+    },
+    {
       "path": "./packages/transport-sse"
     },
     {

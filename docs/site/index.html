@@ -525,7 +525,7 @@
 </section>
 <section class="wo-panel" id="servers-node" data-host="node" data-palette-section="Works on › Node" aria-labelledby="servers-node-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-node-title">Node</h3>
-<p>The Dovetail server for Node, on Hono and ws, with rooms, presence, the store feed, notifications and the auth hooks.</p></div>
+<p>The Dovetail server for Node, on Hono, ws and Socket.IO, with rooms, presence, the store feed, notifications and the auth hooks.</p></div>
 <span class="wo-status is-ok">On npm · 2.1.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/server</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/server" hidden>Copy</button></div>
 <ul class="wo-links">
@@ -611,7 +611,7 @@
                 <td class="jn-table-cell" data-slot="table-cell">
                   <code>@dovetail-ts/server</code> on npm
                 </td>
-                <td class="jn-table-cell" data-slot="table-cell">WebSocket and SSE</td>
+                <td class="jn-table-cell" data-slot="table-cell">WebSocket, SSE and Socket.IO</td>
               </tr>
               <tr class="jn-table-row" data-slot="table-row">
                 <th class="jn-table-cell" data-slot="table-cell" scope="row">Rails</th>
@@ -755,11 +755,11 @@
           To change the markup or the behavior of a component, copy it into your app with the
           <code>dovetail</code> command of <code>@dovetail-ts/cli</code>. It works as the
           <code>add</code> command of shadcn/ui, with the same options. It copies the components of
-          the Ember add-ons and the WebSocket, SSE and ActionCable transports. A copy uses
-          <code>@dovetail-ts/core</code>, the protocol and Joinery from npm, and the CLI installs
-          them. To update a copy, run <code>add</code> again. The CLI shows the changes, and updates
-          each copy that you did not change. It does not overwrite a change of yours without a
-          question.
+          the Ember add-ons and the WebSocket, SSE, ActionCable and Socket.IO transports. A copy
+          uses <code>@dovetail-ts/core</code>, the protocol and Joinery from npm, and the CLI
+          installs them. To update a copy, run <code>add</code> again. The CLI shows the changes,
+          and updates each copy that you did not change. It does not overwrite a change of yours
+          without a question.
         </p>
         <div class="pair">
           <pre

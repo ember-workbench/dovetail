@@ -385,6 +385,33 @@ serve({
 
 The routes set no CORS headers. Serve the app and the server from one origin, or use a proxy.
 
+## Socket.IO
+
+`@dovetail-ts/server/socketio` serves the server on a namespace of a Socket.IO server. The client
+uses [`SocketIoTransport`](../features/transports.md#socketio). Install `socket.io` in your app:
+the entry has no runtime dependency.
+
+```ts
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
+import { attachSocketIo, minBufferSize } from '@dovetail-ts/server/socketio'
+
+const http = createServer()
+const io = new Server(http, { maxHttpBufferSize: minBufferSize(server) })
+const stop = attachSocketIo(server, io) // the namespace `/dovetail`
+http.listen(3000)
+```
+
+- Socket.IO sends each frame as a JSON string, so a frame can take two times its size. Set
+  `maxHttpBufferSize` to `minBufferSize(server)` or more. `attachSocketIo` refuses a smaller value.
+- Attach the Socket.IO server to its HTTP server before you call `attachSocketIo`.
+- `attachSocketIo(server, io, { namespace })` gives a function that stops. The namespace then
+  takes no new socket, and each open socket closes with 1001.
+- Before the server closes a connection, it sends `dovetail:close` with `{ code, reason }`.
+- More than one server: use the `bus` option, as for WebSocket. Long polling needs sticky
+  sessions, so behind a load balancer with no sticky sessions the client gives
+  `transports: ['websocket']`.
+
 ## The server rules
 
 - The server handles the messages of one connection one at a time, in order.

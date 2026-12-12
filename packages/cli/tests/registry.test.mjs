@@ -1,5 +1,6 @@
 // The registry of this repo: copy.config.json gives the components of the three Ember add-ons
-// and the WebSocket, SSE and ActionCable transports, and a copy of each one has every file that it imports.
+// and the WebSocket, SSE, ActionCable and Socket.IO transports, and a copy of each one has every
+// file that it imports.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -30,9 +31,10 @@ const ITEMS = {
   '@dovetail-ts/transport-ws': ['transport-ws'],
   '@dovetail-ts/transport-sse': ['transport-sse'],
   '@dovetail-ts/transport-cable': ['transport-cable'],
+  '@dovetail-ts/transport-socketio': ['transport-socketio'],
 }
 
-test('the registry has the components of the add-ons and three transports, and nothing more', () => {
+test('the registry has the components of the add-ons and four transports, and nothing more', () => {
   const expected = Object.values(ITEMS).flat().sort()
   assert.deepEqual(Object.keys(manifest.items).sort(), expected)
   for (const [name, item] of Object.entries(manifest.items)) {
@@ -63,6 +65,12 @@ test('a copy installs the packages of Dovetail at the version of this release', 
   for (const name of ['@dovetail-ts/core', '@dovetail-ts/protocol']) {
     assert.equal(manifest.dependencies[name], `^${version}`, name)
   }
+})
+
+test('a copy of the Socket.IO transport installs socket.io-client', () => {
+  assert.deepEqual(manifest.items['transport-socketio'].files, ['transport-socketio/index.ts'])
+  assert.ok(manifest.items['transport-socketio'].dependencies.includes('socket.io-client'))
+  assert.ok(manifest.items['transport-socketio'].dependencies.includes('@dovetail-ts/protocol'))
 })
 
 test('the editor copy has its stylesheet', () => {

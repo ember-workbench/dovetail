@@ -1,4 +1,4 @@
-# Transports: WebSocket, SSE and ActionCable
+# Transports: WebSocket, SSE, ActionCable and Socket.IO
 
 A transport moves protocol messages between the client and the server. It does not change them.
 Each transport implements the `Transport` interface of `@dovetail-ts/protocol`, and calls
@@ -7,12 +7,13 @@ code.
 
 ## Pick a transport
 
-| Package                        | Class                  | Server                                      |
-| ------------------------------ | ---------------------- | ------------------------------------------- |
-| `@dovetail-ts/transport-ws`    | `WebSocketTransport`   | The `/ws` route of the Node server.         |
-| `@dovetail-ts/transport-sse`   | `SseTransport`         | The `/sse` routes of the Node server.       |
-| `@dovetail-ts/transport-cable` | `CableTransport`       | `Dovetail::Channel` of the Rails gem.       |
-| `@dovetail-ts/partykit`        | `PartySocketTransport` | A PartyKit party that runs the server core. |
+| Package                           | Class                  | Server                                                 |
+| --------------------------------- | ---------------------- | ------------------------------------------------------ |
+| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of the Node server.                    |
+| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of the Node server.                  |
+| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.                  |
+| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | A Socket.IO namespace of the Node server or of Django. |
+| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server core.            |
 
 Give the `Connection` (or the Ember service) a factory that makes a new transport:
 
@@ -74,6 +75,28 @@ const transport = new CableTransport({ url: 'wss://example.com/cable' })
 - A disconnect closes the transport, so ActionCable does not subscribe again by itself.
 
 Read [Rails](../servers/rails.md) for the server side.
+
+## Socket.IO
+
+```ts
+import { SocketIoTransport } from '@dovetail-ts/transport-socketio'
+
+const transport = new SocketIoTransport({ url: 'https://example.com' })
+```
+
+- Options: `url` (the transport makes a manager) or `manager` (a Socket.IO `Manager` of your app,
+  to share one connection), `namespace` (default `/dovetail`), `path`, `transports`, `auth` and
+  `limits`.
+- Each frame is the one string argument of the event `dovetail`, both ways. Dovetail does not use
+  the acks, the rooms or the connection state recovery of Socket.IO.
+- The transport does not connect again by itself. The connection makes a new transport.
+- Socket.IO has no close codes. The server sends `dovetail:close` with `{ code, reason }` before it
+  closes, and `CloseInfo` has that code. Another disconnect gives 1000, or 1006 when the network
+  dropped it.
+- Socket.IO falls back to long polling when a proxy stops WebSockets. Long polling needs sticky
+  sessions. Behind a load balancer with no sticky sessions, give `transports: ['websocket']`.
+
+Read [Node server](../servers/node-server.md#socketio) for the server side.
 
 ## Limits and tests
 

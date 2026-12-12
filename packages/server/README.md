@@ -1,7 +1,7 @@
 # @dovetail-ts/server
 
 The Node server: rooms, relay, presence, the store feed, notifications and the auth hooks. On
-Hono and ws. It passes `@dovetail-ts/conformance` over WebSocket and SSE.
+Hono and ws. It passes `@dovetail-ts/conformance` over WebSocket, SSE and Socket.IO.
 
 Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
 
@@ -213,6 +213,37 @@ export default nodeServer(server, { path: '/dovetail' })
   `reset: true` at the join, and loads its rooms again.
 - On Neon, give the pooled URL to the pool, and the direct URL to the LISTEN.
 - SSE works too: each `POST /sse` goes on the bus to the instance of its stream.
+
+## Socket.IO
+
+`@dovetail-ts/server/socketio` serves the server on a namespace of a Socket.IO server (ADR 0032).
+The client uses `@dovetail-ts/transport-socketio`. The entry has no runtime dependency: install
+`socket.io` in your app.
+
+```ts
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
+import { createDovetailServer } from '@dovetail-ts/server'
+import { attachSocketIo, minBufferSize } from '@dovetail-ts/server/socketio'
+
+const server = createDovetailServer({/* the hooks */})
+const http = createServer()
+const io = new Server(http, { maxHttpBufferSize: minBufferSize(server) })
+const stop = attachSocketIo(server, io) // the namespace `/dovetail`
+http.listen(3000)
+```
+
+- Each frame is the one string argument of the event `dovetail`, in both directions. Before the
+  server closes a connection, it sends `dovetail:close` with `{ code, reason }`.
+- Socket.IO sends a frame as a JSON string, so a frame can take two times its size. Set
+  `maxHttpBufferSize` to `minBufferSize(server)` or more (`2 × maxMessageBytes + 4096`).
+  `attachSocketIo` refuses a smaller value, and a Socket.IO server with no HTTP server yet.
+- `attachSocketIo(server, io, { namespace })` gives a function that stops: the namespace takes no
+  new socket, and each open socket closes with 1001.
+- Dovetail does not use the acks, the rooms or the connection state recovery of Socket.IO.
+- More than one server: use the `bus` option, as for WebSocket. Long polling needs sticky
+  sessions. Behind a load balancer with no sticky sessions, the client sets
+  `transports: ['websocket']`.
 
 ## In a browser
 
