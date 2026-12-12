@@ -1,0 +1,4 @@
+# The Python packages: the environment of uv and the caches of Python and pytest.
+.venv/
+__pycache__/
+.pytest_cache/

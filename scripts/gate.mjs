@@ -19,6 +19,7 @@ export const STEPS = [
   ['ember', 'pnpm test:ember'],
   ['guide', 'pnpm test:guide'],
   ['ruby', 'pnpm test:ruby'],
+  ['python', 'pnpm test:python'],
   ['conformance', 'pnpm conformance'],
   ['site', 'pnpm site:gate'],
 ]

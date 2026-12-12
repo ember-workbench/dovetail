@@ -15,6 +15,7 @@ test('the gate runs each check of CI, format first and the site build last', () 
       'ember',
       'guide',
       'ruby',
+      'python',
       'conformance',
       'site',
     ],
@@ -50,7 +51,7 @@ test('CI runs the gate and no other check', () => {
 test('stepsFrom starts at a step, and refuses a step that does not exist', () => {
   assert.deepEqual(
     stepsFrom('ruby').map(([name]) => name),
-    ['ruby', 'conformance', 'site'],
+    ['ruby', 'python', 'conformance', 'site'],
   )
   assert.throws(() => stepsFrom('nope'), /no step nope/)
 })

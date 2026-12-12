@@ -1,8 +1,8 @@
 name: ci
 
 # CI runs `pnpm gate` and nothing else, so the local gate and CI are the same (docs/gate.md).
-# The steps before it only install: Node, pnpm, Ruby and the gems. The ubuntu runner has Chrome
-# for the Ember tests.
+# The steps before it only install: Node, pnpm, Ruby, uv and the gems. uv installs Python for the
+# Python tests. The ubuntu runner has Chrome for the Ember tests.
 on:
   pull_request:
   push:
@@ -30,6 +30,7 @@ jobs:
         with:
           # The newest 3.3 patch: the runner image has no build of the patch in .ruby-version.
           ruby-version: '3.3'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: pnpm install --frozen-lockfile
       - run: bundle install
         working-directory: ruby/dovetail

@@ -1,0 +1,41 @@
+[project]
+name = "dovetail-sync"
+version = "1.0.0"
+description = "Real-time and offline sync for Python: the Dovetail protocol, rooms, the store feed, the doc relay, awareness and notifications."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Joe Gaudet", email = "joe@joegaudet.com" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+socketio = ["python-socketio>=5.11"]
+
+[project.urls]
+Homepage = "https://ember-workbench.dev/dovetail/"
+Source = "https://github.com/joegaudet/dovetail/tree/main/python/dovetail-sync"
+Issues = "https://github.com/joegaudet/dovetail/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "python-socketio>=5.11",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dovetail_sync"]
+
+# The tests stay out of the sdist and the wheel.
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
