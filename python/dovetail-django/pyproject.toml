@@ -1,0 +1,53 @@
+[project]
+name = "dovetail-django"
+version = "1.0.0"
+description = "Dovetail for Django: a Channels consumer, model broadcast, notifications, the auth hooks and Socket.IO."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Joe Gaudet", email = "joe@joegaudet.com" }]
+requires-python = ">=3.11"
+dependencies = [
+    "channels>=4.2",
+    "django>=4.2",
+    "dovetail-sync>=1.0,<2",
+]
+
+[project.optional-dependencies]
+socketio = ["dovetail-sync[socketio]>=1.0,<2"]
+
+[project.urls]
+Homepage = "https://ember-workbench.dev/dovetail/"
+Source = "https://github.com/joegaudet/dovetail/tree/main/python/dovetail-django"
+Issues = "https://github.com/joegaudet/dovetail/issues"
+
+[dependency-groups]
+dev = [
+    "channels-redis>=4.2",
+    "daphne>=4.1",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-django>=4.9",
+    "python-socketio>=5.11",
+]
+
+# In this repo, the core comes from its folder. On PyPI, it is the release of dovetail-sync.
+[tool.uv.sources]
+dovetail-sync = { path = "../dovetail-sync", editable = true }
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dovetail_django"]
+
+# The tests and the conformance app stay out of the sdist and the wheel.
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

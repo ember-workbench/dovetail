@@ -1,7 +1,8 @@
 # @dovetail-ts/conformance
 
 The protocol conformance suite. It runs against any Dovetail server. The Node server
-(`@dovetail-ts/server`) and the Rails gem (`dovetail-rails`) pass it (ADR 0001, ADR 0012).
+(`@dovetail-ts/server`), the Rails gem (`dovetail-rails`) and the Django app (`dovetail-django`)
+pass it (ADR 0001, ADR 0012, ADR 0032).
 
 Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
 
@@ -40,13 +41,19 @@ A case can only send and expect messages. So the server under test must install 
 |                | Each other upsert gets an ack with its document and the attribute `editedBy` (the user id).                                                                                                                                         |
 
 The Node fixture is `suite/fixture.ts`. The Rails fixture is
-`ruby/dovetail-rails/conformance/server.rb`.
+`ruby/dovetail-rails/conformance/server.rb`. The Django fixture is
+`python/dovetail-django/conformance/hooks.py`.
 
 ## In this repo
 
 `pnpm conformance` runs the suite:
 
 - `suite/cases.suite.test.ts` checks that each case is a valid script of the protocol.
-- `suite/node.suite.test.ts` runs the cases against the Node server, over WebSocket and SSE.
+- `suite/node.suite.test.ts` runs the cases against the Node server, over WebSocket, SSE and
+  Socket.IO (on WebSocket and on long polling).
 - `suite/rails.suite.test.ts` runs the cases against the Rails gem over ActionCable. The
   global setup (`suite/rails-server.ts`) starts the dummy Rails app on a free port.
+- `suite/django.suite.test.ts` runs the cases against the Django app, over the Channels
+  WebSocket and over Socket.IO (on WebSocket and on long polling). The global setup
+  (`suite/django-server.ts`) starts one Django app for each run, with uv and Daphne, on a free
+  port. Each run needs its own database, because the cases use fixed notification ids.

@@ -169,6 +169,5 @@ Run the tests at the root of the repo. The script needs uv, and uv installs the 
 pnpm test:python
 ```
 
-The script keeps the virtual environment in `tmp/python/dovetail-sync/`. Prettier does not read
-that folder. If you run `uv run pytest` in this folder, uv writes `.venv/` here. Remove it before
-`pnpm format:check`.
+The script keeps the virtual environment in `tmp/python/dovetail-sync/`. If you run
+`uv run pytest` in this folder, uv writes `.venv/` here. Git and Prettier ignore it.

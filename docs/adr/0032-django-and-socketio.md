@@ -140,10 +140,15 @@ gem, with the same fixture hooks.
 - Each relay has a sequence number for its room in its sender process. A session keeps a relay
   that comes early, until the relays before it come, as the Rails channel does with frames
   (ADR 0024).
+- The first relay of a sender after a join sets the start for that sender. A later relay with a
+  lower number goes to the client at once, because it came out of order.
+- A sender process keeps the numbers of 10,000 rooms. When it forgets a room, the next relay of
+  that room starts a new stream, with a new stream id.
 - When a missing relay does not come in 2 s, or more than 256 relays wait, the session closes
   with 1013. The client connects again and joins with `since`. The feed log replays the lost ops
   or gives `reset: true`, and the doc sync gives the lost updates.
 - The session adds its groups again at each awareness sweep, so a membership does not expire.
+  `ChannelLayerFanout(refresh_every=…)` makes these adds less frequent, for a large app on Redis.
 - `CacheFeedLog` is the port of the Rails `CacheFeedLog` on the Django cache. The cache must have
   an atomic `incr`: Redis or Memcached. The database cache and `LocMemCache` do not give one
   across processes, so the server warns at the start with another backend.
@@ -165,6 +170,26 @@ gem, with the same fixture hooks.
   channel layer.
 - A new gate step `python` runs `uv run pytest` in each package of `python/`
   (`scripts/python-check.sh`), after the `ruby` step. CI installs uv.
+
+### Notes from the build (M12 and M13)
+
+- The core closes a session with 1013 `too slow` when its queue holds more than
+  `max_buffered_bytes` (8 MiB). It drops the frames in the queue.
+- During a join, the core keeps the relays of the room back until it sends the `ack` and the
+  replay of the feed. This is stronger than `LocalFanout` of the gem.
+- `authorize` allows an action only when it returns `True`. A plain function or an `async def`
+  function can be each hook, store and fanout.
+- The Django Socket.IO adapter has its own `attach`. It gives each socket a channel of the layer
+  and a task that reads it. It uses `SocketIoSink` and `min_buffer_size` of `dovetail-sync`.
+- The notification views have no CSRF check (`csrf_exempt`). The client sends a bearer token,
+  not a cookie.
+- The keys of `CacheFeedLog` hold the SHA-256 of the room. Memcached refuses a key with a space
+  or a key over 250 characters.
+- The conformance suite starts one Django app for each of its three runs: WebSocket, Socket.IO
+  on WebSocket and Socket.IO on long polling. The cases use fixed notification ids, and a second
+  notification with the same id for one user is refused.
+- The hooks of the conformance app are plain functions, so they run through `sync_to_async`. The
+  app prints the traceback of each hook error (`ON_ERROR`).
 
 ## Alternatives
 

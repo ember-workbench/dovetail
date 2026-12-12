@@ -388,6 +388,15 @@ The protocol does not change, and its version stays 1. These are the new package
 M11 and M12 share no file, so two agents can do them at the same time. M13 needs M12. M14 needs
 M11 and M13. Each milestone is one branch and one draft PR, with the full gate green.
 
+### Notes from the build
+
+ADR 0032 records the choices of M12 and M13 in "Notes from the build". The main ones:
+
+- The core closes a slow session with 1013, and keeps the relays of a room back during a join.
+- Each Django session adds its groups again at each sweep, as the ADR says.
+  `ChannelLayerFanout(refresh_every=…)` makes these adds less frequent.
+- The conformance suite starts one Django app for each of its three runs.
+
 ### Answers of the maintainer (2026-12-12)
 
 The maintainer agreed to ADR 0032 and to each proposal:

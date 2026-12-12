@@ -36,6 +36,10 @@ export default tseslint.config(
       'docs-app/config/**',
       'docs-app/tmp/**',
       'test-app/tmp/**',
+      // The Python packages have no JavaScript. Their virtual environments (in `tmp/python/` for
+      // scripts/python-check.sh, or `.venv/` in a package) hold the JavaScript of Django admin.
+      'python/**',
+      'tmp/**',
       '**/*.cjs',
     ],
   },

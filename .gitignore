@@ -23,6 +23,12 @@ docs/site/joinery/
 # Built by `pnpm demo:build`: the live demo of the marketing page.
 docs/site/demo/
 
+# Python: the environment of uv and the caches of Python and pytest. Prettier reads this file,
+# so a manual `uv run pytest` in a package leaves no files that `format` checks.
+.venv/
+__pycache__/
+.pytest_cache/
+
 # Ruby
 ruby/*/.bundle/
 ruby/*/vendor/
