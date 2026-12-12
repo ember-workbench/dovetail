@@ -302,6 +302,105 @@ they do not change a decision above. Each addition has an ADR:
 | 0030 | `changeDoc` and `writeDoc` on the server, `DocCache` and `IndexedDBDocCache`, `TrackedSharedMap`. |
 | 0031 | `mapSource` and `boardMove` of the Lattice entry: Lattice rows on a shared map, with write back.  |
 
+## Django and Socket.IO (proposed 2026-12-12)
+
+The maintainer asked for a Django server and for Socket.IO on 2026-12-12. ADR 0032 has the
+decisions and the facts behind them. The decisions change decisions 3 and 4, so they stay
+proposed. M11 starts when the maintainer agrees to ADR 0032 and answers the questions below.
+
+| #   | Topic      | Now                                                                     | Proposed                                                           |
+| --- | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 3   | Transports | WebSocket, SSE, Rails ActionCable and hosted providers.                 | Add Socket.IO, for the Node server and the Django server.          |
+| 4   | Server     | A Node server package and a Rails gem. Both pass one conformance suite. | Add a Django server. The three servers pass one conformance suite. |
+
+The protocol does not change, and its version stays 1. These are the new packages:
+
+| Package                           | Contents                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `@dovetail-ts/transport-socketio` | The Socket.IO transport, on `socket.io-client`.                                                                     |
+| `@dovetail-ts/server/socket.io`   | An entry of the server package: `attachSocketIo` puts the Node server on a Socket.IO namespace.                     |
+| `python/dovetail-sync`            | The Python core, the port of the `dovetail` gem, and the adapter for python-socketio.                               |
+| `python/dovetail-django`          | The Django app, the port of `dovetail-rails`: a Channels consumer, the fanout, the stores and the model decorators. |
+
+### M11: Socket.IO for Node and the browser
+
+- Start with a spike. Find the bytes that wait in an Engine.IO socket, for `TextSink.buffered`.
+  Make sure that `dovetail:close` comes before the disconnect, on WebSocket and on long polling.
+- Write the tests of `SocketIoTransport` on a fake socket first: open, `connect_error`, send,
+  receive, a frame that is not valid (1007), the code of `dovetail:close`, and the code for each
+  disconnect reason.
+- Write the tests of `attachSocketIo` on a real `socket.io` server in the test process: one
+  frame for each event, an argument that is not a string, a close with a code, the check of
+  `maxHttpBufferSize`, and the stop function.
+- Run the conformance cases against the Node server over Socket.IO, once with the client on
+  WebSocket only and once on long polling only (`suite/node.suite.test.ts`).
+- Add the item `transport-socketio` to the copy CLI, a README and a changeset.
+- Guide: a Socket.IO section in `features/transports.md` and in `servers/node-server.md`.
+- Site: the servers table (Node: WebSocket, SSE and Socket.IO) and `llms.txt`.
+- Shared files (the maintainer): a reference in the root `tsconfig.json`, and the lockfile for
+  `socket.io-client` and the dev dependency `socket.io`.
+
+### M12: The Python core (`python/dovetail-sync`)
+
+- Port the RSpec specs of the `dovetail` gem to pytest, one file at a time, and see each test
+  fail. Then port the code. Keep the names of the Ruby code, in snake case.
+- `parse` has the checks and the limits of `parseMessage`: the UTF-8 size before `json.loads`,
+  the length of a name in UTF-16 units, the depth and the date-time fields.
+- The asyncio rules: one send queue for each session, plain or `async` hooks, and one awareness
+  sweep task.
+- `dovetail_sync.socketio`, the adapter for a python-socketio `AsyncServer`, with the check of
+  `max_http_buffer_size`.
+- A `uv.lock` for the package, as in Scribe.
+- Shared files (the maintainer): a new `scripts/python-check.sh`, the `python` step in
+  `scripts/gate.mjs` and its test, uv in `ci.yml`, and `docs/gate.md`.
+
+### M13: The Django app (`python/dovetail-django`)
+
+- `DovetailConsumer`, the `DOVETAIL` setting, `ChannelLayerFanout`, `CacheFeedLog`,
+  `ModelNotificationStore`, `ModelDocPersistence`, the migrations, `@broadcasts`, `@notifies`,
+  `dovetail_django.urls` and `dovetail_django.socketio`.
+- Test with pytest, pytest-django and the `WebsocketCommunicator` of Channels. Test the fanout on
+  a fake channel layer: a lost relay, two relays out of order, a full wait list and the refresh
+  of the groups.
+- The conformance app `python/dovetail-django/conformance/` installs the fixture hooks of the
+  conformance README. `suite/django-server.ts` starts it with `uv run` and Daphne.
+  `suite/django.suite.test.ts` runs the cases over WebSocket and over Socket.IO.
+- A run on `channels_redis` with two processes, only when `DOVETAIL_REDIS_URL` is set.
+
+### M14: Guide, site and release
+
+- Guide: a new page `servers/django.md`: the install, the settings, `asgi.py`, the routes, the
+  hooks, the model decorators, the notification URLs, Socket.IO and more than one process.
+- Guide: `servers/conformance.md`, `servers/security.md` and the tutorial server page name the
+  Django server.
+- Site: a Django row in the servers table (Channels WebSocket and Socket.IO). Django in the meta
+  description and the lead, a `django` entry in the Servers shelf of `workbench-works-on.json`
+  (`pip install dovetail-django`), and `llms.txt`.
+- Release: `release-kit.json` gets `pypi` with both packages. The maintainer sets PyPI trusted
+  publishing; `node scripts/release-kit/trust.mjs` prints the values. The first version is
+  1.0.0, as `scribe-django`. Make sure that the `workbench` CLI shows the PyPI packages.
+
+When the maintainer agrees to ADR 0032, update decisions 3 and 4, the packages table and
+`docs/protocol.md`, and set the ADR to accepted.
+
+### Order
+
+M11 and M12 share no file, so two agents can do them at the same time. M13 needs M12. M14 needs
+M11 and M13. Each milestone is one branch and one draft PR, with the full gate green.
+
+### Questions for the maintainer
+
+1. Scope: Socket.IO for the browser client, the Node server and the Django server? ADR 0032
+   proposes all three.
+2. Python layout: two packages (`dovetail-sync` and `dovetail-django`, as the gems), or one
+   `dovetail-django` with a copied core (as Scribe)? ADR 0032 proposes two packages.
+3. Django transport: the Channels consumer first and Socket.IO as an extra, or Socket.IO only?
+4. New dependencies: `socket.io-client`, and `socket.io` for the tests. In Python: `channels`,
+   `python-socketio` (an extra), `daphne`, `pytest-django` and `pytest-asyncio`.
+5. The shared files of M11 and M12: may the agents change them, or does the maintainer do it?
+6. A Socket.IO bus for the Node server (`serverSideEmit`): now, or in a later ADR?
+7. The PyPI names `dovetail-sync` and `dovetail-django`.
+
 ## Open risks
 
 - The Loro and Automerge ProseMirror bindings can be less complete than `y-prosemirror`. The
@@ -309,3 +408,8 @@ they do not change a decision above. Each addition has an ADR:
 - Hosted providers change their APIs. Live tests are opt-in, so CI does not depend on them.
 - The Neon Realtime API is new. If it has no stable client API at M7, the adapter waits for a
   1.1 release, and I tell the user.
+- `channels_redis` can drop a relay or change the order of two relays (ADR 0032). The Django
+  session finds a gap and connects again, so a large burst can cause reconnects. The opt-in test
+  on Redis measures this before the 1.0.0 release of `dovetail-django`.
+- A Socket.IO server with the default `maxHttpBufferSize` cannot carry the largest frame. The
+  Socket.IO adapters refuse to attach to it, so the host finds the problem at the start.
