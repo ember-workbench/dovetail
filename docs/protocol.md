@@ -1,10 +1,10 @@
 # The Dovetail wire protocol, version 1
 
 This document is the spec of ADR 0001 and of the notification parts of ADR 0009.
-`@dovetail-ts/protocol` implements it. Each server (the Node server and the Rails gem) must pass
-`@dovetail-ts/conformance`. A change to this protocol needs a new protocol version and a new
-conformance case. An optional field that an old receiver can ignore is not a change of version
-(ADR 0024), but it needs a conformance case too.
+`@dovetail-ts/protocol` implements it. Each server (the Node server, the Rails gem and the Django
+app) must pass `@dovetail-ts/conformance`. A change to this protocol needs a new protocol version
+and a new conformance case. An optional field that an old receiver can ignore is not a change of
+version (ADR 0024), but it needs a conformance case too.
 
 ## Frames
 
@@ -249,8 +249,8 @@ stored notification. A feed from the server always has the full resource.
 
 `conformanceCases()` of `@dovetail-ts/conformance` lists the cases. Each case is a list of
 steps on one or two client connections: send a message, send text that is not valid, or expect
-the next message. Milestone M5 runs the cases against the Node server and the Rails gem. The
-list grows with each milestone.
+the next message. Milestone M5 runs the cases against the Node server and the Rails gem, and M13
+adds the Django app (ADR 0032). The list grows with each milestone.
 
 ## Server rules
 

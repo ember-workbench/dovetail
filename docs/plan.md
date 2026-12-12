@@ -12,29 +12,29 @@ has an ADR in `docs/adr/`.
 
 ## Decisions
 
-| #   | Topic            | Decision                                                                                             |
-| --- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| 1   | Name             | Dovetail. Repo `joegaudet/dovetail`, npm scope `@dovetail-ts`, gems `dovetail` and `dovetail-rails`. |
-| 2   | CRDT engine      | Pluggable. One `DocEngine` interface.                                                                |
-| 3   | Transports       | WebSocket, SSE, Rails ActionCable and hosted providers.                                              |
-| 4   | Server           | A Node server package and a Rails gem. Both pass one conformance suite.                              |
-| 5   | CRDT adapters    | Yjs, Loro and Automerge in 1.0.                                                                      |
-| 6   | Hosted adapters  | Hocuspocus, Liveblocks, PartyKit/PartyServer, Supabase Realtime and Neon Realtime.                   |
-| 7   | Store sync       | The server pushes JSON:API documents and delete operations. The store upserts them.                  |
-| 8   | Conflicts        | Optimistic changes rebase on server state. A reject rolls back and shows an error.                   |
-| 9   | Queue storage    | IndexedDB. A leader tab (Web Locks) drains the queue.                                                |
-| 10  | Replay failures  | Network errors retry with backoff. A 4xx reject goes to a dead-letter list.                          |
-| 11  | Tiptap location  | The `@dovetail-ts/tiptap` package. It has no hard dependency on Joinery or Formwright.               |
-| 12  | Co-edit features | Remote cursors, per-user undo, version history and anchored comments.                                |
-| 13  | Components       | Avatar stack with online dot, connection badge, live cursors, typing and sync indicators.            |
-| 14  | Style            | Built on Joinery components and tokens.                                                              |
-| 15  | Integrations     | Switchyard, Millwork, Benchdog and Lattice.                                                          |
-| 16  | Auth             | Host hooks: `getToken()` on the client, `authorize(user, room, action)` on the server.               |
-| 17  | Marketing page   | A live two-pane demo above the fold. It uses an in-page transport and no server.                     |
-| 18  | Guide            | A tutorial app, one guide for each feature, server and Rails guides, and a testing guide.            |
-| 19  | Repo and release | A new repo on the Millwork template. Release with `oss-release` and the `workbench` CLI.             |
-| 20  | Mode             | Autonomous to release. Draft PRs. Return with the one release command.                               |
-| 21  | Notifications    | Toasts, an in-app inbox and activity feeds. All three use one notification stream. Added 2026-12-03. |
+| #   | Topic            | Decision                                                                                              |
+| --- | ---------------- | ----------------------------------------------------------------------------------------------------- |
+| 1   | Name             | Dovetail. Repo `joegaudet/dovetail`, npm scope `@dovetail-ts`, gems `dovetail` and `dovetail-rails`.  |
+| 2   | CRDT engine      | Pluggable. One `DocEngine` interface.                                                                 |
+| 3   | Transports       | WebSocket, SSE, Rails ActionCable, Socket.IO and hosted providers. Socket.IO added 2026-12-12.        |
+| 4   | Server           | A Node server, a Rails gem and a Django app. All pass one conformance suite. Django added 2026-12-12. |
+| 5   | CRDT adapters    | Yjs, Loro and Automerge in 1.0.                                                                       |
+| 6   | Hosted adapters  | Hocuspocus, Liveblocks, PartyKit/PartyServer, Supabase Realtime and Neon Realtime.                    |
+| 7   | Store sync       | The server pushes JSON:API documents and delete operations. The store upserts them.                   |
+| 8   | Conflicts        | Optimistic changes rebase on server state. A reject rolls back and shows an error.                    |
+| 9   | Queue storage    | IndexedDB. A leader tab (Web Locks) drains the queue.                                                 |
+| 10  | Replay failures  | Network errors retry with backoff. A 4xx reject goes to a dead-letter list.                           |
+| 11  | Tiptap location  | The `@dovetail-ts/tiptap` package. It has no hard dependency on Joinery or Formwright.                |
+| 12  | Co-edit features | Remote cursors, per-user undo, version history and anchored comments.                                 |
+| 13  | Components       | Avatar stack with online dot, connection badge, live cursors, typing and sync indicators.             |
+| 14  | Style            | Built on Joinery components and tokens.                                                               |
+| 15  | Integrations     | Switchyard, Millwork, Benchdog and Lattice.                                                           |
+| 16  | Auth             | Host hooks: `getToken()` on the client, `authorize(user, room, action)` on the server.                |
+| 17  | Marketing page   | A live two-pane demo above the fold. It uses an in-page transport and no server.                      |
+| 18  | Guide            | A tutorial app, one guide for each feature, server and Rails guides, and a testing guide.             |
+| 19  | Repo and release | A new repo on the Millwork template. Release with `oss-release` and the `workbench` CLI.              |
+| 20  | Mode             | Autonomous to release. Draft PRs. Return with the one release command.                                |
+| 21  | Notifications    | Toasts, an in-app inbox and activity feeds. All three use one notification stream. Added 2026-12-03.  |
 
 ## Quality bar for every component
 
@@ -56,33 +56,36 @@ it pass.
 
 ## Packages
 
-| Package                        | Contents                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `@dovetail-ts/protocol`        | Wire message types, version negotiation and codecs. No runtime dependency.        |
-| `@dovetail-ts/core`            | `Connection`, `Room`, subscriptions, the optimistic ledger and the queue.         |
-| `@dovetail-ts/warp-drive`      | The store feed: upsert of JSON:API documents, rebase and rollback.                |
-| `@dovetail-ts/ember`           | Services, resources and the Joinery-based components.                             |
-| `@dovetail-ts/notifications`   | The notification stream, the inbox model, activity feeds and the toast bridge.    |
-| `@dovetail-ts/tiptap`          | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
-| `@dovetail-ts/crdt-yjs`        | The Yjs `DocEngine`. This is the reference engine.                                |
-| `@dovetail-ts/crdt-loro`       | The Loro `DocEngine`.                                                             |
-| `@dovetail-ts/crdt-automerge`  | The Automerge `DocEngine`.                                                        |
-| `@dovetail-ts/transport-ws`    | The WebSocket transport.                                                          |
-| `@dovetail-ts/transport-sse`   | The SSE transport. It uses `parseSse` and `readText` from `@ember-marquetry/sse`. |
-| `@dovetail-ts/transport-cable` | The ActionCable transport.                                                        |
-| `@dovetail-ts/hocuspocus`      | The Hocuspocus adapter (doc sync, presence).                                      |
-| `@dovetail-ts/liveblocks`      | The Liveblocks adapter (doc sync, presence, store feed).                          |
-| `@dovetail-ts/partykit`        | The PartyKit and PartyServer adapter (doc sync, presence, store feed).            |
-| `@dovetail-ts/supabase`        | The Supabase Realtime adapter (store feed, presence).                             |
-| `@dovetail-ts/neon`            | The Neon Realtime adapter (store feed).                                           |
-| `@dovetail-ts/server`          | The Node server: rooms, relay, presence, store feed, auth hooks.                  |
-| `@dovetail-ts/test-support`    | Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch. |
-| `@dovetail-ts/conformance`     | The protocol conformance suite. It runs against any server URL.                   |
-| `@dovetail-ts/integrations`    | Millwork, Benchdog and Lattice bindings (subpath exports).                        |
-| `@dovetail-ts/inspector`       | A Switchyard inspector panel for the connection, queue and rooms.                 |
-| `@dovetail-ts/skills`          | Agent skills, the same as the other Workbench tools.                              |
-| `ruby/dovetail`                | The Ruby gem: protocol, rooms and the store feed for Rack.                        |
-| `ruby/dovetail-rails`          | The Rails gem: ActionCable channel, model broadcast, auth hook, generator.        |
+| Package                           | Contents                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `@dovetail-ts/protocol`           | Wire message types, version negotiation and codecs. No runtime dependency.        |
+| `@dovetail-ts/core`               | `Connection`, `Room`, subscriptions, the optimistic ledger and the queue.         |
+| `@dovetail-ts/warp-drive`         | The store feed: upsert of JSON:API documents, rebase and rollback.                |
+| `@dovetail-ts/ember`              | Services, resources and the Joinery-based components.                             |
+| `@dovetail-ts/notifications`      | The notification stream, the inbox model, activity feeds and the toast bridge.    |
+| `@dovetail-ts/tiptap`             | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
+| `@dovetail-ts/crdt-yjs`           | The Yjs `DocEngine`. This is the reference engine.                                |
+| `@dovetail-ts/crdt-loro`          | The Loro `DocEngine`.                                                             |
+| `@dovetail-ts/crdt-automerge`     | The Automerge `DocEngine`.                                                        |
+| `@dovetail-ts/transport-ws`       | The WebSocket transport.                                                          |
+| `@dovetail-ts/transport-sse`      | The SSE transport. It uses `parseSse` and `readText` from `@ember-marquetry/sse`. |
+| `@dovetail-ts/transport-cable`    | The ActionCable transport.                                                        |
+| `@dovetail-ts/transport-socketio` | The Socket.IO transport (ADR 0032).                                               |
+| `@dovetail-ts/hocuspocus`         | The Hocuspocus adapter (doc sync, presence).                                      |
+| `@dovetail-ts/liveblocks`         | The Liveblocks adapter (doc sync, presence, store feed).                          |
+| `@dovetail-ts/partykit`           | The PartyKit and PartyServer adapter (doc sync, presence, store feed).            |
+| `@dovetail-ts/supabase`           | The Supabase Realtime adapter (store feed, presence).                             |
+| `@dovetail-ts/neon`               | The Neon Realtime adapter (store feed).                                           |
+| `@dovetail-ts/server`             | The Node server: rooms, relay, presence, store feed, auth hooks.                  |
+| `@dovetail-ts/test-support`       | Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch. |
+| `@dovetail-ts/conformance`        | The protocol conformance suite. It runs against any server URL.                   |
+| `@dovetail-ts/integrations`       | Millwork, Benchdog and Lattice bindings (subpath exports).                        |
+| `@dovetail-ts/inspector`          | A Switchyard inspector panel for the connection, queue and rooms.                 |
+| `@dovetail-ts/skills`             | Agent skills, the same as the other Workbench tools.                              |
+| `ruby/dovetail`                   | The Ruby gem: protocol, rooms and the store feed for Rack.                        |
+| `ruby/dovetail-rails`             | The Rails gem: ActionCable channel, model broadcast, auth hook, generator.        |
+| `python/dovetail-sync`            | The Python core: protocol, rooms, the store feed and the python-socketio adapter. |
+| `python/dovetail-django`          | The Django app: a Channels consumer, the fanout, the stores and model decorators. |
 
 ## Adapter kinds
 
@@ -302,13 +305,13 @@ they do not change a decision above. Each addition has an ADR:
 | 0030 | `changeDoc` and `writeDoc` on the server, `DocCache` and `IndexedDBDocCache`, `TrackedSharedMap`. |
 | 0031 | `mapSource` and `boardMove` of the Lattice entry: Lattice rows on a shared map, with write back.  |
 
-## Django and Socket.IO (proposed 2026-12-12)
+## Django and Socket.IO (accepted 2026-12-12)
 
 The maintainer asked for a Django server and for Socket.IO on 2026-12-12. ADR 0032 has the
-decisions and the facts behind them. The decisions change decisions 3 and 4, so they stay
-proposed. M11 starts when the maintainer agrees to ADR 0032 and answers the questions below.
+decisions and the facts behind them. The maintainer agreed to ADR 0032 on 2026-12-12, with the
+answers below. The table shows the change to decisions 3 and 4.
 
-| #   | Topic      | Now                                                                     | Proposed                                                           |
+| #   | Topic      | Before                                                                  | Now                                                                |
 | --- | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | 3   | Transports | WebSocket, SSE, Rails ActionCable and hosted providers.                 | Add Socket.IO, for the Node server and the Django server.          |
 | 4   | Server     | A Node server package and a Rails gem. Both pass one conformance suite. | Add a Django server. The three servers pass one conformance suite. |
@@ -318,7 +321,7 @@ The protocol does not change, and its version stays 1. These are the new package
 | Package                           | Contents                                                                                                            |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `@dovetail-ts/transport-socketio` | The Socket.IO transport, on `socket.io-client`.                                                                     |
-| `@dovetail-ts/server/socket.io`   | An entry of the server package: `attachSocketIo` puts the Node server on a Socket.IO namespace.                     |
+| `@dovetail-ts/server/socketio`    | An entry of the server package: `attachSocketIo` puts the Node server on a Socket.IO namespace.                     |
 | `python/dovetail-sync`            | The Python core, the port of the `dovetail` gem, and the adapter for python-socketio.                               |
 | `python/dovetail-django`          | The Django app, the port of `dovetail-rails`: a Channels consumer, the fanout, the stores and the model decorators. |
 
@@ -380,26 +383,23 @@ The protocol does not change, and its version stays 1. These are the new package
   publishing; `node scripts/release-kit/trust.mjs` prints the values. The first version is
   1.0.0, as `scribe-django`. Make sure that the `workbench` CLI shows the PyPI packages.
 
-When the maintainer agrees to ADR 0032, update decisions 3 and 4, the packages table and
-`docs/protocol.md`, and set the ADR to accepted.
-
 ### Order
 
 M11 and M12 share no file, so two agents can do them at the same time. M13 needs M12. M14 needs
 M11 and M13. Each milestone is one branch and one draft PR, with the full gate green.
 
-### Questions for the maintainer
+### Answers of the maintainer (2026-12-12)
 
-1. Scope: Socket.IO for the browser client, the Node server and the Django server? ADR 0032
-   proposes all three.
-2. Python layout: two packages (`dovetail-sync` and `dovetail-django`, as the gems), or one
-   `dovetail-django` with a copied core (as Scribe)? ADR 0032 proposes two packages.
-3. Django transport: the Channels consumer first and Socket.IO as an extra, or Socket.IO only?
+The maintainer agreed to ADR 0032 and to each proposal:
+
+1. Scope: Socket.IO for the browser client, the Node server and the Django server.
+2. Python layout: two packages, `dovetail-sync` and `dovetail-django`, as the gems.
+3. Django transport: the Channels consumer first, and Socket.IO as an extra.
 4. New dependencies: `socket.io-client`, and `socket.io` for the tests. In Python: `channels`,
    `python-socketio` (an extra), `daphne`, `pytest-django` and `pytest-asyncio`.
-5. The shared files of M11 and M12: may the agents change them, or does the maintainer do it?
-6. A Socket.IO bus for the Node server (`serverSideEmit`): now, or in a later ADR?
-7. The PyPI names `dovetail-sync` and `dovetail-django`.
+5. Shared files: the agents of M11 and M12 change them.
+6. A Socket.IO bus for the Node server comes later, in its own ADR.
+7. The PyPI names are `dovetail-sync` and `dovetail-django`.
 
 ## Open risks
 

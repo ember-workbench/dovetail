@@ -1,6 +1,6 @@
 # 0032: Django and Socket.IO
 
-Status: proposed (2026-12-12)
+Status: accepted (2026-12-12)
 
 ## Context
 
@@ -56,12 +56,18 @@ gem, with the same fixture hooks.
   adapter refuse to attach when the buffer limit is less than `2 × maxMessageBytes + 4096`. The
   error gives the value to set.
 - A frame that is not a string gets an `error` with the code `invalid-message`.
+- The spike of M11 showed that `dovetail:close` comes before the disconnect, on WebSocket and on
+  long polling. The bytes that wait are the packets in `socket.conn.writeBuffer` of Engine.IO and
+  the `bufferedAmount` of its WebSocket. A frame over the buffer limit closes the connection
+  (`transport close`).
 
-### The Node server gets the entry `@dovetail-ts/server/socket.io`
+### The Node server gets the entry `@dovetail-ts/server/socketio`
 
 - `attachSocketIo(server, io, { namespace })` puts each socket of the namespace in a `TextSocket`.
   It gives the socket to `server.accept()`, as the WebSocket and SSE routes do. It returns a
   function that stops it.
+- The entry name is `socketio`, with no dot, as the package `transport-socketio`. The test alias
+  of the shared `vitest.config.ts` does not match a dot in an entry name.
 - The entry has no runtime dependency. It takes a structural type of the Socket.IO server, as
   `@dovetail-ts/server/postgres` takes `PgQueryable` (ADR 0028). `socket.io` is a dev dependency
   of the server package, for the tests.
@@ -199,3 +205,8 @@ gem, with the same fixture hooks.
   different version of a record until its next change. ADR 0027 tells the same for the Node bus.
 - The Python packages release from `release.yml` with PyPI trusted publishing, as
   `scribe-django` does.
+
+## Agreement
+
+The maintainer agreed to this ADR on 2026-12-12, with each proposal of the questions in the plan
+(section "Django and Socket.IO"). The agents of M11 and M12 change the shared files.
