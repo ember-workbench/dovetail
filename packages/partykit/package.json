@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/partykit",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "The PartyKit and PartyServer adapter: doc sync, presence and the store feed.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

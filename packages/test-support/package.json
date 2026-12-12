@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/test-support",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch for Dovetail tests.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/tiptap",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Collaboration, cursors, per-user undo, history and comments for Tiptap 3.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
