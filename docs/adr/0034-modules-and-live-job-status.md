@@ -1,4 +1,4 @@
-# 0030: Modules, snapshot providers and live job status
+# 0034: Modules, snapshot providers and live job status
 
 Status: accepted (2026-12-11)
 

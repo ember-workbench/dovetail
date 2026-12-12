@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Record locks and field presence (ADR 0032): one user edits a record at a time, and each user
+Record locks and field presence (ADR 0036): one user edits a record at a time, and each user
 sees who is in each form field.
 
 - `@dovetail-ts/protocol` has the `record-lock` resource: `LockResource`, `lockId`, `lockRoom`,

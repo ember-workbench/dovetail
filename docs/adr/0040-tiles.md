@@ -1,10 +1,10 @@
-# 0036: Live dashboard tiles
+# 0040: Live dashboard tiles
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for live dashboard tiles as a module (ADR 0030): the users of a dashboard
+The maintainer asked for live dashboard tiles as a module (ADR 0034): the users of a dashboard
 see its numbers change, and the code drops into a Rails, Django or Node app. The module must
 use OpenTelemetry and work with Benchdog. Benchdog Observe also shows numbers on dashboards, so
 the module needs a clear line between the two.
@@ -32,7 +32,7 @@ the module needs a clear line between the two.
   joins shows the small chart at once. The series is not a history: the app keeps that.
 - A member that joins gets the tiles of the room from a snapshot provider, in the order of the
   dashboard.
-- Rails and Django keep the tiles in the cache of the framework, as the jobs do (ADR 0030), so
+- Rails and Django keep the tiles in the cache of the framework, as the jobs do (ADR 0034), so
   the module needs no migration. Node has a `TileStore` interface and a memory store.
 - The client has `dovetail.tiles(owner, rooms)` (`LiveTiles`), `<Dovetail::TileGrid>` and
   `<Dovetail::Tile>`. The chart is an inline SVG line, so the module adds no chart library.

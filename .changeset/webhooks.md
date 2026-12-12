@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Webhook inbox and outbox (ADR 0035): the app takes the signed webhooks of other services only
+Webhook inbox and outbox (ADR 0039): the app takes the signed webhooks of other services only
 once, sends its own with retries, and the members of a room see each delivery live.
 
 - `@dovetail-ts/protocol` has the `webhook-delivery` resource: `WebhookDeliveryResource`,

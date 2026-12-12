@@ -336,7 +336,7 @@ ADR 0012 gives these rules for each server. They do not change the messages.
 - A join gets its `ack`, with the cursor of the room. When the join has `since`, the feed
   after that cursor comes after the `ack`. The server sends no presence state at a join.
 - After the `ack` of a join with no `since`, or with `reset: true`, a server can send `feed`
-  messages with the state of the room now (its snapshot providers, ADR 0030). The ops are
+  messages with the state of the room now (its snapshot providers, ADR 0034). The ops are
   upserts, and the cursor is the cursor of the `ack`. This is an addition to version 1: a client
   applies them as each other feed.
 - A relay (`doc-update`, `awareness`, the feed of a write) does not go back to its sender.

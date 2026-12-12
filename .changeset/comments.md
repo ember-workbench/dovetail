@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Comments on any record (ADR 0033): threads, replies, mentions with notifications, and resolved
+Comments on any record (ADR 0037): threads, replies, mentions with notifications, and resolved
 threads.
 
 - `@dovetail-ts/protocol` has the `comment` resource: `CommentResource`, `commentRoom`,

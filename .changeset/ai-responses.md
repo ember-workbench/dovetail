@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Streamed AI responses (ADR 0034): the members of a room see the text of a model while the model
+Streamed AI responses (ADR 0038): the members of a room see the text of a model while the model
 writes it, and the user that asked can stop it.
 
 - `@dovetail-ts/protocol` has the `ai-response` resource: `AiResponseResource`, `aiRoom`,

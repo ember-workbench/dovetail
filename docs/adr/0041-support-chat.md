@@ -1,10 +1,10 @@
-# 0037: Support chat
+# 0041: Support chat
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for support chat as a module (ADR 0030): a customer of an app writes to
+The maintainer asked for support chat as a module (ADR 0034): a customer of an app writes to
 the support team from the app, an agent answers from an inbox, and the code drops into a Rails,
 Django or Node app. The module must use OpenTelemetry and work with Benchdog.
 

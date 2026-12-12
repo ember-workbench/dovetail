@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Audit trail (ADR 0031): the members of a room see who did what to a record, and when.
+Audit trail (ADR 0035): the members of a room see who did what to a record, and when.
 
 - `@dovetail-ts/protocol` has the `audit-event` resource: `AuditResource`, `auditRoom`,
   `auditCanonical` and `isAuditEvent`.

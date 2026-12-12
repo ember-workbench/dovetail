@@ -1,10 +1,10 @@
-# 0032: Record locks and field presence
+# 0036: Record locks and field presence
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for record locks and field presence as a module (ADR 0030): one user edits
+The maintainer asked for record locks and field presence as a module (ADR 0034): one user edits
 a record at a time, on each server and each transport, with code that an app drops in.
 
 ## Decision

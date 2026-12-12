@@ -1,10 +1,10 @@
-# 0034: Streamed AI responses
+# 0038: Streamed AI responses
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for streamed AI responses as a module (ADR 0030): the text of a model goes
+The maintainer asked for streamed AI responses as a module (ADR 0034): the text of a model goes
 to each member of a room while the model writes it, on each server and each transport, with
 code that an app drops in. The module must use OpenTelemetry and work with Benchdog.
 
@@ -25,7 +25,7 @@ code that an app drops in. The module must use OpenTelemetry and work with Bench
   start and the end go out at once.
 - The app gives the rooms of a response. The default is the room `ai:<id>`. The `authorize`
   hook decides who joins, as for each room.
-- A client stops a response with an HTTP request, as the record locks do (ADR 0032):
+- A client stops a response with an HTTP request, as the record locks do (ADR 0036):
   `POST <path>/ai` with the action `cancel`. Only the user that asked can stop a response. The
   `canCancel` rule of the host lets other users do it. The endpoint does not start a response:
   the app does that in its own request, where it checks the question and the cost.

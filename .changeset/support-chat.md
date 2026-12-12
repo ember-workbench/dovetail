@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Support chat (ADR 0037): a customer writes to the support team from the app, and an agent
+Support chat (ADR 0041): a customer writes to the support team from the app, and an agent
 answers from an inbox.
 
 - `@dovetail-ts/protocol` has the `support-conversation` and `support-message` resources:

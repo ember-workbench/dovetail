@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Live dashboard tiles (ADR 0036): the server sets the numbers of a dashboard, and the users who
+Live dashboard tiles (ADR 0040): the server sets the numbers of a dashboard, and the users who
 look at it see each change.
 
 - `@dovetail-ts/protocol` has the `tile` resource: `TileResource`, `isTile`, `tileRoom` and

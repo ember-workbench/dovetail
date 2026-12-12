@@ -1,10 +1,10 @@
-# 0031: Audit trail
+# 0035: Audit trail
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for an audit trail as a module (ADR 0030): who did what to a record, and
+The maintainer asked for an audit trail as a module (ADR 0034): who did what to a record, and
 when, on each server and each transport, with code that an app drops in.
 
 ## Decision

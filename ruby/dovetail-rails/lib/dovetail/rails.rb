@@ -169,7 +169,7 @@ module Dovetail
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
-      # The routes of Dovetail as one Rack app (ADR 0029): the WebSocket endpoint (`/ws`), the SSE
+      # The routes of Dovetail as one Rack app (ADR 0032): the WebSocket endpoint (`/ws`), the SSE
       # endpoint (`/sse`), the notification endpoints (`/notifications`), the record locks
       # (`/locks`), the comments (`/comments`), the AI responses (`/ai`), the webhooks
       # (`/webhooks`) and the support chat (`/support`). Mount it in the routes: `mount Dovetail::Rails.app => "/dovetail"`.

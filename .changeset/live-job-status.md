@@ -5,7 +5,7 @@
 '@dovetail-ts/test-support': minor
 ---
 
-Live job status (ADR 0030): the members of a room see how far a long piece of work is.
+Live job status (ADR 0034): the members of a room see how far a long piece of work is.
 
 - `@dovetail-ts/protocol` has the `job` resource: `JobResource`, `JOB_STATES`, `jobRoom`,
   `isFinished` and `isJob`.

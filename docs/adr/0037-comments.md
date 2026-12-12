@@ -1,10 +1,10 @@
-# 0033: Comments on any record
+# 0037: Comments on any record
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for comments on any record as a module (ADR 0030): threads, mentions and
+The maintainer asked for comments on any record as a module (ADR 0034): threads, mentions and
 notifications, on each server and each transport, with code that an app drops in.
 
 ## Decision
@@ -12,7 +12,7 @@ notifications, on each server and each transport, with code that an app drops in
 - A comment is a `comment` resource in the store feed, in the room `comments:<type>:<id>`.
   `@dovetail-ts/protocol` has the contract: `CommentResource`, `commentRoom`, `isComment`,
   `COMMENT_ACTIONS` and the two limits. The wire protocol has no new message.
-- A client writes with an HTTP request, as the record locks do (ADR 0032):
+- A client writes with an HTTP request, as the record locks do (ADR 0036):
   `POST <path>/comments` with an action (`create`, `edit`, `delete`, `resolve` or `reopen`). The
   user comes from the `authenticate` hook, and must be able to write to the comment room (the
   `authorize` hook).

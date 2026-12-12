@@ -22,7 +22,7 @@ class Notification(models.Model):
 
 
 class AuditEvent(models.Model):
-    """One event of the audit trail (ADR 0030): the JSON:API resource, and its place in the chain."""
+    """One event of the audit trail (ADR 0035): the JSON:API resource, and its place in the chain."""
 
     uid = models.CharField(max_length=255, unique=True)
     target_type = models.CharField(max_length=255)
@@ -57,7 +57,7 @@ class AuditEventRoom(models.Model):
 
 
 class RecordComment(models.Model):
-    """One comment on a record of any type (ADR 0033): the JSON:API resource, and its record."""
+    """One comment on a record of any type (ADR 0037): the JSON:API resource, and its record."""
 
     uid = models.CharField(max_length=255, unique=True)
     target_type = models.CharField(max_length=255)
@@ -74,7 +74,7 @@ class RecordComment(models.Model):
 
 
 class WebhookDelivery(models.Model):
-    """One webhook of the inbox or the outbox (ADR 0035): the JSON:API resource, and its body.
+    """One webhook of the inbox or the outbox (ADR 0039): the JSON:API resource, and its body.
 
     The unique ``uid`` makes the inbox take a webhook only once.
     """

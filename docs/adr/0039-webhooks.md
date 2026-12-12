@@ -1,10 +1,10 @@
-# 0035: Webhook inbox and outbox
+# 0039: Webhook inbox and outbox
 
 Date: 2026-12-11. State: accepted.
 
 ## Context
 
-The maintainer asked for a webhook inbox and outbox as a module (ADR 0030): the app takes the
+The maintainer asked for a webhook inbox and outbox as a module (ADR 0034): the app takes the
 webhooks of other services and sends its own, the users see each delivery live, and the code
 drops into a Rails, Django or Node app. The module must use OpenTelemetry and work with
 Benchdog.
@@ -39,7 +39,7 @@ Benchdog.
   plans the attempts that are due in the store when a process starts. Rails uses an ActiveJob
   job. Django has a worker command (`manage.py dovetail_webhooks`) that reads the table, and
   the `SCHEDULER` setting for a Celery task or for tasks in the event loop.
-- A client asks for one more attempt with an HTTP request, as the record locks do (ADR 0032):
+- A client asks for one more attempt with an HTTP request, as the record locks do (ADR 0036):
   `POST <path>/webhooks` with the action `retry`. No user can ask until the host gives the
   `canManage` rule.
 - A source sends to `POST <path>/webhooks/<source>`.
