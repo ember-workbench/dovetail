@@ -244,10 +244,31 @@ const BODIES: Record<string, (c: Checker, m: Record<string, unknown>) => void> =
     c.optionalName(m, 'clientId', '')
     if (m['state'] !== null) c.jsonObject(m['state'], 'state')
   },
+  signal(c, m) {
+    c.name(m['room'], 'room')
+    c.optionalName(m, 'id', '')
+    c.optionalName(m, 'to', '')
+    c.optionalName(m, 'from', '')
+    if (m['user'] !== undefined) c.name(c.object(m['user'], 'user')['id'], 'user.id')
+    c.jsonObject(m['data'], 'data')
+  },
   welcome(c, m) {
     c.integer(m['version'], 'version')
     c.name(m['session'], 'session')
     if (m['user'] !== undefined) c.name(c.object(m['user'], 'user')['id'], 'user.id')
+    if (m['iceServers'] !== undefined) {
+      const servers = c.array(m['iceServers'], 'iceServers')
+      servers.forEach((item, i) => {
+        const path = join('iceServers', i)
+        const server = c.object(item, path)
+        const urls = server['urls']
+        if (Array.isArray(urls))
+          urls.forEach((url, j) => c.string(url, join(join(path, 'urls'), j)))
+        else c.string(urls, join(path, 'urls'))
+        for (const key of ['username', 'credential'])
+          if (server[key] !== undefined) c.string(server[key], join(path, key))
+      })
+    }
   },
   ack(c, m) {
     c.name(m['ref'], 'ref')

@@ -4,6 +4,7 @@
 import {
   DEFAULT_LIMITS,
   NOTIFICATION_TYPE,
+  SIGNAL_VERSION,
   SUPPORTED_VERSIONS,
   fromBase64,
   isUserRoom,
@@ -15,6 +16,7 @@ import {
 import type {
   ClientMessage,
   ErrorCode,
+  IceServer,
   JsonApiDocument,
   JsonApiError,
   JsonObject,
@@ -23,6 +25,7 @@ import type {
   ResourceIdentifier,
   ServerMessage,
   ServerTransport,
+  SignalMessage,
   StoreOp,
   WriteMessage,
 } from '@dovetail-ts/protocol'
@@ -95,6 +98,12 @@ export interface ServerLimits extends Limits {
   pingMs: number
   /** The bytes that wait in the send buffer of a connection. Over it, it closes with 1013. Default 4 MiB. */
   maxBufferedBytes: number
+  /** The UTF-8 bytes of the JSON of the `data` of one signal (ADR 0033). Default 16 384. */
+  maxSignalBytes: number
+  /** The signals per second of one connection. Default 20. */
+  maxSignalsPerSecond: number
+  /** The signals that one connection can send at once, before the rate applies. Default 60. */
+  signalBurst: number
 }
 
 /** The timers of the server. A FakeClock of `@dovetail-ts/test-support` fits. */
@@ -158,6 +167,20 @@ export interface DovetailServerOptions<U extends User = User> {
    * `docs` and `notifications` stores to each server. Default: none, for one server.
    */
   bus?: ServerBus
+  /**
+   * Turns on the `signal` frame (protocol version 2, ADR 0033), for calls between peers. True
+   * allows signals in each room. A function decides each signal: only `true` allows, and the
+   * server refuses the others with `forbidden`. Default: off, and the server speaks version 1
+   * only. The server relays a signal only to the one target in the room, and does not store it.
+   * A signal does not go on the bus.
+   */
+  signals?: boolean | ((user: U | null, room: string) => boolean | Promise<boolean>)
+  /**
+   * Gives the STUN and TURN servers of a session of version 2, for `welcome.iceServers`. It runs
+   * once for each connection, after `authenticate`. `turnCredentials` makes TURN credentials.
+   * An exception goes to `onError`, and the welcome has no ICE servers.
+   */
+  iceServers?(user: U | null): IceServer[] | Promise<IceServer[]>
 }
 
 /** A session that ended: its id (as in the `welcome`), its user and the rooms it had joined. */
@@ -200,6 +223,9 @@ class Session<U extends User> {
   /** The rate limit: the frames that the connection can send now, and the time of the count. */
   tokens = 0
   counted = 0
+  /** The rate limit of the signals, as `tokens` and `counted`. */
+  signalTokens = 0
+  signalCounted = 0
   helloTimer: unknown
 
   constructor(
@@ -220,6 +246,8 @@ class Room<U extends User> {
   constructor(readonly tag: string) {}
 
   members = new Set<Session<U>>()
+  /** The members by session id, for the target of a signal. */
+  bySession = new Map<string, Session<U>>()
   /** The seq of the last op. 0 until the first op. */
   seq = 0
   /** The seq before the first op. It comes from the clock, so it is above each earlier seq. */
@@ -300,6 +328,9 @@ export class DovetailServer<U extends User = User> {
       helloTimeoutMs: 10_000,
       pingMs: 30_000,
       maxBufferedBytes: 4 * 1024 * 1024,
+      maxSignalBytes: 16_384,
+      maxSignalsPerSecond: 20,
+      signalBurst: 60,
       ...options.limits,
     }
     this.notifications = options.notifications ?? new MemoryNotificationStore()
@@ -338,6 +369,8 @@ export class DovetailServer<U extends User = User> {
     this.#sessions.add(session)
     session.tokens = this.limits.maxMessagesPerSecond
     session.counted = this.#clock.now()
+    session.signalTokens = this.limits.signalBurst
+    session.signalCounted = session.counted
     session.helloTimer = this.#clock.setTimeout(() => {
       if (session.version === undefined) transport.close(1008, 'no hello')
     }, this.limits.helloTimeoutMs)
@@ -709,6 +742,8 @@ export class DovetailServer<U extends User = User> {
           return this.#storeUpdate(session, message.room, message.doc, message.update)
         this.#joined(session, message.room)
         return this.#sync(session, message.room, message.doc)
+      case 'signal':
+        return this.#signal(session, message)
       case 'awareness': {
         this.#joined(session, message.room)
         if (message.state === null) return this.#awareness(session, message.room, null)
@@ -721,12 +756,14 @@ export class DovetailServer<U extends User = User> {
 
   async #hello(session: Session<U>, versions: number[], token: string | undefined) {
     if (session.version !== undefined) throw new Refusal('invalid-message', 'Send hello once.')
-    const version = negotiateVersion(versions, SUPPORTED_VERSIONS)
+    // Without the signals option, the server speaks version 1 only (ADR 0033).
+    const spoken = this.#options.signals ? SUPPORTED_VERSIONS : [1]
+    const version = negotiateVersion(versions, spoken)
     if (version === null) {
       session.send({
         type: 'error',
         code: 'unsupported-version',
-        message: `This server speaks the versions ${SUPPORTED_VERSIONS.join(', ')}.`,
+        message: `This server speaks the versions ${spoken.join(', ')}.`,
       })
       return this.#closeLater(session, 1002, 'unsupported version')
     }
@@ -738,6 +775,7 @@ export class DovetailServer<U extends User = User> {
       }
       session.user = user
     }
+    const iceServers = version >= SIGNAL_VERSION ? await this.#iceServers(session.user) : []
     session.version = version
     this.#clock.clearTimeout(session.helloTimer)
     session.send({
@@ -745,7 +783,69 @@ export class DovetailServer<U extends User = User> {
       version,
       session: session.id,
       ...(session.user ? { user: { id: session.user.id } } : {}),
+      ...(iceServers.length > 0 ? { iceServers } : {}),
     })
+  }
+
+  /** The ICE servers of the host hook. An exception goes to `onError`, and gives none. */
+  async #iceServers(user: U | null): Promise<IceServer[]> {
+    const hook = this.#options.iceServers
+    if (!hook) return []
+    try {
+      return await hook(user)
+    } catch (error) {
+      this.#options.onError?.(error)
+      return []
+    }
+  }
+
+  /**
+   * Relays a signal to its one target in the room (ADR 0033). The cheap checks come first, so a
+   * flood does not call the host hook. A missing target is a silent drop: with more servers, a
+   * server cannot know if the target exists, and a peer must not test which sessions exist.
+   */
+  async #signal(session: Session<U>, message: SignalMessage): Promise<void> {
+    const { id, room, to, data } = message
+    if ((session.version ?? 1) < SIGNAL_VERSION)
+      throw new Refusal('invalid-message', 'A signal needs protocol version 2.')
+    if (id === undefined || to === undefined)
+      throw new Refusal('invalid-message', 'A signal needs an id and a target.')
+    this.#joined(session, room)
+    const bytes = new TextEncoder().encode(JSON.stringify(data)).length
+    if (bytes > this.limits.maxSignalBytes)
+      throw new Refusal(
+        'too-large',
+        `The data of a signal is larger than ${this.limits.maxSignalBytes} bytes.`,
+      )
+    if (!this.#takeSignal(session)) throw new Refusal('rate-limited', 'Slow down.')
+    const allow = this.#options.signals
+    const allowed =
+      typeof allow === 'function' ? (await allow(session.user, room)) === true : allow === true
+    if (!allowed) throw new Refusal('forbidden', 'You cannot send signals in this room.')
+    if (session.closed || !session.rooms.has(room)) return
+    const target = this.#rooms.get(room)?.bySession.get(to)
+    if (!target || target.closed || (target.version ?? 1) < SIGNAL_VERSION) return
+    target.send({
+      type: 'signal',
+      room,
+      from: session.id,
+      ...(session.user ? { user: { id: session.user.id } } : {}),
+      data,
+    })
+  }
+
+  /** Takes one signal from the signal rate of the session. False when it has none. */
+  #takeSignal(session: Session<U>): boolean {
+    const { maxSignalsPerSecond: rate, signalBurst: burst } = this.limits
+    const now = this.#clock.now()
+    session.signalTokens = Math.min(
+      burst,
+      session.signalTokens + ((now - session.signalCounted) / 1000) * rate,
+    )
+    session.signalCounted = now
+    if (session.signalTokens < 1) return false
+    session.signalTokens--
+    return true
   }
 
   /** Closes after the frames that wait, so the client gets the error before the close. */
@@ -762,6 +862,7 @@ export class DovetailServer<U extends User = User> {
     const room = this.#room(name)
     this.#clock.clearTimeout(room.idle)
     room.members.add(session)
+    room.bySession.set(session.id, session)
     session.rooms.add(name)
     const reset = since !== undefined && !room.canReplay(since)
     session.send({ type: 'ack', ref: id, cursor: room.cursor, ...(reset ? { reset } : {}) })
@@ -783,6 +884,7 @@ export class DovetailServer<U extends User = User> {
     this.#clearAwareness(session, name)
     const room = this.#rooms.get(name)
     room?.members.delete(session)
+    room?.bySession.delete(session.id)
     session.rooms.delete(name)
     if (room) this.#idle(name, room)
   }
