@@ -608,6 +608,15 @@ one server, `inPageServer()` and `FakeHub`. The Rails gem and the other adapters
 only, so a call there reports that calls are not available. The bus does not carry signals yet
 (see point 1 of this addendum).
 
+### Measures of WI-C3
+
+The end-to-end test (two Chromium browsers, fake camera and microphone, one data channel, host
+candidates only) sends 5 to 7 signals for each peer. The largest `data` is about 6 300 bytes (an
+offer with one audio track, one video track and the data channel). This is below the default
+`maxSignalBytes` of 16 384. A screen track adds one more media section. A call of 4 people was
+not measured: the mesh sends one offer for each other peer, so the size of one signal does not
+grow with the number of people. The rate of a call start stays far below 20 signals each second.
+
 ### Tests in this branch
 
 - Protocol, server and client unit tests (Vitest) for the frame, FR-C1 and the limits.
