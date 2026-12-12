@@ -48,6 +48,8 @@ stores:
 | `clock`              | the system clock    | `now`, `setTimeout`, `clearTimeout`. A `FakeClock` fits.                                                                                                                   |
 | `onError`            | none                | Gets each exception of a hook. The client gets a safe `internal` error.                                                                                                    |
 | `onSessionEnd`       | none                | `(session) => void`, once when a connection closes. Read below.                                                                                                            |
+| `signals`            | none (version 1)    | `true`, or `(user, room) => boolean`. Turns on the `signal` frame of calls (protocol version 2). Read [Calls](../features/calls.md).                                       |
+| `iceServers`         | none                | `(user) => IceServer[]`. The STUN and TURN servers for calls, in the `welcome` of a version 2 client. `turnCredentials` makes TURN credentials.                            |
 
 ### Limits
 
@@ -69,6 +71,9 @@ stores:
 | `helloTimeoutMs`       | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.                                         |
 | `pingMs`               | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends.                                  |
 | `maxBufferedBytes`     | 4 MiB   | The bytes that wait to go to a client (WebSocket buffer, SSE stream). Over it, the connection closes with 1013. |
+| `maxSignalBytes`       | 16384   | The size (JSON) of the `data` of one signal. Over it, the signal gets `too-large`.                              |
+| `maxSignalsPerSecond`  | 20      | The signals per second of one connection. Over it, a signal gets `rate-limited`.                                |
+| `signalBurst`          | 60      | The signals that one connection can send at once, before `maxSignalsPerSecond` applies.                         |
 
 `dovetailRoutes` checks the size of each WebSocket frame, also when you mount it with your own
 `ws` server: a frame over `maxMessageBytes` closes the socket with 1009. Give your `ws` server
@@ -241,7 +246,8 @@ const server = createDovetailServer({
 A server keeps each room in memory: the members, the feed log and the awareness states. When
 your app runs more than one server process, give each server a `bus`, and the same `docs` and
 `notifications` stores. The bus carries the feed ops, the doc updates and the awareness states
-of each room to the other servers.
+of each room to the other servers. With `signals`, it also carries each signal to a session on
+another server (read [Calls](../features/calls.md)).
 
 A `ServerBus` has two methods: `publish(message)` and `subscribe(listener)`. On Redis pub/sub:
 
