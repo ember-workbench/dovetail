@@ -1,6 +1,6 @@
 // The page of the end-to-end test: one person in a call, on a real Dovetail server over
 // WebSocket, with the media of the fake camera and microphone of Chromium. esbuild bundles it.
-import { meshCall } from '@dovetail-ts/call'
+import { MeshTransport, meshCall } from '@dovetail-ts/call'
 import { Connection, PresenceRoom } from '@dovetail-ts/core'
 import type { JsonObject } from '@dovetail-ts/protocol'
 import { WebSocketTransport } from '../../../transport-ws/src/index.ts'
@@ -16,6 +16,14 @@ export interface E2EProbe {
   videoWidth(): number
   /** The UTF-8 size of the data of each signal that this page sent. */
   signalSizes(): number[]
+  /** Sets the field `note` of the local presence. */
+  setNote(note: string): void
+  /** The field `note` of the presence of the other person, or null. */
+  peerNote(): string | null
+  /** The presence states that came on the data channel and that this page applied. */
+  channelApplied(): number
+  /** Closes the data channel to each other peer. */
+  closeChannels(): void
 }
 
 declare global {
@@ -44,7 +52,13 @@ async function start(): Promise<void> {
     room: 'meet:e2e',
     user: { id: name, name, color: '#336699' },
   })
-  const call = meshCall({ connection, presence, room: 'meet:e2e', peer: name })
+  const call = meshCall({
+    connection,
+    presence,
+    room: 'meet:e2e',
+    peer: name,
+    channelPresence: params.get('presence') === 'channel',
+  })
   const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: true })
   for (const track of media.getTracks())
     call.publish(track.kind === 'audio' ? 'audio' : 'video', track)
@@ -73,6 +87,17 @@ async function start(): Promise<void> {
       ]),
     videoWidth: () => video.videoWidth,
     signalSizes: () => [...sizes],
+    setNote: note => presence.set({ note }),
+    peerNote: () => {
+      const note = presence.state.peers[0]?.extra['note']
+      return typeof note === 'string' ? note : null
+    },
+    channelApplied: () => call.channelPresence?.applied ?? 0,
+    closeChannels: () => {
+      const transport = call.transport
+      if (!(transport instanceof MeshTransport)) return
+      for (const { peer } of transport.peers) transport.link(peer)?.channel.close()
+    },
   }
 }
 

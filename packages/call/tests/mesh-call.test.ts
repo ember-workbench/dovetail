@@ -16,7 +16,7 @@ import {
 import { FakeTrack, fakeFactory } from './fake-rtc.ts'
 import { settle } from './helpers.ts'
 
-function world(options: DovetailServerOptions = {}) {
+function world(options: DovetailServerOptions = {}, channelPresence = false) {
   const clock = new FakeClock()
   const network = new NetworkSwitch()
   const hub = new FakeHub({ clock, network })
@@ -49,6 +49,7 @@ function world(options: DovetailServerOptions = {}) {
       presence,
       room: 'meet:1',
       peer,
+      channelPresence,
       createPeerConnection: rtc.create,
       createStream: () => ({ id: `stream-${peer}-${Math.random()}` }),
       clock,
@@ -164,5 +165,78 @@ describe('presenceRoster', () => {
     roster.destroy()
     await settle(w.clock)
     expect(bob.presence.state.peers.find(p => p.user.id === 'ann')?.extra).toEqual({})
+  })
+})
+
+/** Runs the tasks of the fake channels, but no timer of the FakeClock: the server relays wait. */
+async function channelsOnly(): Promise<void> {
+  for (let i = 0; i < 10; i++) await new Promise<void>(resolve => setImmediate(resolve))
+}
+
+describe('meshCall with channelPresence (WI-C4)', () => {
+  it('is off by default: nothing goes on the data channels', async () => {
+    const w = world()
+    const ann = w.person('ann', 'peer-ann')
+    const bob = w.person('bob', 'peer-bob')
+    ann.call.join()
+    bob.call.join()
+    await settle(w.clock)
+    ann.presence.set({ note: 'one' })
+    await settle(w.clock)
+    expect(bob.presence.state.peers[0]?.extra['note']).toBe('one')
+    expect(ann.call.channelPresence).toBeUndefined()
+    expect(w.rtc.made.flatMap(pc => pc.dataChannels.flatMap(c => c.sent))).toEqual([])
+  })
+
+  it('carries presence on the channel before the server relay, with the user id of the server', async () => {
+    const w = world({}, true)
+    const ann = w.person('ann', 'peer-ann')
+    const bob = w.person('bob', 'peer-bob')
+    ann.call.join()
+    bob.call.join()
+    await settle(w.clock)
+    const frames = w.frames.filter(type => type === 'awareness').length
+    ann.presence.set({ note: 'fast' })
+    await channelsOnly()
+    // The server relay waits for the clock, so the channel carried the state.
+    expect(bob.presence.state.peers[0]?.extra['note']).toBe('fast')
+    expect(bob.presence.state.peers[0]?.user.id).toBe('ann')
+    expect(bob.call.channelPresence?.applied).toBeGreaterThan(0)
+    await settle(w.clock)
+    // Each state also went to the server, which stays the authority.
+    expect(w.frames.filter(type => type === 'awareness').length).toBeGreaterThan(frames)
+    expect(bob.presence.state.peers[0]?.extra['note']).toBe('fast')
+  })
+
+  it('falls back to the server path when the channel closes (FR-C3)', async () => {
+    const w = world({}, true)
+    const ann = w.person('ann', 'peer-ann')
+    const bob = w.person('bob', 'peer-bob')
+    ann.call.join()
+    bob.call.join()
+    await settle(w.clock)
+    w.rtc.made[0]?.dataChannels[0]?.close()
+    const applied = bob.call.channelPresence?.applied
+    ann.presence.set({ note: 'after the close' })
+    await channelsOnly()
+    expect(bob.presence.state.peers[0]?.extra['note']).toBeUndefined()
+    await settle(w.clock)
+    expect(bob.presence.state.peers[0]?.extra['note']).toBe('after the close')
+    expect(bob.call.channelPresence?.applied).toBe(applied)
+    expect(ann.call.state).toBe(CallState.Connected)
+  })
+
+  it('stops the channel presence at leave', async () => {
+    const w = world({}, true)
+    const ann = w.person('ann', 'peer-ann')
+    const bob = w.person('bob', 'peer-bob')
+    ann.call.join()
+    bob.call.join()
+    await settle(w.clock)
+    const sent = ann.call.channelPresence?.sent
+    ann.call.leave()
+    ann.presence.set({ note: 'gone' })
+    await settle(w.clock)
+    expect(ann.call.channelPresence?.sent).toBe(sent)
   })
 })

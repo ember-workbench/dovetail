@@ -40,6 +40,7 @@ call.subscribe(() => {
 | `MeshTransport`                            | One peer connection to each other peer, up to `maxPeers` (default 4). With more people, its state is `full`.                                                   |
 | `PeerLink`                                 | One `RTCPeerConnection` with perfect negotiation. The peer with the lower peer id is polite.                                                                   |
 | `connectionSignaling(connection, room)`    | The `Signaling` of a room on a `Connection`. A signal that gets `rate-limited` goes again once.                                                                |
+| `ChannelPresence`, `connectionAwareness`   | The presence of a room on the data channels of the links, with the server as the authority. `meshCall` makes it with `channelPresence: true`.                  |
 | `presenceRoster(presence, { call, peer })` | The `Roster` of a call on a `PresenceRoom`: `{ call: { id, peer } }` in the awareness.                                                                         |
 
 The states of a call:
@@ -52,6 +53,17 @@ The states of a call:
   `leaveGrace` (10 s), so a reconnect of the peer does not stop its media.
 - `left`: after `leave()`, or when the server speaks version 1 (`error` is then
   `calls are not available on this server`).
+
+## Presence on the data channels
+
+`meshCall({ ..., channelPresence: true })` also sends the presence of the room on the data channel
+of each link, for a lower delay (WI-C4). It is off by default. Each state still goes to the
+server, so the server keeps the authority and a closed channel loses nothing: the next state goes
+through the server. A receiver takes a channel state only from a session that the server showed,
+with the user id of the server state of that session. Do not turn it on in a room where the server
+changes awareness states (`authorizeAwareness`), because a channel state does not pass that hook.
+No document update goes on a channel. `call.channelPresence` has the counts `sent`, `applied` and
+`ignored`.
 
 ## Not Google
 

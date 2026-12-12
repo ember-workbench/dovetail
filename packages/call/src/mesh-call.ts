@@ -2,6 +2,7 @@
 // the connection and the roster of a presence room.
 import type { Connection, PresenceRoom } from '@dovetail-ts/core'
 import { Call } from './call'
+import { ChannelPresence, connectionAwareness } from './channel-presence'
 import { MeshTransport } from './mesh'
 import type { MeshTransportOptions } from './mesh'
 import { presenceRoster } from './roster'
@@ -21,6 +22,13 @@ export interface MeshCallOptions extends Pick<
   peer?: string
   /** The ICE servers. Default: the ICE servers of the welcome (`connection.iceServers`). */
   iceServers?: MeshTransportOptions['iceServers']
+  /**
+   * Sends the presence of the room also on the data channel of each link, for a lower delay
+   * (WI-C4). The server path stays, and the server stays the authority of the user id. Do not
+   * turn it on in a room where the server changes awareness states (`authorizeAwareness`): a
+   * channel state does not pass that hook. Default: off.
+   */
+  channelPresence?: boolean
 }
 
 /**
@@ -48,9 +56,18 @@ export function meshCall(options: MeshCallOptions): Call {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
   })
+  const channel = options.channelPresence
+    ? new ChannelPresence({
+        awareness: presence.awareness,
+        server: connectionAwareness(connection, room),
+        transport,
+      })
+    : undefined
   return new Call({
     transport,
+    ...(channel ? { channelPresence: channel } : {}),
     onLeave: () => {
+      channel?.destroy()
       roster.destroy()
       signaling.destroy()
     },

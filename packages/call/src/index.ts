@@ -1,6 +1,13 @@
 // @dovetail-ts/call: the call core of Dovetail (ADR 0033). No UI and no media server: peer
 // connections with perfect negotiation, the call statechart, the tracks and the mesh transport.
 export { Call, CallMachine, CallState } from './call'
+export { ChannelPresence, connectionAwareness } from './channel-presence'
+export type {
+  AwarenessLike,
+  ChannelPresenceOptions,
+  ChannelSource,
+  ServerAwarenessSource,
+} from './channel-presence'
 export type { CallOptions } from './call'
 export { MeshTransport } from './mesh'
 export type { CallPeer, CallTransport, MeshTransportOptions, TransportState } from './mesh'
@@ -16,6 +23,8 @@ export { TRACK_KINDS } from './types'
 export type {
   CandidateInit,
   CandidateLike,
+  DataChannelEvents,
+  DataChannelLike,
   DescriptionInit,
   IceServerConfig,
   MediaStreamLike,

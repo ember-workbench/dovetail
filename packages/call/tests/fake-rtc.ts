@@ -4,6 +4,8 @@
 // has no network: a description carries the list of the tracks of its sender as JSON.
 import type {
   CandidateInit,
+  DataChannelEvents,
+  DataChannelLike,
   DescriptionInit,
   MediaStreamLike,
   MediaTrackLike,
@@ -42,6 +44,64 @@ interface SdpTrack {
   kind: string
 }
 
+type ChannelListeners = {
+  [K in keyof DataChannelEvents]: Set<(event: DataChannelEvents[K]) => void>
+}
+
+/**
+ * A model of a data channel. It opens when its peer connection connects to a peer connection
+ * with a channel of the same label. A message goes to the other channel in a later task.
+ */
+export class FakeDataChannel implements DataChannelLike {
+  readyState: 'connecting' | 'open' | 'closed' = 'connecting'
+  peer: FakeDataChannel | undefined
+  readonly sent: string[] = []
+  #listeners: ChannelListeners = { open: new Set(), close: new Set(), message: new Set() }
+
+  constructor(readonly label: string) {}
+
+  addEventListener<K extends keyof DataChannelEvents>(
+    type: K,
+    listener: (event: DataChannelEvents[K]) => void,
+  ): void {
+    this.#listeners[type].add(listener)
+  }
+
+  #fire<K extends keyof DataChannelEvents>(type: K, event: DataChannelEvents[K]): void {
+    for (const listener of [...this.#listeners[type]]) listener(event)
+  }
+
+  send(data: string): void {
+    if (this.readyState !== 'open') throw new InvalidStateError(`send in ${this.readyState}`)
+    this.sent.push(data)
+    const peer = this.peer
+    setImmediate(() => {
+      if (peer?.readyState === 'open') peer.#fire('message', { data })
+    })
+  }
+
+  /** Opens this channel and its peer. */
+  connect(peer: FakeDataChannel): void {
+    if (this.readyState !== 'connecting' || peer.readyState !== 'connecting') return
+    this.peer = peer
+    peer.peer = this
+    this.readyState = peer.readyState = 'open'
+    this.#fire('open', {})
+    peer.#fire('open', {})
+  }
+
+  /** Closes this channel and its peer, as when the SCTP association ends. */
+  close(): void {
+    if (this.readyState === 'closed') return
+    this.readyState = 'closed'
+    this.#fire('close', {})
+    this.peer?.close()
+  }
+}
+
+/** Each fake peer connection by id, so a connection can find the channels of its peer. */
+const registry = new Map<string, FakePeerConnection>()
+
 type Listeners = {
   [K in keyof PeerConnectionEvents]: Set<(event: PeerConnectionEvents[K]) => void>
 }
@@ -60,6 +120,9 @@ export class FakePeerConnection implements PeerConnectionLike {
   readonly log: string[] = []
   readonly senders = new Set<FakeSender>()
   readonly channels: string[] = []
+  readonly dataChannels: FakeDataChannel[] = []
+  /** The id of the peer connection of the other side, from its description. */
+  remoteId: string | undefined
   readonly candidates: (CandidateInit | undefined)[] = []
   restarts = 0
   #listeners: Listeners = {
@@ -72,8 +135,6 @@ export class FakePeerConnection implements PeerConnectionLike {
   #iceGeneration = 0
   /** The remote senders that gave a `track` event, by sender id. */
   #remoteSenders = new Set<string>()
-
-  constructor(readonly config: PeerConnectionConfig) {}
 
   addEventListener<K extends keyof PeerConnectionEvents>(
     type: K,
@@ -89,7 +150,18 @@ export class FakePeerConnection implements PeerConnectionLike {
   #setConnection(state: FakePeerConnection['connectionState']): void {
     if (this.connectionState === state) return
     this.connectionState = state
+    if (state === 'connected') this.#openChannels()
     this.#fire('connectionstatechange', {})
+  }
+
+  /** Opens the data channels of the same label on both sides. */
+  #openChannels(): void {
+    const remote = this.remoteId === undefined ? undefined : registry.get(this.remoteId)
+    if (!remote) return
+    for (const channel of this.dataChannels) {
+      const other = remote.dataChannels.find(c => c.label === channel.label)
+      if (other) channel.connect(other)
+    }
   }
 
   /** Fires `negotiationneeded` in a later task, when the state is stable. */
@@ -110,10 +182,20 @@ export class FakePeerConnection implements PeerConnectionLike {
         sender: `${this.id}:${sender.stream.id}`,
         kind: sender.track?.kind ?? '',
       }))
-    return JSON.stringify({ type, tracks, channels: this.channels, ice: this.#iceGeneration })
+    return JSON.stringify({
+      type,
+      pc: this.id,
+      tracks,
+      channels: this.channels,
+      ice: this.#iceGeneration,
+    })
   }
 
   readonly id = uid('pc-')
+
+  constructor(readonly config: PeerConnectionConfig) {
+    registry.set(this.id, this)
+  }
 
   async setLocalDescription(description?: DescriptionInit): Promise<void> {
     await Promise.resolve()
@@ -162,7 +244,8 @@ export class FakePeerConnection implements PeerConnectionLike {
     this.remoteDescription = { type: description.type, sdp }
     this.log.push(`remote ${description.type}`)
     if (this.connectionState === 'new') this.#setConnection('connecting')
-    const parsed = JSON.parse(sdp) as { tracks: SdpTrack[] }
+    const parsed = JSON.parse(sdp) as { tracks: SdpTrack[]; pc: string }
+    this.remoteId = parsed.pc
     for (const track of parsed.tracks) {
       if (this.#remoteSenders.has(track.sender)) continue
       this.#remoteSenders.add(track.sender)
@@ -211,10 +294,12 @@ export class FakePeerConnection implements PeerConnectionLike {
     this.#negotiationNeeded()
   }
 
-  createDataChannel(label: string): unknown {
+  createDataChannel(label: string): FakeDataChannel {
     this.channels.push(label)
+    const channel = new FakeDataChannel(label)
+    this.dataChannels.push(channel)
     if (this.channels.length === 1) this.#negotiationNeeded()
-    return { label }
+    return channel
   }
 
   restartIce(): void {
@@ -226,6 +311,8 @@ export class FakePeerConnection implements PeerConnectionLike {
   close(): void {
     this.signalingState = 'closed'
     this.connectionState = 'closed'
+    for (const channel of this.dataChannels) channel.close()
+    registry.delete(this.id)
   }
 
   /** Test control: the ICE connection fails, as when the network between the peers breaks. */

@@ -1,6 +1,7 @@
 // One call: a Switchyard statechart (lobby, joining, connected, reconnecting, left) on a
 // `CallTransport`, and the local tracks of the user (ADR 0033).
 import { Machine, State, transition } from '@switchyard-ts/core'
+import type { ChannelPresence } from './channel-presence'
 import type { RemoteTrack } from './peer-link'
 import type { CallTransport } from './mesh'
 import type { MediaTrackLike, TrackKind } from './types'
@@ -48,6 +49,8 @@ export class CallMachine extends Machine<CallState> {
 
 export interface CallOptions {
   transport: CallTransport
+  /** The presence on the data channels, when the call has it (WI-C4). */
+  channelPresence?: ChannelPresence
   /** Called once at `leave()`, after the transport leaves. */
   onLeave?(): void
 }
@@ -59,6 +62,8 @@ export interface CallOptions {
 export class Call {
   readonly machine = new CallMachine()
   readonly transport: CallTransport
+  /** The presence on the data channels, or undefined when it is off (the default). */
+  readonly channelPresence: ChannelPresence | undefined
   readonly #options: CallOptions
   readonly #local = new Map<TrackKind, MediaTrackLike>()
   readonly #listeners = new Set<() => void>()
@@ -67,6 +72,7 @@ export class Call {
   constructor(options: CallOptions) {
     this.#options = options
     this.transport = options.transport
+    this.channelPresence = options.channelPresence
     this.machine.subscribe(() => this.#emit())
   }
 

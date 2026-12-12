@@ -599,7 +599,34 @@ above). Option D gives no gain in delay, and option A loses the edits that a per
 of the refused update. With option B, no document update goes on a channel, so no peer applies
 an update that the server did not check, and no rollback is necessary (FR-C4 does not apply).
 WI-C5 is thus not needed. WI-C4 is "presence on a channel", with the server as the source of
-identity, as point 4 says. WI-C4 is not part of this branch yet.
+identity, as point 4 says. Point 5a gives its design.
+
+### 5a. Presence on the data channels (WI-C4, added 2026-12-12)
+
+Status: proposed. This builds option B of point 4.
+
+- `ChannelPresence` of `@dovetail-ts/call` sends the local awareness state of the room on the
+  data channel of each link (`dovetail`, id 0), at each change and when a channel opens. The
+  message is `{ "t": "awareness", "seq": n, "state": { … } }`.
+- It is off by default. An app turns it on for one call with `meshCall({ channelPresence: true })`.
+  The host still decides on the server with `signals`, because a channel needs signals to start.
+- Each peer still sends each state to the server (`linkAwareness`). The server path does not
+  change, so the server keeps the authority, and a closed channel loses no state (FR-C3).
+- A receiver applies a channel state only from a session that the server has shown in awareness.
+  It sets `state.user.id` to the user id of the server state of that session, or removes the id
+  when the server state has none. It ignores a message that is not valid, larger than 64 KiB, or
+  older than the last `seq` of the peer. The state passes the checks of `parseMessage`.
+- A late server copy of an older channel state does not replace a newer channel state. Each
+  other server state (a new state, a removal, a state that the server changed) wins, and clears
+  the channel history of that session.
+- A channel state does not pass `authorizeAwareness` of the server. A room where the server
+  changes awareness states must not turn on channel presence.
+- No document update goes on a channel. WI-C5 stays not needed.
+
+The tests: unit tests on the fake peer connection (with fake data channels), an integration
+test on `FakeHub` with a real server (the channel delivers a state before the server relay; a
+closed channel falls back to the server), and the two-browser test, which sets a presence field
+over the channel, closes the channel, and sees the next field come through the server.
 
 ### 6. The adapters that carry signals
 

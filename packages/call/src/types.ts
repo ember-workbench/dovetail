@@ -52,6 +52,24 @@ export interface PeerConnectionEvents {
   connectionstatechange: object
 }
 
+/** The events of a data channel that the core uses. */
+export interface DataChannelEvents {
+  open: object
+  close: object
+  message: { readonly data: unknown }
+}
+
+/** A data channel. `RTCDataChannel` fits. */
+export interface DataChannelLike {
+  readonly readyState: string
+  send(data: string): void
+  close(): void
+  addEventListener<K extends keyof DataChannelEvents>(
+    type: K,
+    listener: (event: DataChannelEvents[K]) => void,
+  ): void
+}
+
 /** A STUN or TURN server. `RTCIceServer` fits. */
 export interface IceServerConfig {
   urls: string | string[]
@@ -74,7 +92,7 @@ export interface PeerConnectionLike {
   addIceCandidate(candidate?: CandidateInit): Promise<void>
   addTrack(track: MediaTrackLike, ...streams: MediaStreamLike[]): SenderLike
   removeTrack(sender: SenderLike): void
-  createDataChannel(label: string, init?: { negotiated?: boolean; id?: number }): unknown
+  createDataChannel(label: string, init?: { negotiated?: boolean; id?: number }): DataChannelLike
   restartIce(): void
   close(): void
   addEventListener<K extends keyof PeerConnectionEvents>(

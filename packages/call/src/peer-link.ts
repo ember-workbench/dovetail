@@ -6,6 +6,7 @@
 import type { JsonObject, JsonValue } from '@dovetail-ts/protocol'
 import type {
   CandidateInit,
+  DataChannelLike,
   DescriptionInit,
   MediaStreamLike,
   MediaTrackLike,
@@ -114,6 +115,11 @@ export class PeerLink {
   /** True on the side that gives way in a collision of offers. */
   readonly polite: boolean
   readonly connection: PeerConnectionLike
+  /**
+   * The negotiated data channel of the link (`dovetail`, id 0). The presence of a room can go on
+   * it (`ChannelPresence`, WI-C4).
+   */
+  readonly channel: DataChannelLike
   /** The number of offers of the other peer that this side ignored (impolite side, glare). */
   ignored = 0
   /** The number of ICE restarts of this side. */
@@ -156,7 +162,9 @@ export class PeerLink {
     })
     // A negotiated data channel needs no signal of its own, and makes both sides negotiate also
     // with no track. WI-C4 (presence on a channel) uses it.
-    pc.createDataChannel('dovetail', { negotiated: true, id: 0 })
+    this.channel = pc.createDataChannel('dovetail', { negotiated: true, id: 0 })
+    this.channel.addEventListener('open', () => options.onChange())
+    this.channel.addEventListener('close', () => options.onChange())
   }
 
   /** The state of the peer connection. */

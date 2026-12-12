@@ -93,7 +93,7 @@ async function person(playwright: Playwright, name: string): Promise<Page> {
   const page = await browser.newPage()
   page.on('console', message => console.log(`[${name}] ${message.text()}`))
   const ws = `${dovetail.url.replace('http', 'ws')}/ws`
-  await page.goto(`${pagesUrl}/?name=${name}&ws=${encodeURIComponent(ws)}`)
+  await page.goto(`${pagesUrl}/?name=${name}&presence=channel&ws=${encodeURIComponent(ws)}`)
   return page
 }
 
@@ -111,7 +111,7 @@ const probe = (page: Page) =>
   })
 
 describe('a call of two people in two browsers', () => {
-  it('connects, and each person gets the audio and the video of the other', async () => {
+  it('connects, each person gets the audio and the video of the other, and presence uses the channel', async () => {
     const load = createRequire(import.meta.url)
     const playwright = load(process.env['PLAYWRIGHT_MODULE'] ?? 'playwright') as Playwright
     const ann = await person(playwright, 'ann')
@@ -153,5 +153,24 @@ describe('a call of two people in two browsers', () => {
       // The data of each signal is below the default limit of the server (16 384 bytes).
       expect(Math.max(...result.signalSizes)).toBeLessThan(16_384)
     }
+
+    // WI-C4: the presence goes on the data channel.
+    const before = await bob.evaluate(() => window.e2e?.channelApplied() ?? 0)
+    await ann.evaluate(() => window.e2e?.setNote('on the channel'))
+    await bob.waitForFunction(() => window.e2e?.peerNote() === 'on the channel', undefined, {
+      timeout: 10_000,
+    })
+    const applied = await bob.evaluate(() => window.e2e?.channelApplied() ?? 0)
+    expect(applied).toBeGreaterThan(before)
+
+    // FR-C3: with no channel, the presence goes through the server.
+    await ann.evaluate(() => window.e2e?.closeChannels())
+    await ann.evaluate(() => window.e2e?.setNote('through the server'))
+    await bob.waitForFunction(() => window.e2e?.peerNote() === 'through the server', undefined, {
+      timeout: 10_000,
+    })
+    expect(await bob.evaluate(() => window.e2e?.channelApplied() ?? 0)).toBe(applied)
+    expect((await probe(ann)).state).toBe('connected')
+    console.log(JSON.stringify({ channelAppliedBefore: before, channelApplied: applied }))
   }, 60_000)
 })
