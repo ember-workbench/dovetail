@@ -178,6 +178,13 @@
           <p class="install">
             <span class="prompt" aria-hidden="true">$</span><code>pnpm add @dovetail-ts/ember</code>
           </p>
+          <p class="install">
+            <span class="prompt" aria-hidden="true">$</span
+            ><code>npx @dovetail-ts/cli add editor</code>
+          </p>
+          <p class="install-note">
+            Install the package, or copy the source of a component into your app and own it.
+          </p>
         </div>
         <div>
           <h2 class="sr-only">The live demo</h2>
@@ -387,6 +394,41 @@
               </p>
             </div>
           </article>
+        </div>
+        <p>
+          As with shadcn/ui, you can own the code.
+          <code>npx @dovetail-ts/cli add connection-badge</code> copies the source of the badge into
+          your app, so that you can change it. It also copies the files that the badge uses: the
+          <code>dovetail</code> service, the status text and the built-in strings. The copy still
+          uses <code>@dovetail-ts/core</code> and the Joinery tokens, and
+          <code>ConnectionBadgeHarness</code> still tests it.
+        </p>
+        <div class="pair">
+          <div>
+            <p class="label-above">Copy it in</p>
+            <pre
+              data-lang="shellsession"
+            ><code><span class="line"><span style="color:#F0F3F6">$ npx @dovetail-ts/cli add connection-badge</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/components/dovetail/connection-badge.gts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/services/dovetail.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/status.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/message.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/i18n.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/messages.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/live.ts</span></span>
+<span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/-private/status-dot.gts</span></span></code></pre>
+          </div>
+          <div>
+            <p class="label-above">Your copy, tested by the same harness</p>
+            <pre
+              data-lang="glimmer-ts"
+            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> ConnectionBadge </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> 'my-app/dovetail/ember/components/dovetail/connection-badge.gts'</span></span>
+<span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { ConnectionBadgeHarness } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/test-support'</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#FF9492">await</span><span style="color:#DBB7FF"> render</span><span style="color:#F0F3F6">(&#x3C;</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">>&#x3C;</span><span style="color:#FFB757">ConnectionBadge</span><span style="color:#F0F3F6"> />&#x3C;/</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">>)</span></span>
+<span class="line"><span style="color:#FF9492">const</span><span style="color:#91CBFF"> badge</span><span style="color:#FF9492"> =</span><span style="color:#FF9492"> new</span><span style="color:#DBB7FF"> ConnectionBadgeHarness</span><span style="color:#F0F3F6">(</span><span style="color:#DBB7FF">ember</span><span style="color:#F0F3F6">())</span></span>
+<span class="line"><span style="color:#FF9492">await</span><span style="color:#F0F3F6"> badge.state.should.</span><span style="color:#DBB7FF">equal</span><span style="color:#F0F3F6">(</span><span style="color:#ADDCFF">'online'</span><span style="color:#F0F3F6">)</span></span></code></pre>
+          </div>
         </div>
       </section>
       <section id="notifications">
@@ -604,6 +646,41 @@
 <span class="line"><span style="color:#FF9492">end</span></span></code></pre>
           </div>
         </div>
+        <h3>Or copy the source in</h3>
+        <p>
+          To change the markup or the behavior of a component, copy it into your app with the
+          <code>dovetail</code> command of <code>@dovetail-ts/cli</code>. It works as the
+          <code>add</code> command of shadcn/ui, with the same options. It copies the components of
+          the Ember add-ons and the WebSocket, SSE and ActionCable transports. A copy uses
+          <code>@dovetail-ts/core</code>, the protocol and Joinery from npm, and the CLI installs
+          them. To update a copy, run <code>add</code> again. The CLI shows the changes, and updates
+          each copy that you did not change. It does not overwrite a change of yours without a
+          question.
+        </p>
+        <div class="pair">
+          <pre
+            data-lang="bash"
+          ><code><span class="line"><span style="color:#BDC4CC"># Copy it in.</span></span>
+<span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span></span>
+<span class="line"><span style="color:#BDC4CC"># Later: see the changes, then use the new version.</span></span>
+<span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span><span style="color:#91CBFF"> --diff</span></span>
+<span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span><span style="color:#91CBFF"> --overwrite</span></span></code></pre>
+          <pre
+            data-lang="jsonc"
+          ><code><span class="line"><span style="color:#BDC4CC">// dovetail.json: the folder of the copies,</span></span>
+<span class="line"><span style="color:#BDC4CC">// and a hash of each file that add wrote</span></span>
+<span class="line"><span style="color:#F0F3F6">{</span></span>
+<span class="line"><span style="color:#72F088">  "path"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"app/dovetail"</span><span style="color:#F0F3F6">,</span></span>
+<span class="line"><span style="color:#72F088">  "files"</span><span style="color:#F0F3F6">: {</span></span>
+<span class="line"><span style="color:#72F088">    "ember/services/dovetail.ts"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"cf21…"</span><span style="color:#F0F3F6">,</span></span>
+<span class="line"><span style="color:#72F088">    "ember/status.ts"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"7ffc…"</span></span>
+<span class="line"><span style="color:#F0F3F6">  }</span></span>
+<span class="line"><span style="color:#F0F3F6">}</span></span></code></pre>
+        </div>
+        <p>
+          The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the parts,
+          the options and the steps of an update.
+        </p>
         <p>
           Start with the <a href="guide/getting-started/introduction.md">introduction</a> of the
           <a href="guide/">guide</a>. See each component in the <a href="stories/">stories</a>.

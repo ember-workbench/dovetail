@@ -27,3 +27,6 @@ docs/site/demo/
 ruby/*/.bundle/
 ruby/*/vendor/
 ruby/*/*.gem
+
+# Built by packages/cli/lib/build-registry.mjs (the build and prepack scripts of @dovetail-ts/cli).
+packages/cli/registry/

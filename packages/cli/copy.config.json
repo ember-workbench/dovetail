@@ -1,0 +1,35 @@
+{
+  "command": "dovetail",
+  "config": "dovetail.json",
+  "path": "app/dovetail",
+  "noun": "part",
+  "sources": [
+    { "package": "packages/ember", "include": ["components/dovetail/*.gts"] },
+    { "package": "packages/notifications", "include": ["components/dovetail/*.gts"] },
+    { "package": "packages/inspector", "include": ["components/*.gts"] },
+    { "package": "packages/transport-ws", "items": { "transport-ws": "index.ts" } },
+    { "package": "packages/transport-sse", "items": { "transport-sse": "index.ts" } },
+    { "package": "packages/transport-cable", "items": { "transport-cable": "index.ts" } }
+  ],
+  "notes": [
+    {
+      "unless": "@dovetail-ts/ember",
+      "items": ["connection-badge", "dead-letters", "editor", "presence", "sync-status"],
+      "text": "A copy of connection-badge, dead-letters, editor, presence or sync-status uses the `dovetail` service. Install @dovetail-ts/ember, or make app/services/dovetail.ts export your copy: export { default } from '../dovetail/ember/services/dovetail.ts'"
+    },
+    {
+      "unless": "@ember-joinery/ember",
+      "items": [
+        "activity-feed",
+        "avatar-stack",
+        "connection-badge",
+        "dead-letters",
+        "dovetail-inspector",
+        "inbox",
+        "inbox-button",
+        "toast-bridge"
+      ],
+      "text": "The components use the Joinery components and tokens. Load the Joinery CSS in your app (https://ember-workbench.dev/dovetail/guide/getting-started/installation.md)."
+    }
+  ]
+}

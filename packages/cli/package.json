@@ -1,0 +1,49 @@
+{
+  "name": "@dovetail-ts/cli",
+  "version": "2.1.0",
+  "description": "Copy the Dovetail components and transports into your Ember app, and update them: shadcn's `add`, for Ember.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://ember-workbench.dev/dovetail/guide/getting-started/copy.md",
+  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "keywords": [
+    "ember",
+    "realtime",
+    "offline",
+    "sync",
+    "shadcn",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "dovetail": "./bin/dovetail.mjs"
+  },
+  "exports": {
+    ".": "./lib/copy.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "registry",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node lib/build-registry.mjs",
+    "prepack": "node ../../scripts/legal-files.mjs . && node lib/build-registry.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

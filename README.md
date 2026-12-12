@@ -122,6 +122,7 @@ import { Editor } from '@dovetail-ts/ember/editor'
 | `@dovetail-ts/inspector`       | A Switchyard inspector panel for the connection, the queue and the rooms.         |
 | `@dovetail-ts/test-support`    | Harnesses, a fake transport, a fake clock, a fake IndexedDB and a network switch. |
 | `@dovetail-ts/skills`          | Installs the Dovetail agent skills into the `.claude/` directory of a repo.       |
+| `@dovetail-ts/cli`             | Copies the components and transports into your app (`npx @dovetail-ts/cli add`).  |
 
 ## The gems
 
