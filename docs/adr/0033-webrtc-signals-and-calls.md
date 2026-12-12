@@ -485,3 +485,135 @@ I do not recommend it before a design for the loss of dependent edits exists.
   through ADR 0028 and the plan.
 - The Django and Rack code is on a branch that is not in `main`. I read it there, and I did
   not run it.
+
+## Addendum: the decisions of WI-C1 for the build (2026-12-12)
+
+Status: proposed. The maintainer asked for the plan to be done, and is not available to review
+this ADR now. The branch `claude/webrtc` builds WI-C2 and WI-C3 on the decisions above, with
+the decisions below where the text above leaves a choice open. The maintainer can change each of
+them at the review.
+
+### The number
+
+This addendum extends ADR 0033 and gets no new number. The facts:
+
+- `main` has ADRs up to 0031.
+- 0032 is in use on two branches (`0032-record-documents` on `feat/joe/dovetail-2-plans`, and
+  `0032-each-server-each-transport` on `feat/joe/transports-everywhere`). The Inlay master plan
+  also keeps 0032 for its short ADR (work item D2) and 0033 for "sheets on a CRDT" (D5).
+- 0033 is this ADR, on `docs/joe/adr-webrtc`. 0033 to 0037 are also in use on `claude/modules`.
+
+Thus the number 0033 has a clash with the Inlay plan (D5) and with `claude/modules`. The
+maintainer must choose the final numbers at the merge. 0038 is the first number that no branch
+uses.
+
+### 1. The signal frame
+
+The frame, the version rule, FR-C1, the auth rule and the error codes are as in point 1. These
+are the details:
+
+- The client frame is `{ type, id, room, to, data }`. The server frame is
+  `{ type, room, from, user?, data }`. `user` is there only when the session has a user.
+- `parseMessage` accepts `signal` from both sides. `id`, `to`, `from` are optional names, `room`
+  is a name, and `data` is a JSON object. The server refuses a client frame with no `id` or no
+  `to` with `invalid-message`.
+- A session of version 1 that sends `signal` gets `invalid-message`. The parser of a server
+  accepts the frame, so the error has the `ref`.
+- The server checks in this order: the session has joined the room (`not-joined`); the size of
+  `data` (`too-large`); the rate (`rate-limited`); the `signals` option (`forbidden`); the target
+  (a silent drop). The cheap checks come first, so a flood does not call the host hook.
+- The limits are two new fields of `ServerLimits`: `maxSignalBytes` (16 384) and
+  `maxSignalsPerSecond` (20, with a burst of 60, `signalBurst`).
+- The server does not acknowledge a signal that it relays. Only a refusal has an answer.
+- In this branch, a signal does not go on the bus. A server with a bus relays a signal only to a
+  target on the same server, and drops it for a target on another server. The `signal` bus
+  message of point 2 is part of WI-C6.
+
+### 2. The client
+
+- `Connection.signal(room, to, data)` sends a signal, and gives its request id. It throws a
+  `NetworkError` when the connection is not open, and a `ProtocolError` with the code
+  `unsupported-version` when the session has version 1.
+- `Connection.canSignal` is true when the session has version 2.
+- `Connection.iceServers` holds `welcome.iceServers`, or undefined.
+- A client gets each signal with `connection.onMessage('signal', listener)`.
+- An `error` with the `ref` of a recent signal does not change `Connection.error`. It goes to
+  the `error` listeners, as each error does.
+- `PROTOCOL_VERSION` stays 1. It is the version that each server speaks, and the Ruby gem has
+  the same constant (`ruby/dovetail/spec/dovetail_spec.rb` checks that the two are equal).
+  `SUPPORTED_VERSIONS` becomes `[1, 2]`.
+
+### 3. TURN credentials
+
+The server gets a helper, `turnCredentials({ secret, urls, user, ttlSeconds, now })`, for the
+`iceServers` hook. It makes time-limited credentials in the format of the TURN REST API (the
+format of coturn with `use-auth-secret`): the user name is `<expiry>:<user id>`, and the
+credential is the base64 of the HMAC-SHA1 of the user name with the shared secret. The expiry
+is in Unix seconds. The default lifetime is 86 400 seconds, because a call must not outlive its
+credentials. The helper uses Web Crypto, so it needs no dependency. Dovetail runs no TURN
+server, and the helper names no host. A separate HTTP route is not added, for the reason in the
+alternatives above.
+
+### 4. The call core: `@dovetail-ts/call`
+
+A new plain TypeScript package. Its dependencies are `@dovetail-ts/core`,
+`@dovetail-ts/protocol` and `@switchyard-ts/core`, which the workspace already has. It has no
+new third-party dependency. The new package needs one reference in the root `tsconfig.json`
+and its importer in `pnpm-lock.yaml` (from `pnpm install`).
+
+- **`Signaling`.** The interface of the signal path: `send(to, data)` and
+  `subscribe(listener)`. `connectionSignaling(connection, room)` implements it on a
+  `Connection`.
+- **`Roster`.** The interface of the peers of a call: each entry has the `session` (the address
+  of the signal) and the `peer` id (the identity that stays across reconnects).
+  `presenceRoster(presence, { call, peer })` implements it on a `PresenceRoom`: it puts
+  `{ call: { id, peer } }` in the awareness of the client, and lists the peers with the same
+  call id.
+- **`PeerLink`.** One `RTCPeerConnection` with the perfect negotiation pattern. The peer with
+  the lower `peer` id is polite. Each link opens a negotiated data channel (`id` 0) at the
+  start, so that both sides negotiate also with no track. A failed ICE connection calls
+  `restartIce()`. The link takes a factory for the `RTCPeerConnection`, so the tests give a fake.
+- **The signal data.** `{ call, from, to, description?, candidate?, media? }`. `call` is the
+  call id, `from` and `to` are peer ids. `media` maps the stream id of each published track to
+  its kind, so a receiver can tell a screen from a camera.
+- **`MeshTransport`.** It implements `CallTransport`. It makes one `PeerLink` for each peer in
+  the roster, up to `maxPeers` (default 4, DEC-4). A roster with more peers puts the transport
+  in the state `full`, so that the app can move the meeting to LiveKit.
+- **`CallMachine`.** The Switchyard statechart of one call: `lobby`, `joining`, `connected`,
+  `reconnecting`, `left`. `connected` means that each link is connected, or that the call has no
+  other peer. `reconnecting` means that a link lost its connection, or that the signal path
+  closed.
+- **`Call`.** The object that an app uses: the machine, the transport, and the tracks.
+  `publish(kind, track)`, `unpublish(kind)`, `replace(kind, track)`, `mute(kind, muted)`, and the
+  remote tracks with their peer and kind. The kinds are `audio`, `video` and `screen`.
+- **ICE servers.** The option `iceServers` of the transport, or `connection.iceServers`. There
+  is no default. With no ICE server, WebRTC uses host candidates only, which is enough on one
+  machine or one network.
+
+### 5. The data channels
+
+Option B of point 4 stays. This addendum makes no change to it. The brief of this work asked
+for a choice between two rules for a refused update: "apply a direct update only after the
+server acks it" (option D above), and "apply it at once and roll back on a refusal" (option A
+above). Option D gives no gain in delay, and option A loses the edits that a person made on top
+of the refused update. With option B, no document update goes on a channel, so no peer applies
+an update that the server did not check, and no rollback is necessary (FR-C4 does not apply).
+WI-C5 is thus not needed. WI-C4 is "presence on a channel", with the server as the source of
+identity, as point 4 says. WI-C4 is not part of this branch yet.
+
+### 6. The adapters that carry signals
+
+In this branch, only the Node server carries signals: the WebSocket endpoint, the SSE routes on
+one server, `inPageServer()` and `FakeHub`. The Rails gem and the other adapters speak version 1
+only, so a call there reports that calls are not available. The bus does not carry signals yet
+(see point 1 of this addendum).
+
+### Tests in this branch
+
+- Protocol, server and client unit tests (Vitest) for the frame, FR-C1 and the limits.
+- Conformance cases for the signal frame, on the Node server over WebSocket and SSE. They are a
+  separate list, `signalCases()`, so the run against the Rails gem stays as it is.
+- Unit tests of the call core with a fake `RTCPeerConnection` that models offer, answer and
+  glare.
+- An end-to-end test with two Chromium pages, a local Node server and fake media, as a Node
+  script outside `pnpm gate` (see "Tests" above: the repo has no Playwright dependency).
