@@ -320,6 +320,18 @@
   font-size: inherit;
 }
 
+/* The second install line (the copy command) sits close to the first. */
+.install + .install {
+  margin-top: -0.25rem;
+}
+
+.install-note {
+  max-width: 36rem;
+  margin: 0;
+  color: var(--site-ink-muted);
+  font-size: 0.875rem;
+}
+
 /* ---- sections ----------------------------------------------------------------------------- */
 
 main {
