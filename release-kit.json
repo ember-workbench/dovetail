@@ -1,5 +1,5 @@
 {
-  "repo": "joegaudet/dovetail",
+  "repo": "ember-workbench/dovetail",
   "node": "24.11.1",
   "npm": {
     "packages": "packages/*",

@@ -2,7 +2,7 @@
 
 All Dovetail servers and clients speak one wire protocol, version 1. `@dovetail-ts/protocol`
 implements it, with no runtime dependency. The full spec is
-[docs/protocol.md](https://github.com/joegaudet/dovetail/blob/main/docs/protocol.md).
+[docs/protocol.md](https://github.com/ember-workbench/dovetail/blob/main/docs/protocol.md).
 
 ## Frames
 
