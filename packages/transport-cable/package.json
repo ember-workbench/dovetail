@@ -6,11 +6,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/transport-cable"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "realtime",
     "offline",
