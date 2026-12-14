@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/protocol",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Wire message types, version negotiation and the message validator. No runtime dependency.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

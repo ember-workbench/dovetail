@@ -1,5 +1,15 @@
 # @dovetail-ts/protocol
 
+## 2.3.0
+
+### Minor Changes
+
+- f755bb5: Add the `signal` frame (protocol version 2, ADR 0033). A server speaks version 2 only with the
+  new `signals` option, and relays a signal to one peer in the same room. The new `iceServers`
+  option puts STUN and TURN servers in `welcome`, and `turnCredentials` makes TURN REST
+  credentials. `Connection` gets `signal`, `canSignal` and `iceServers`. The conformance package
+  gets `signalCases()`.
+
 ## 2.2.0
 
 No changes in this release.
