@@ -1,16 +1,16 @@
 {
   "name": "@dovetail-ts/partykit",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "The PartyKit and PartyServer adapter: doc sync, presence and the store feed.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/partykit"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "realtime",
     "offline",

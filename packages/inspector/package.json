@@ -1,16 +1,16 @@
 {
   "name": "@dovetail-ts/inspector",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "A Switchyard inspector panel for the Dovetail connection, queue and rooms.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/inspector"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "ember-addon",
     "ember",

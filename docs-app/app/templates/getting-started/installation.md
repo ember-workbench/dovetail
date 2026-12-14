@@ -33,6 +33,13 @@ Add more packages when you need them:
 | `@dovetail-ts/call`            | WebRTC calls of up to 4 people. Not released yet.      |
 | `@dovetail-ts/test-support`    | Harnesses and fakes for your tests (a dev dependency). |
 
+Or copy the source of a component or a transport into your app, so that you can change it
+([Copy the source](copy.md)):
+
+```bash
+npx @dovetail-ts/cli add connection-badge
+```
+
 ## Install a server
 
 For a Node server:
