@@ -1,10 +1,14 @@
-# The Dovetail wire protocol, version 1
+# The Dovetail wire protocol, versions 1 and 2
 
 This document is the spec of ADR 0001 and of the notification parts of ADR 0009.
 `@dovetail-ts/protocol` implements it. Each server (the Node server and the Rails gem) must pass
 `@dovetail-ts/conformance`. A change to this protocol needs a new protocol version and a new
 conformance case. An optional field that an old receiver can ignore is not a change of version
 (ADR 0024), but it needs a conformance case too.
+
+Version 2 is version 1 with the `signal` frame and the optional field `iceServers` of `welcome`
+(ADR 0033). A server speaks version 2 only when its host turns signals on. Each other server
+speaks version 1 only, and each rule of version 1 stays the same in version 2.
 
 ## Frames
 
@@ -43,10 +47,28 @@ closes the connection with the WebSocket code 1007.
 2. The server picks the highest version in both lists (`negotiateVersion`). It answers `welcome`
    with that version and a session id. With no common version, it sends an `error` with the code
    `unsupported-version` and closes the connection.
+3. A client sends `versions: [1, 2]`. A server with signals off picks 1, and an old server
+   also picks 1. A server sends a frame of version 2 only to a session of version 2.
 
 ```json
 { "type": "hello", "versions": [1], "token": "…", "client": { "name": "dovetail", "version": "1.0.0" } }
 { "type": "welcome", "version": 1, "session": "s-81f2", "user": { "id": "u1" } }
+```
+
+In version 2, `welcome` can have `iceServers`: the STUN and TURN servers for calls, in the
+shape of `RTCIceServer` (`urls`, and an optional `username` and `credential`). The host hook
+`iceServers` gives them, once for each connection, after `authenticate`. Dovetail has no default
+ICE server.
+
+```json
+{
+  "type": "welcome",
+  "version": 2,
+  "session": "s-81f2",
+  "iceServers": [
+    { "urls": ["turn:turn.example.com:3478"], "username": "1765450000:u1", "credential": "…" }
+  ]
+}
 ```
 
 `ping` (with an `id`) asks the server for a `pong` (with `ref` set to that id).
@@ -170,6 +192,50 @@ fields (a name, a color) are client data.
 }
 ```
 
+## Signals (version 2)
+
+`signal` sends a short message from one peer to one other peer in the same room. A call (the
+package `@dovetail-ts/call`) sends its WebRTC offers, answers and ICE candidates with it. The
+server relays the frame and does not store it. The server does not read `data`.
+
+```json
+{ "type": "signal", "id": "g1", "room": "meet:42", "to": "s-3c1f", "data": { "…": "…" } }
+{ "type": "signal", "room": "meet:42", "from": "s-81f2", "user": { "id": "u1" }, "data": { "…": "…" } }
+```
+
+- A client sends `id`, `room`, `to` (the session of the target) and `data` (a JSON object).
+- The server sends `room`, `from` (the session of the sender), `user` (the user of the sender,
+  when it has one) and `data`. The server sets `from` and `user`, and ignores the values of the
+  client. A receiver can thus trust them.
+- There is no broadcast. A peer finds the session ids of the other peers in awareness
+  (`clientId`).
+- The server does not acknowledge a signal. Only a refusal has an answer: an `error` with `ref`.
+
+The server checks each signal in this order:
+
+| Check                                                                 | Refusal                   |
+| --------------------------------------------------------------------- | ------------------------- |
+| The session has version 2, and the frame has an `id` and a `to`.      | `invalid-message`         |
+| The sender joined `room` (FR-C1).                                     | `not-joined`              |
+| The UTF-8 size of `JSON.stringify(data)` is at most `maxSignalBytes`. | `too-large`               |
+| The rate of the signals of the connection (`maxSignalsPerSecond`).    | `rate-limited`            |
+| The host `signals` option allows signals in `room` for the user.      | `forbidden`               |
+| The target is a member of `room` on this server, with version 2.      | None: the server drops it |
+
+A server sends no error for a missing target. With more than one server, a server cannot know
+if the target exists on another server, and a peer must not test which session ids exist. The
+call core finds a lost peer by the end of its awareness state and by a timeout.
+
+The defaults of the Node server are `maxSignalBytes` 16 384, `maxSignalsPerSecond` 20 and
+`signalBurst` 60. A signal also counts in the frame limit of the connection. A signal needs no
+`write` right: it changes no state of the room. The join right of the sender applies, as for
+awareness. In this release, only the Node server (WebSocket, SSE, the in-page server and
+`FakeHub`) carries signals. With more servers, the Node server sends a signal on its bus when
+the target is not on that server (the `signal` bus message, ADR 0033). The server of the sender
+makes all the checks of the table. The server of the target gives the frame only to a session of
+version 2 in the room. The Rails gem, the Django server and the other adapters speak version 1
+only, so a client there gets version 1 and a call reports that calls are not available.
+
 ## Notifications
 
 A notification is a JSON:API resource of the type `notification` (ADR 0009). The server sends
@@ -251,6 +317,11 @@ stored notification. A feed from the server always has the full resource.
 steps on one or two client connections: send a message, send text that is not valid, or expect
 the next message. Milestone M5 runs the cases against the Node server and the Rails gem. The
 list grows with each milestone.
+
+`signalCases()` lists the cases of version 2: the signal frame and `welcome.iceServers`. Only a
+server that carries signals runs them. A step can name the session of a client as
+`{{session:a}}` or `{{session:b}}`: the runner puts the session of the `welcome` of that client
+in its place.
 
 ## Server rules
 

@@ -3,10 +3,10 @@
 // that a case sends passes parseMessage, and each step that a case expects names a server type.
 import { describe, expect, it } from 'vitest'
 import { SERVER_TYPES, parseMessage } from '@dovetail-ts/protocol'
-import { conformanceCases } from '../src/index.ts'
+import { conformanceCases, signalCases } from '../src/index.ts'
 
 describe('conformance cases', () => {
-  for (const c of conformanceCases()) {
+  for (const c of [...conformanceCases(), ...signalCases()]) {
     it(`${c.id}: ${c.title}`, () => {
       for (const step of c.steps) {
         if ('send' in step)

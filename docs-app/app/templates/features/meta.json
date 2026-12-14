@@ -7,6 +7,7 @@
     "crdt-engines",
     "tiptap",
     "presence",
+    "calls",
     "notifications",
     "transports",
     "hosted-adapters",

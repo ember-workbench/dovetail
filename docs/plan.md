@@ -287,6 +287,9 @@ The protocol additions keep version 1, because an old receiver can ignore them:
 The version rule of `docs/protocol.md` changed with them (ADR 0024): an optional field that an
 old receiver can ignore is not a change of version, but it needs a conformance case.
 
+The `signal` frame of ADR 0033 is not such an addition. It is protocol version 2. A server speaks
+version 2 only when its host turns signals on, and each other server speaks version 1 as before.
+
 ## Additions after 1.0 (2026-12-06)
 
 A live knowledge base app uses Dovetail from npm, and needs more features. These are additions:
@@ -301,6 +304,7 @@ they do not change a decision above. Each addition has an ADR:
 | 0029 | `DocPersistence.compact`: merge the updates of a document into one, on memory and Postgres.       |
 | 0030 | `changeDoc` and `writeDoc` on the server, `DocCache` and `IndexedDBDocCache`, `TrackedSharedMap`. |
 | 0031 | `mapSource` and `boardMove` of the Lattice entry: Lattice rows on a shared map, with write back.  |
+| 0033 | WebRTC: the `signal` frame (protocol version 2), the call core, the trust of data channels.       |
 
 ## Open risks
 

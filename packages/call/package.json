@@ -1,0 +1,54 @@
+{
+  "name": "@dovetail-ts/call",
+  "version": "2.1.0",
+  "description": "The call core: WebRTC peer connections with perfect negotiation, the call statechart, the tracks and the mesh transport. No UI.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "directory": "packages/call"
+  },
+  "homepage": "https://ember-workbench.dev/dovetail/",
+  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "keywords": [
+    "realtime",
+    "webrtc",
+    "calls"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build && tsup",
+    "prepack": "node ../../scripts/legal-files.mjs . && tsup",
+    "test:e2e": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@dovetail-ts/core": "workspace:*",
+    "@dovetail-ts/protocol": "workspace:*",
+    "@switchyard-ts/core": ">=0.5.0 <0.9.0"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -36,6 +36,24 @@ export interface RunOptions {
   timeoutMs?: number
 }
 
+/**
+ * Puts the session id of each client in place of `{{session:<client>}}` in each string of a
+ * value. A server chooses the session ids, so a case that names a peer (a signal) uses this.
+ */
+function withSessions(value: unknown, sessions: Map<ClientName, string>): unknown {
+  if (typeof value === 'string')
+    return value.replace(
+      /\{\{session:(a|b)\}\}/g,
+      (text, name: ClientName) => sessions.get(name) ?? text,
+    )
+  if (Array.isArray(value)) return value.map(item => withSessions(item, sessions))
+  if (typeof value === 'object' && value !== null)
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withSessions(item, sessions)]),
+    )
+  return value
+}
+
 /** Runs one case. Throws an error that names the step when the server does not conform. */
 export async function runCase(
   c: ConformanceCase,
@@ -43,6 +61,8 @@ export async function runCase(
   options: RunOptions = {},
 ): Promise<void> {
   const wires = new Map<ClientName, WireClient>()
+  /** The session of the welcome of each client. */
+  const sessions = new Map<ClientName, string>()
   const wire = async (name: ClientName) => {
     let found = wires.get(name)
     if (!found) wires.set(name, (found = await connect(name)))
@@ -52,7 +72,8 @@ export async function runCase(
     for (const [index, step] of c.steps.entries()) {
       const client = await wire(step.client ?? 'a')
       const where = `${c.id}: step ${index + 1} (client ${step.client ?? 'a'})`
-      if ('send' in step) client.sendText(encodeMessage(step.send))
+      if ('send' in step)
+        client.sendText(encodeMessage(withSessions(step.send, sessions) as typeof step.send))
       else if ('sendRaw' in step) client.sendText(step.sendRaw)
       else if ('close' in step) client.close()
       else {
@@ -64,11 +85,15 @@ export async function runCase(
             cause: error,
           })
         }
-        if (!matches(actual, step.expect)) {
+        const expected = withSessions(step.expect, sessions)
+        if (!matches(actual, expected)) {
           throw new Error(
-            `${where}: expected ${JSON.stringify(step.expect)}, got ${JSON.stringify(actual)}`,
+            `${where}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
           )
         }
+        const welcome = actual as { type?: unknown; session?: unknown }
+        if (welcome.type === 'welcome' && typeof welcome.session === 'string')
+          sessions.set(step.client ?? 'a', welcome.session)
       }
     }
   } finally {

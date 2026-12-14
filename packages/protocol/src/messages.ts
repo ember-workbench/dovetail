@@ -1,4 +1,5 @@
-// The messages of the Dovetail wire protocol, version 1. docs/protocol.md is the spec.
+// The messages of the Dovetail wire protocol, versions 1 and 2. docs/protocol.md is the spec.
+// Version 2 adds the `signal` frame and `welcome.iceServers` (ADR 0033).
 
 /** A value that JSON can carry. */
 export type JsonValue =
@@ -135,7 +136,34 @@ export interface AwarenessMessage {
   state: JsonObject | null
 }
 
+/**
+ * A short message from one peer to one other peer in the same room (version 2, ADR 0033). The
+ * server relays it and does not store it. A client sends `id`, `room`, `to` and `data`. The
+ * server sends `room`, `from` (the session of the sender), `user` (the user of the sender, when
+ * it has one) and `data`. The server does not read `data`.
+ */
+export interface SignalMessage {
+  type: 'signal'
+  room: string
+  data: JsonObject
+  /** The request id of a client signal. A refusal has it as `ref`. */
+  id?: string
+  /** The session of the target. A client signal must have it. */
+  to?: string
+  /** The session of the sender. The server sets it. */
+  from?: string
+  /** The user of the sender. The server sets it. */
+  user?: { id: string }
+}
+
 // Server to client.
+
+/** A STUN or TURN server, as `RTCIceServer` has it. */
+export interface IceServer {
+  urls: string | string[]
+  username?: string
+  credential?: string
+}
 
 /** The answer to `hello`: the version that both sides use, and the session id. */
 export interface WelcomeMessage {
@@ -143,6 +171,8 @@ export interface WelcomeMessage {
   version: number
   session: string
   user?: { id: string }
+  /** The ICE servers for calls (version 2). The host `iceServers` hook gives them. */
+  iceServers?: IceServer[]
 }
 
 /** The request `ref` is done. A write ack can carry the server state of the record. */
@@ -199,6 +229,7 @@ export type ClientMessage =
   | DocUpdateMessage
   | DocSyncMessage
   | AwarenessMessage
+  | SignalMessage
 
 export type ServerMessage =
   | WelcomeMessage
@@ -210,6 +241,7 @@ export type ServerMessage =
   | DocUpdateMessage
   | DocSyncMessage
   | AwarenessMessage
+  | SignalMessage
 
 export type Message = ClientMessage | ServerMessage
 
@@ -223,6 +255,7 @@ export const CLIENT_TYPES = [
   'doc-update',
   'doc-sync',
   'awareness',
+  'signal',
 ] as const
 
 /** The types that a server sends. */
@@ -236,6 +269,7 @@ export const SERVER_TYPES = [
   'doc-update',
   'doc-sync',
   'awareness',
+  'signal',
 ] as const
 
 /** The text form of a message on the wire. */

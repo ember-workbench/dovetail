@@ -11,6 +11,8 @@ Real-time and offline sync for Ember. Dovetail is a tool of
 - Presence and status components (avatars, live cursors, typing, the connection badge) use
   [Joinery](https://ember-workbench.dev/ember-joinery/).
 - One notification stream feeds toasts, an inbox and activity feeds.
+- WebRTC calls of up to 4 people (`@dovetail-ts/call`, not released yet) send their signals on
+  the Dovetail connection. Only the Node server carries signals now.
 - A Node server and a Rails gem speak one wire protocol and pass one conformance suite.
 
 A dovetail joint holds two boards together. Each board keeps its own shape.
@@ -104,6 +106,7 @@ import { Editor } from '@dovetail-ts/ember/editor'
 | `@dovetail-ts/ember`           | The `dovetail` service, the editor and the presence and status components.        |
 | `@dovetail-ts/notifications`   | The notification stream, the inbox, activity feeds and the toast bridge.          |
 | `@dovetail-ts/tiptap`          | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
+| `@dovetail-ts/call`            | WebRTC mesh calls of up to 4 people, with no UI. Not released yet.                |
 | `@dovetail-ts/crdt`            | The `DocEngine` and `DocStorage` interfaces.                                      |
 | `@dovetail-ts/crdt-yjs`        | The Yjs engine. This is the reference engine.                                     |
 | `@dovetail-ts/crdt-loro`       | The Loro engine.                                                                  |

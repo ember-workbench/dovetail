@@ -102,6 +102,9 @@ The Ember service takes `awayAfter`, `typingTimeout`, `pointerThrottle` and `clo
 - After a `leave`, a disconnect or a timeout, the server sends `state: null` for that client, and
   the others remove it.
 
+In a call, the presence can also go on the data channels of the call, for a lower delay. The
+server stays the authority. Read [Calls](calls.md#presence-on-the-data-channels).
+
 ## Names, colors and avatars
 
 The name, the color and the avatar URL of a peer come from that peer. They are client data, not
