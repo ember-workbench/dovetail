@@ -17,7 +17,7 @@ and `@dovetail-ts/supabase`. A Neon adapter comes in 1.1; it is not on npm in 1.
 Guide: https://ember-workbench.dev/dovetail/guide/
 Stories: https://ember-workbench.dev/dovetail/stories/
 Live demo: https://ember-workbench.dev/dovetail/demo/#/demo
-Source: https://github.com/joegaudet/dovetail
+Source: https://github.com/ember-workbench/dovetail
 
 ## Rules for writing code with Dovetail
 

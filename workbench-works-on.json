@@ -1,7 +1,7 @@
 {
   "tool": "dovetail",
   "name": "Dovetail",
-  "repo": "https://github.com/joegaudet/dovetail",
+  "repo": "https://github.com/ember-workbench/dovetail",
   "branch": "main",
   "accent": [
     "#155e75",

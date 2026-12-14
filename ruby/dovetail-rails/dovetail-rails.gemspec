@@ -13,8 +13,8 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"
 
-  spec.metadata["source_code_uri"] = "https://github.com/joegaudet/dovetail/tree/main/ruby/dovetail-rails"
-  spec.metadata["bug_tracker_uri"] = "https://github.com/joegaudet/dovetail/issues"
+  spec.metadata["source_code_uri"] = "https://github.com/ember-workbench/dovetail/tree/main/ruby/dovetail-rails"
+  spec.metadata["bug_tracker_uri"] = "https://github.com/ember-workbench/dovetail/issues"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.{rb,tt}", "LICENSE", "README.md"]
