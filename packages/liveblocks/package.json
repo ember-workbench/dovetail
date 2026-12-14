@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/liveblocks",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "The Liveblocks adapter: doc sync, presence and the store feed.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

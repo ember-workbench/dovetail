@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/call",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "The call core: WebRTC peer connections with perfect negotiation, the call statechart, the tracks and the mesh transport. No UI.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

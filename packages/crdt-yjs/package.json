@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/crdt-yjs",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "The Yjs DocEngine. This is the reference engine.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

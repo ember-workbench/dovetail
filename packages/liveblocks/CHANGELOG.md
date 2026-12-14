@@ -1,5 +1,13 @@
 # @dovetail-ts/liveblocks
 
+## 2.3.0
+
+### Patch Changes
+
+- Updated dependencies [f755bb5]
+  - @dovetail-ts/protocol@2.3.0
+  - @dovetail-ts/crdt@2.3.0
+
 ## 2.2.0
 
 ### Patch Changes
