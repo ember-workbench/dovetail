@@ -12,29 +12,29 @@ has an ADR in `docs/adr/`.
 
 ## Decisions
 
-| #   | Topic            | Decision                                                                                             |
-| --- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| 1   | Name             | Dovetail. Repo `joegaudet/dovetail`, npm scope `@dovetail-ts`, gems `dovetail` and `dovetail-rails`. |
-| 2   | CRDT engine      | Pluggable. One `DocEngine` interface.                                                                |
-| 3   | Transports       | WebSocket, SSE, Rails ActionCable and hosted providers.                                              |
-| 4   | Server           | A Node server package and a Rails gem. Both pass one conformance suite.                              |
-| 5   | CRDT adapters    | Yjs, Loro and Automerge in 1.0.                                                                      |
-| 6   | Hosted adapters  | Hocuspocus, Liveblocks, PartyKit/PartyServer, Supabase Realtime and Neon Realtime.                   |
-| 7   | Store sync       | The server pushes JSON:API documents and delete operations. The store upserts them.                  |
-| 8   | Conflicts        | Optimistic changes rebase on server state. A reject rolls back and shows an error.                   |
-| 9   | Queue storage    | IndexedDB. A leader tab (Web Locks) drains the queue.                                                |
-| 10  | Replay failures  | Network errors retry with backoff. A 4xx reject goes to a dead-letter list.                          |
-| 11  | Tiptap location  | The `@dovetail-ts/tiptap` package. It has no hard dependency on Joinery or Formwright.               |
-| 12  | Co-edit features | Remote cursors, per-user undo, version history and anchored comments.                                |
-| 13  | Components       | Avatar stack with online dot, connection badge, live cursors, typing and sync indicators.            |
-| 14  | Style            | Built on Joinery components and tokens.                                                              |
-| 15  | Integrations     | Switchyard, Millwork, Benchdog and Lattice.                                                          |
-| 16  | Auth             | Host hooks: `getToken()` on the client, `authorize(user, room, action)` on the server.               |
-| 17  | Marketing page   | A live two-pane demo above the fold. It uses an in-page transport and no server.                     |
-| 18  | Guide            | A tutorial app, one guide for each feature, server and Rails guides, and a testing guide.            |
-| 19  | Repo and release | A new repo on the Millwork template. Release with `oss-release` and the `workbench` CLI.             |
-| 20  | Mode             | Autonomous to release. Draft PRs. Return with the one release command.                               |
-| 21  | Notifications    | Toasts, an in-app inbox and activity feeds. All three use one notification stream. Added 2026-12-03. |
+| #   | Topic            | Decision                                                                                                   |
+| --- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| 1   | Name             | Dovetail. Repo `ember-workbench/dovetail`, npm scope `@dovetail-ts`, gems `dovetail` and `dovetail-rails`. |
+| 2   | CRDT engine      | Pluggable. One `DocEngine` interface.                                                                      |
+| 3   | Transports       | WebSocket, SSE, Rails ActionCable and hosted providers.                                                    |
+| 4   | Server           | A Node server package and a Rails gem. Both pass one conformance suite.                                    |
+| 5   | CRDT adapters    | Yjs, Loro and Automerge in 1.0.                                                                            |
+| 6   | Hosted adapters  | Hocuspocus, Liveblocks, PartyKit/PartyServer, Supabase Realtime and Neon Realtime.                         |
+| 7   | Store sync       | The server pushes JSON:API documents and delete operations. The store upserts them.                        |
+| 8   | Conflicts        | Optimistic changes rebase on server state. A reject rolls back and shows an error.                         |
+| 9   | Queue storage    | IndexedDB. A leader tab (Web Locks) drains the queue.                                                      |
+| 10  | Replay failures  | Network errors retry with backoff. A 4xx reject goes to a dead-letter list.                                |
+| 11  | Tiptap location  | The `@dovetail-ts/tiptap` package. It has no hard dependency on Joinery or Formwright.                     |
+| 12  | Co-edit features | Remote cursors, per-user undo, version history and anchored comments.                                      |
+| 13  | Components       | Avatar stack with online dot, connection badge, live cursors, typing and sync indicators.                  |
+| 14  | Style            | Built on Joinery components and tokens.                                                                    |
+| 15  | Integrations     | Switchyard, Millwork, Benchdog and Lattice.                                                                |
+| 16  | Auth             | Host hooks: `getToken()` on the client, `authorize(user, room, action)` on the server.                     |
+| 17  | Marketing page   | A live two-pane demo above the fold. It uses an in-page transport and no server.                           |
+| 18  | Guide            | A tutorial app, one guide for each feature, server and Rails guides, and a testing guide.                  |
+| 19  | Repo and release | A new repo on the Millwork template. Release with `oss-release` and the `workbench` CLI.                   |
+| 20  | Mode             | Autonomous to release. Draft PRs. Return with the one release command.                                     |
+| 21  | Notifications    | Toasts, an in-app inbox and activity feeds. All three use one notification stream. Added 2026-12-03.       |
 
 ## Quality bar for every component
 
@@ -246,7 +246,7 @@ the CLI cannot see them. Do these tasks with TDD in `workbench.test.mjs`:
   `release --all` release the tool.
 - Accept a tool that has no tag yet (a first release), so `release dovetail` works for 1.0.
 - Add `Dovetail` to `NAMES` only if the default name is wrong.
-- Add `joegaudet/dovetail:~/dev/dovetail` to `repos.txt` when the GitHub repo exists.
+- Add `ember-workbench/dovetail:~/dev/dovetail` to `repos.txt` when the GitHub repo exists.
 - Update `SKILL.md` for the gem support.
 
 Benchdog also has a gem in `ruby/`, so this change helps Benchdog too.
