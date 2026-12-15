@@ -46,21 +46,49 @@ describe('PeerLink', () => {
     expect(b.state).toBe('connected')
   })
 
+  it('makes the first offer only on the impolite side, so the first negotiation has no glare', async () => {
+    // Chrome cannot answer after it rolls back a first offer with a data channel ("Failed to
+    // start SCTP transport"), so the polite side waits for the first offer of the other side.
+    const { a, b, pcs } = pair()
+    await flush()
+    expect(pcs[0]?.log).toEqual(['remote offer', 'local answer'])
+    expect(pcs[1]?.log).toEqual(['local offer', 'remote answer'])
+    expect([a.ignored, b.ignored]).toEqual([0, 0])
+    expect([a.state, b.state]).toEqual(['connected', 'connected'])
+  })
+
+  it('sends the tracks that the polite side published before the first offer', async () => {
+    const { a, b } = pair()
+    a.publish('audio', new FakeTrack('audio'), new FakeStream())
+    b.publish('video', new FakeTrack('video'), new FakeStream())
+    await flush()
+    expect(b.remoteTracks.map(t => [t.peer, t.kind])).toEqual([['peer-a', 'audio']])
+    expect(a.remoteTracks.map(t => [t.peer, t.kind])).toEqual([['peer-b', 'video']])
+    expect([a.state, b.state]).toEqual(['connected', 'connected'])
+  })
+
   it('settles a glare: both sides offer, the polite side rolls back, the impolite side ignores', async () => {
     const { a, b, pcs } = pair()
     await flush()
-    // Both data channels fired negotiationneeded at once, so both sides sent an offer.
+    // Both sides publish at once, so both sides send an offer.
+    a.publish('audio', new FakeTrack('audio'), new FakeStream())
+    b.publish('audio', new FakeTrack('audio'), new FakeStream())
+    await flush()
     expect(pcs[0]?.log).toContain('rollback')
     expect(pcs[1]?.log).not.toContain('rollback')
     expect(b.ignored).toBe(1)
     expect(a.ignored).toBe(0)
     expect(pcs.map(pc => pc.signalingState)).toEqual(['stable', 'stable'])
-    expect(a.state).toBe('connected')
-    expect(b.state).toBe('connected')
+    expect([a.state, b.state]).toEqual(['connected', 'connected'])
+    expect(a.remoteTracks.map(t => t.kind)).toEqual(['audio'])
+    expect(b.remoteTracks.map(t => t.kind)).toEqual(['audio'])
   })
 
   it('settles a glare in the other order of delivery too', async () => {
     const { a, b, pcs } = pair('peer-z', 'peer-m')
+    await flush()
+    a.publish('audio', new FakeTrack('audio'), new FakeStream())
+    b.publish('audio', new FakeTrack('audio'), new FakeStream())
     await flush()
     expect(a.polite).toBe(false)
     expect(pcs[1]?.log).toContain('rollback')
