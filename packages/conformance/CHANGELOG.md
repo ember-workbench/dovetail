@@ -1,5 +1,11 @@
 # @dovetail-ts/conformance
 
+## 2.3.1
+
+### Patch Changes
+
+- @dovetail-ts/protocol@2.3.1
+
 ## 2.3.0
 
 ### Minor Changes

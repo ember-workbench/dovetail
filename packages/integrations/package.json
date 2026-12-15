@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/integrations",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Switchyard, Millwork, Benchdog and Lattice bindings for Dovetail (subpath exports).",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

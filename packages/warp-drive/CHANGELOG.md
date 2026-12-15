@@ -1,5 +1,12 @@
 # @dovetail-ts/warp-drive
 
+## 2.3.1
+
+### Patch Changes
+
+- @dovetail-ts/core@2.3.1
+  - @dovetail-ts/protocol@2.3.1
+
 ## 2.3.0
 
 ### Patch Changes

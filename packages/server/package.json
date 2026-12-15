@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/server",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "The Node server: rooms, relay, presence, the store feed and the auth hooks. On Hono and ws.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
