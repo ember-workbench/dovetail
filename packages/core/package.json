@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/core",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "The Connection, Room, subscriptions, the optimistic ledger and the offline queue.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

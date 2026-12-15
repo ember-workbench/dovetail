@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/crdt",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "The DocEngine and DocStorage interfaces that every CRDT engine and doc store implements.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
