@@ -2,7 +2,8 @@
 // spec: each side makes an offer when it needs one, and on a collision (both sides offer at the
 // same time, "glare") the polite peer rolls back and takes the offer of the other peer. The
 // impolite peer ignores the offer of the other peer. The peer with the lower peer id is polite
-// (ADR 0033).
+// (ADR 0033). The polite peer never makes the first offer, because Chrome cannot answer after the
+// rollback of a first offer with a data channel.
 import type { JsonObject, JsonValue } from '@dovetail-ts/protocol'
 import type {
   CandidateInit,
@@ -219,6 +220,10 @@ export class PeerLink {
 
   async #offer(): Promise<void> {
     if (this.#closed) return
+    // Chrome cannot answer after it rolls back a first offer with a data channel ("Failed to
+    // start SCTP transport"). So the polite side never makes the first offer: it waits for the
+    // offer of the other side. Its answer has the data channel; its tracks get an offer after it.
+    if (this.polite && this.connection.remoteDescription === null) return
     try {
       this.#makingOffer = true
       await this.connection.setLocalDescription()
@@ -246,11 +251,14 @@ export class PeerLink {
         this.ignored++
         return
       }
+      const first = this.connection.remoteDescription === null
       // On the polite side, an offer in `have-local-offer` rolls back the local offer first.
       await this.connection.setRemoteDescription(description)
       if (description.type === 'offer') {
         await this.connection.setLocalDescription()
         this.#sendDescription()
+        // The first answer of the polite side: an offer of its own sends its tracks for sure.
+        if (this.polite && first && this.#published.size > 0) void this.#offer()
       }
       this.#options.onChange()
     } else if (message.candidate !== undefined) {

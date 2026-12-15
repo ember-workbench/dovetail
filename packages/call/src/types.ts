@@ -87,6 +87,7 @@ export interface PeerConnectionLike {
   readonly signalingState: string
   readonly connectionState: string
   readonly localDescription: { readonly type: string; readonly sdp: string } | null
+  readonly remoteDescription: { readonly type: string; readonly sdp: string } | null
   setLocalDescription(description?: DescriptionInit): Promise<void>
   setRemoteDescription(description: DescriptionInit): Promise<void>
   addIceCandidate(candidate?: CandidateInit): Promise<void>
