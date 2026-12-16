@@ -145,7 +145,7 @@ guide and its production checklist before you go to production.
 ## Contribute
 
 The plan is in [docs/plan.md](docs/plan.md), and the decisions are in [docs/adr/](docs/adr/). The
-wire protocol is in [docs/protocol.md](docs/protocol.md). [CLAUDE.md](CLAUDE.md) gives the rules
+wire protocol is in [docs/protocol.md](docs/protocol.md). [AGENTS.md](AGENTS.md) gives the rules
 and the gate:
 
 ```bash
