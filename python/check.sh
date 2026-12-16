@@ -1,7 +1,7 @@
 #!/bin/sh
 # The checks of the Python packages: the linter, the formatter, the tests, and the conformance
-# suite against the Python server and the Django project. Run it from the root of the repo,
-# with Node 24 and `uv` on the PATH:
+# suite against the Python server, the Django project and the FastAPI app. Run it from the root
+# of the repo, with Node 24 and `uv` on the PATH:
 #
 #   sh python/check.sh
 set -eu
@@ -10,7 +10,7 @@ set -eu
 # packages/conformance/suite/python/server.ts uses the same folders.
 cache="$(pwd)/node_modules/.cache/dovetail-python"
 
-for package in dovetail-sync dovetail-django; do
+for package in dovetail-sync dovetail-django dovetail-fastapi; do
   echo "== python: $package"
   (
     cd "python/$package"

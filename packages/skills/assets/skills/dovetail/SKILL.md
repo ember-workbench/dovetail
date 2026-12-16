@@ -10,7 +10,8 @@ writes in an offline queue, and gives presence, notifications and live co-edit.
 
 - Co-edit with Tiptap: the `dovetail-coedit` skill.
 - The Node server and the Rails gems: the `dovetail-server` skill. The Django package
-  (`dovetail-django`) has the same hooks: read the Django page of the guide.
+  (`dovetail-django`) and the FastAPI package (`dovetail-fastapi`) have the same hooks: read
+  the Django page and the FastAPI page of the guide.
 - Tests: the `dovetail-testing` skill.
 
 Full guide: https://ember-workbench.dev/dovetail/guide/getting-started/introduction.md

@@ -62,8 +62,14 @@ pip install dovetail-django
 python manage.py migrate
 ```
 
-Read [Node server](../servers/node-server.md), [Rails](../servers/rails.md) and
-[Django](../servers/django.md) for the next steps. Read [Security](../servers/security.md) before you go to production.
+For FastAPI, install the package and add the middleware:
+
+```bash
+pip install dovetail-fastapi
+```
+
+Read [Node server](../servers/node-server.md), [Rails](../servers/rails.md),
+[Django](../servers/django.md) and [FastAPI](../servers/fastapi.md) for the next steps. Read [Security](../servers/security.md) before you go to production.
 
 ## Use the Joinery styles
 

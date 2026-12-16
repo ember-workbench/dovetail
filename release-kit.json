@@ -8,7 +8,8 @@
   "pages": false,
   "pypi": [
     { "dir": "python/dovetail-sync", "name": "dovetail-sync" },
-    { "dir": "python/dovetail-django", "name": "dovetail-django" }
+    { "dir": "python/dovetail-django", "name": "dovetail-django" },
+    { "dir": "python/dovetail-fastapi", "name": "dovetail-fastapi" }
   ],
   "rubygems": [
     { "dir": "ruby/dovetail", "name": "dovetail" },

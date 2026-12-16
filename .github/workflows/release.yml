@@ -190,6 +190,7 @@ jobs:
           set -euo pipefail
           python -m build --outdir "$GITHUB_WORKSPACE/dist/pypi" python/dovetail-sync
           python -m build --outdir "$GITHUB_WORKSPACE/dist/pypi" python/dovetail-django
+          python -m build --outdir "$GITHUB_WORKSPACE/dist/pypi" python/dovetail-fastapi
       - name: Keep only the versions that PyPI does not have
         id: new
         run: node scripts/release-kit/unpublished.mjs pypi dist/pypi

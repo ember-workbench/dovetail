@@ -74,7 +74,7 @@ From the root of the repo, with `uv` and Node 24:
 sh python/check.sh
 ```
 
-It runs Ruff and pytest in the two Python packages, and then the conformance suite. It keeps the
+It runs Ruff and pytest in the Python packages, and then the conformance suite. It keeps the
 virtual environments in `node_modules/.cache/dovetail-python/`, because Prettier reads each file
 of the repo. To run one command, set the same environment:
 

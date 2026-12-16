@@ -1,6 +1,6 @@
-// The conformance cases against the Python server (`dovetail-sync`) and against a Django project
-// (`dovetail-django`), over WebSocket, SSE and Socket.IO (ADR 0032). The global setup
-// (server.ts) starts the two servers.
+// The conformance cases against the Python server (`dovetail-sync`), against a Django project
+// (`dovetail-django`) and against a FastAPI app (`dovetail-fastapi`), over WebSocket, SSE and
+// Socket.IO (ADR 0032). The global setup (server.ts) starts the three servers.
 import { describe, inject, it } from 'vitest'
 import { SocketIoTransport } from '../../../transport-socketio/src/index.ts'
 import { SseTransport } from '../../../transport-sse/src/index.ts'
@@ -10,6 +10,7 @@ import { conformanceCases, runCase, transportWire } from '../../src/index.ts'
 const servers = [
   { name: 'the Python server', url: () => inject('pythonUrl') },
   { name: 'the Django server', url: () => inject('djangoUrl') },
+  { name: 'the FastAPI server', url: () => inject('fastapiUrl') },
 ]
 
 for (const { name, url } of servers) {

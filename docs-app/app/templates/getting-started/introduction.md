@@ -18,21 +18,22 @@ Dovetail is the Ember Workbench tool for real-time and offline sync.
 
 ## The parts
 
-| Part                         | What it is                                                        |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `@dovetail-ts/core`          | The connection, the optimistic ledger, the queue, docs, presence. |
-| `@dovetail-ts/warp-drive`    | The store sink: it puts the feed in a WarpDrive store.            |
-| `@dovetail-ts/ember`         | The `dovetail` service and the presence and status components.    |
-| `@dovetail-ts/notifications` | The inbox model, the inbox components, toasts and activity feeds. |
-| `@dovetail-ts/tiptap`        | Co-edit, carets, undo, versions and comment threads for Tiptap 3. |
-| `@dovetail-ts/crdt-*`        | The CRDT engines: `crdt-yjs`, `crdt-loro` and `crdt-automerge`.   |
-| `@dovetail-ts/transport-*`   | The transports: WebSocket, SSE and ActionCable.                   |
-| `@dovetail-ts/server`        | The Node server, on Hono and `ws`.                                |
-| `dovetail-rails`             | The Rails gem: an ActionCable channel and model macros.           |
-| `dovetail-django`            | The Django package: the ASGI app, settings and model decorators.  |
-| Hosted adapters              | Hocuspocus, Liveblocks, PartyKit, Supabase and Neon (in 1.1).     |
-| `@dovetail-ts/test-support`  | Harnesses, a fake transport, a fake clock and a network switch.   |
-| `@dovetail-ts/conformance`   | The protocol suite. The Node, Rails and Django servers pass it.   |
+| Part                         | What it is                                                               |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `@dovetail-ts/core`          | The connection, the optimistic ledger, the queue, docs, presence.        |
+| `@dovetail-ts/warp-drive`    | The store sink: it puts the feed in a WarpDrive store.                   |
+| `@dovetail-ts/ember`         | The `dovetail` service and the presence and status components.           |
+| `@dovetail-ts/notifications` | The inbox model, the inbox components, toasts and activity feeds.        |
+| `@dovetail-ts/tiptap`        | Co-edit, carets, undo, versions and comment threads for Tiptap 3.        |
+| `@dovetail-ts/crdt-*`        | The CRDT engines: `crdt-yjs`, `crdt-loro` and `crdt-automerge`.          |
+| `@dovetail-ts/transport-*`   | The transports: WebSocket, SSE and ActionCable.                          |
+| `@dovetail-ts/server`        | The Node server, on Hono and `ws`.                                       |
+| `dovetail-rails`             | The Rails gem: an ActionCable channel and model macros.                  |
+| `dovetail-django`            | The Django package: the ASGI app, settings and model decorators.         |
+| `dovetail-fastapi`           | The FastAPI package: one middleware.                                     |
+| Hosted adapters              | Hocuspocus, Liveblocks, PartyKit, Supabase and Neon (in 1.1).            |
+| `@dovetail-ts/test-support`  | Harnesses, a fake transport, a fake clock and a network switch.          |
+| `@dovetail-ts/conformance`   | The protocol suite. The Node, Rails, Django and FastAPI servers pass it. |
 
 ## Where to start
 

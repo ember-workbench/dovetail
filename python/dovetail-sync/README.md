@@ -4,7 +4,8 @@ The Python server of [Dovetail](https://ember-workbench.dev/dovetail/): real-tim
 sync for Ember apps. It has the protocol, rooms, the store feed, the doc relay, awareness and
 notifications, as one ASGI app. It has no dependency on a framework.
 
-For Django, install [`dovetail-django`](https://pypi.org/project/dovetail-django/).
+For Django, install [`dovetail-django`](https://pypi.org/project/dovetail-django/). For FastAPI,
+install [`dovetail-fastapi`](https://pypi.org/project/dovetail-fastapi/).
 
 ## Install
 
@@ -65,7 +66,7 @@ From the root of the repo, with `uv` and Node 24:
 sh python/check.sh
 ```
 
-It runs Ruff and pytest in the two Python packages, and then the conformance suite. It keeps the
+It runs Ruff and pytest in the Python packages, and then the conformance suite. It keeps the
 virtual environments in `node_modules/.cache/dovetail-python/`, because Prettier reads each file
 of the repo. To run one command, set the same environment:
 

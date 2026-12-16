@@ -95,6 +95,16 @@ its dependency, so an app that does not install the package does not load Socket
 - The names on PyPI are `dovetail-sync` and `dovetail-django`, because `dovetail` is taken.
 - An ASGI server (as Uvicorn) pings each WebSocket. So `ping_ms` is only the Socket.IO ping.
 
+**The FastAPI package.** `dovetail-fastapi` is one middleware, `DovetailMiddleware`, in
+`python/dovetail-fastapi`.
+
+- It wraps the app with `DovetailASGI`. A mount is not used, because Starlette does not send
+  the lifespan to a mounted app, and its `path` scope changed between versions.
+- `DovetailASGI` gives the lifespan to the app that it wraps. So the middleware stops the hub
+  at the shutdown of the app.
+- It has no stores and no settings. A FastAPI app has no ORM and no cache to build them on.
+- It runs the conformance cases with the hooks of the `dovetail-sync` fixture.
+
 **The order of the work.**
 
 1. Socket.IO on the Node server, and the client transport.

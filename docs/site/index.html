@@ -480,10 +480,10 @@
       <section id="servers">
         <p class="eyebrow">Servers</p>
         <h2>
-          Servers for Node, Rails and Django<a
+          Servers for Node, Rails, Django and FastAPI<a
             class="section-link"
             href="#servers"
-            aria-label="Link to “Servers for Node, Rails and Django”"
+            aria-label="Link to “Servers for Node, Rails, Django and FastAPI”"
             >#</a
           >
         </h2>
@@ -520,6 +520,13 @@
                 <th class="jn-table-cell" data-slot="table-cell" scope="row">Django</th>
                 <td class="jn-table-cell" data-slot="table-cell">
                   <code>dovetail-sync</code> and <code>dovetail-django</code> on PyPI
+                </td>
+                <td class="jn-table-cell" data-slot="table-cell">WebSocket, SSE and Socket.IO</td>
+              </tr>
+              <tr class="jn-table-row" data-slot="table-row">
+                <th class="jn-table-cell" data-slot="table-cell" scope="row">FastAPI</th>
+                <td class="jn-table-cell" data-slot="table-cell">
+                  <code>dovetail-sync</code> and <code>dovetail-fastapi</code> on PyPI
                 </td>
                 <td class="jn-table-cell" data-slot="table-cell">WebSocket, SSE and Socket.IO</td>
               </tr>
@@ -651,6 +658,40 @@
 <span class="line"><span style="color:#F0F3F6">  broadcasts_dovetail </span><span style="color:#91CBFF">to:</span><span style="color:#91CBFF"> -></span><span style="color:#F0F3F6">(note) { </span><span style="color:#ADDCFF">"note:</span><span style="color:#FF9492">#{</span><span style="color:#ADDCFF">note.</span><span style="color:#DBB7FF">id</span><span style="color:#FF9492">}</span><span style="color:#ADDCFF">"</span><span style="color:#F0F3F6"> },</span></span>
 <span class="line"><span style="color:#91CBFF">                      attributes:</span><span style="color:#91CBFF"> %i[title body updated_at]</span></span>
 <span class="line"><span style="color:#FF9492">end</span></span></code></pre>
+          </div>
+          <div class="pair">
+            <div>
+              <p class="label-above">A Django project</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-django</span></span>
+<span class="line"><span style="color:#FFB757">python</span><span style="color:#ADDCFF"> manage.py</span><span style="color:#ADDCFF"> migrate</span></span></code></pre>
+              <pre
+                data-lang="python"
+              ><code><span class="line"><span style="color:#BDC4CC"># asgi.py</span></span>
+<span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> django.core.asgi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> get_asgi_application</span></span>
+<span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_django.asgi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> application </span><span style="color:#FF9492">as</span><span style="color:#F0F3F6"> dovetail</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F0F3F6">application </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> dovetail(get_asgi_application())</span></span></code></pre>
+            </div>
+            <div>
+              <p class="label-above">A FastAPI app</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-fastapi</span></span></code></pre>
+              <pre
+                data-lang="python"
+              ><code><span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_fastapi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> DovetailMiddleware</span></span>
+<span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_sync.server </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> Server</span></span>
+<span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> fastapi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> FastAPI</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> .auth </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> authenticate, authorize  </span><span style="color:#BDC4CC"># Only True allows.</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F0F3F6">server </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> Server(</span><span style="color:#FFB757">authenticate</span><span style="color:#FF9492">=</span><span style="color:#F0F3F6">authenticate, </span><span style="color:#FFB757">authorize</span><span style="color:#FF9492">=</span><span style="color:#F0F3F6">authorize)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F0F3F6">app </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> FastAPI()</span></span>
+<span class="line"><span style="color:#F0F3F6">app.add_middleware(DovetailMiddleware, </span><span style="color:#FFB757">server</span><span style="color:#FF9492">=</span><span style="color:#F0F3F6">server)</span></span></code></pre>
+            </div>
           </div>
         </div>
         <h3>Or copy the source in</h3>

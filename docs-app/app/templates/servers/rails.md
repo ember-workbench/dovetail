@@ -73,7 +73,7 @@ transport.
 | SSE         | `@dovetail-ts/transport-sse`   | `/dovetail/sse` |
 
 Use ActionCable when your app has it. Use WebSocket or SSE when the client must work with a Node
-server or a Django server too, with no change.
+server, a Django server or a FastAPI server too, with no change.
 
 ## The channel
 

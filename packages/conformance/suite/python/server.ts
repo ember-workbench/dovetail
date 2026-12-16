@@ -1,6 +1,7 @@
-// The global setup of `pnpm conformance`: it starts the two Python servers on free ports, and
-// stops them at the end. They are the server of python/dovetail-sync/conformance/server.py and
-// the Django project of python/dovetail-django/conformance/.
+// The global setup of `pnpm conformance`: it starts the three Python servers on free ports, and
+// stops them at the end. They are the server of python/dovetail-sync/conformance/server.py, the
+// Django project of python/dovetail-django/conformance/ and the FastAPI app of
+// python/dovetail-fastapi/conformance/server.py.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
@@ -12,6 +13,8 @@ declare module 'vitest' {
     pythonUrl: string
     /** The same for the Django project, with the channel layer, the cache and the ORM. */
     djangoUrl: string
+    /** The same for the FastAPI app, with the middleware of `dovetail-fastapi`. */
+    fastapiUrl: string
   }
 }
 
@@ -66,17 +69,23 @@ async function start(
 }
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const python = await start('Python', 'dovetail-sync')
-  let django
+  const started: { stop: () => Promise<void> }[] = []
+  const stop = async () => {
+    await Promise.all(started.map(server => server.stop()))
+  }
   try {
-    django = await start('Django', 'dovetail-django')
+    for (const [key, name, folder] of [
+      ['pythonUrl', 'Python', 'dovetail-sync'],
+      ['djangoUrl', 'Django', 'dovetail-django'],
+      ['fastapiUrl', 'FastAPI', 'dovetail-fastapi'],
+    ] as const) {
+      const server = await start(name, folder)
+      started.push(server)
+      project.provide(key, server.url)
+    }
   } catch (error) {
-    await python.stop()
+    await stop()
     throw error
   }
-  project.provide('pythonUrl', python.url)
-  project.provide('djangoUrl', django.url)
-  return async () => {
-    await Promise.all([python.stop(), django.stop()])
-  }
+  return stop
 }

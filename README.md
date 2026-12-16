@@ -11,8 +11,8 @@ Real-time and offline sync for Ember. Dovetail is a tool of
 - Presence and status components (avatars, live cursors, typing, the connection badge) use
   [Joinery](https://ember-workbench.dev/ember-joinery/).
 - One notification stream feeds toasts, an inbox and activity feeds.
-- A Node server, a Rails gem and a Django package speak one wire protocol and pass one
-  conformance suite.
+- A Node server, a Rails gem, a Django package and a FastAPI package speak one wire protocol
+  and pass one conformance suite.
 
 A dovetail joint holds two boards together. Each board keeps its own shape.
 
@@ -44,7 +44,8 @@ pnpm add yjs @tiptap/core @tiptap/pm @tiptap/starter-kit @tiptap/y-tiptap \
 ```
 
 Then install a server: `pnpm add @dovetail-ts/server` for Node, `bundle add dovetail-rails` for
-Rails, or `pip install dovetail-django` for Django. Read the
+Rails, `pip install dovetail-django` for Django, or `pip install dovetail-fastapi` for FastAPI.
+Read the
 [installation page](https://ember-workbench.dev/dovetail/guide/getting-started/installation.md).
 
 ## A minimal example
@@ -135,10 +136,11 @@ import { Editor } from '@dovetail-ts/ember/editor'
 
 ## The Python packages
 
-| Package           | Contents                                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------------------- |
-| `dovetail-sync`   | The protocol, rooms, the store feed, the doc relay and notifications, as one ASGI app.         |
-| `dovetail-django` | The ASGI app for a Django project, settings for the hooks, model decorators and shared stores. |
+| Package            | Contents                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `dovetail-sync`    | The protocol, rooms, the store feed, the doc relay and notifications, as one ASGI app.         |
+| `dovetail-django`  | The ASGI app for a Django project, settings for the hooks, model decorators and shared stores. |
+| `dovetail-fastapi` | The middleware for a FastAPI or Starlette app.                                                 |
 
 ## Security
 

@@ -1,8 +1,8 @@
 # @dovetail-ts/conformance
 
 The protocol conformance suite. It runs against any Dovetail server. The Node server
-(`@dovetail-ts/server`), the Rails gem (`dovetail-rails`) and the Django package
-(`dovetail-django`) pass it (ADR 0001, ADR 0012, ADR 0032).
+(`@dovetail-ts/server`), the Rails gem (`dovetail-rails`), the Django package
+(`dovetail-django`) and the FastAPI package (`dovetail-fastapi`) pass it (ADR 0001, ADR 0012, ADR 0032).
 
 Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
 
@@ -42,7 +42,8 @@ A case can only send and expect messages. So the server under test must install 
 
 The Node fixture is `suite/fixture.ts`. The Rails fixture is
 `ruby/dovetail-rails/conformance/server.rb`. The Python fixtures are
-`python/dovetail-sync/conformance/server.py` and `python/dovetail-django/conformance/`.
+`python/dovetail-sync/conformance/server.py`, `python/dovetail-django/conformance/` and
+`python/dovetail-fastapi/conformance/server.py`.
 
 ## In this repo
 

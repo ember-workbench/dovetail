@@ -297,7 +297,8 @@ A HTTP long-polling session of Socket.IO must go to one process. Use sticky sess
 
 ## ASGI without Django
 
-`dovetail-sync` has the same server for any ASGI app, as Starlette or FastAPI:
+`dovetail-sync` has the same server for any ASGI app. For FastAPI and Starlette, read
+[FastAPI](fastapi.md). For another ASGI framework:
 
 ```bash
 pip install 'dovetail-sync[socketio]'

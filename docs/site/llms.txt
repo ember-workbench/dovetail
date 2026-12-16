@@ -13,7 +13,8 @@ inbox, and `@dovetail-ts/tiptap` with an engine (`@dovetail-ts/crdt-yjs`,
 `@dovetail-ts/crdt-loro` or `@dovetail-ts/crdt-automerge`) to co-edit. The servers are
 `@dovetail-ts/server` (Node: WebSocket, SSE and Socket.IO) and the gems `dovetail` and
 `dovetail-rails` (Rails: ActionCable, WebSocket and SSE), and the Python packages `dovetail-sync`
-and `dovetail-django` (Django: WebSocket, SSE and Socket.IO). The hosted
+and `dovetail-django` (Django: WebSocket, SSE and Socket.IO), and `dovetail-fastapi` (FastAPI:
+the same server as a middleware). The hosted
 adapters are `@dovetail-ts/hocuspocus`, `@dovetail-ts/liveblocks`, `@dovetail-ts/partykit`,
 and `@dovetail-ts/supabase`. A Neon adapter comes in 1.1; it is not on npm in 1.0.
 
