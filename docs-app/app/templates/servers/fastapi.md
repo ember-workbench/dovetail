@@ -107,6 +107,46 @@ app = create_relay(upstream="http://app.internal:8000/dovetail-hooks", secret=SE
 Make the proxy send only `/dovetail` to the relay from the public network. `GET /healthz` gives
 200 for a health check.
 
+### Run the relay in a container
+
+The image needs only the package and Uvicorn. The start command is the same as above.
+
+```dockerfile
+FROM python:3.13-slim
+RUN pip install --no-cache-dir 'dovetail-fastapi[relay]' 'uvicorn[standard]'
+RUN useradd --system relay
+USER relay
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=3s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+CMD ["uvicorn", "--factory", "dovetail_fastapi.relay:from_env", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+With Docker Compose, put the relay next to the app. Give the two services the same secret:
+
+```yaml
+services:
+  app:
+    # The app on its WSGI server, with the hook routes.
+    environment:
+      DOVETAIL_RELAY_URL: http://relay:8000
+      DOVETAIL_SECRET: ${DOVETAIL_SECRET}
+  relay:
+    build: ./relay
+    environment:
+      DOVETAIL_UPSTREAM: http://app:8000/dovetail-hooks
+      DOVETAIL_SECRET: ${DOVETAIL_SECRET}
+    ports:
+      - '8001:8000'
+```
+
+- `DOVETAIL_RELAY_URL` is a name of this example. The app reads it into its own settings.
+- Run one container of the relay, with one Uvicorn worker. Its rooms are in memory, so two
+  processes do not see the clients of each other.
+- A stop of the container closes each connection. The clients connect again.
+- Do not put a secret in the image. Give it in the environment when the container starts.
+- The proxy in front of the relay must permit the WebSocket upgrade. For SSE, it must not buffer
+  the response.
+
 ### Give the client a token
 
 The app signs a token for the user, and the client gives it in `getToken()`. The relay checks
