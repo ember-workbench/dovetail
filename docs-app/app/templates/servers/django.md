@@ -30,7 +30,8 @@ INSTALLED_APPS = [
 python manage.py migrate
 ```
 
-Dovetail needs an ASGI server, as Uvicorn, Daphne or Hypercorn. Wrap the ASGI app of the project:
+Dovetail needs an ASGI server, as Uvicorn, Daphne or Hypercorn. For a project that stays on a
+WSGI server, run a [relay](fastapi.md#a-relay-next-to-another-app) next to it. Wrap the ASGI app of the project:
 
 ```python
 # asgi.py

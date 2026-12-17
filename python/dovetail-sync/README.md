@@ -52,6 +52,8 @@ The clients are `@dovetail-ts/transport-ws`, `@dovetail-ts/transport-sse` and
 - `DovetailASGI(server, fallback=app)` gives each other path to another ASGI app.
   `socketio=False` removes the Socket.IO endpoint. `bus=` carries the SSE frames between
   processes.
+- `dovetail_sync.relay` has `sign_token` and `RelayClient`, for an app that sends through a relay
+  of `dovetail-fastapi`. It has no dependency.
 - The memory stores are for development and tests only. Give `docs`, `notifications`, `feed_log`
   and `fanout` for production with more than one process.
 

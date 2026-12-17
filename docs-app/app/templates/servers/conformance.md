@@ -39,8 +39,8 @@ The server under test must install these hooks:
 
 The Node fixture is `packages/conformance/suite/fixture.ts`. The Rails fixture is
 `ruby/dovetail-rails/conformance/server.rb`. The Django fixture is
-`python/dovetail-django/conformance/`. The FastAPI fixture is
-`python/dovetail-fastapi/conformance/server.py`. Copy one of them for a new server.
+`python/dovetail-django/conformance/`. The FastAPI fixtures are
+`server.py` and `relay_server.py` in `python/dovetail-fastapi/conformance/`. Copy one of them for a new server.
 
 ## In the Dovetail repo
 

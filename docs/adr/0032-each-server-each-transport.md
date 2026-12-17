@@ -105,6 +105,23 @@ its dependency, so an app that does not install the package does not load Socket
 - It has no stores and no settings. A FastAPI app has no ORM and no cache to build them on.
 - It runs the conformance cases with the hooks of the `dovetail-sync` fixture.
 
+**The relay.** `dovetail_fastapi.relay.create_relay` makes a FastAPI app that holds the
+connections for an app that cannot, as a Django project on a WSGI server.
+
+- The relay sends each `authorize` and each `write` to the app, as a POST. The app sends
+  `publish`, `remove` and `notify` to private routes of the relay. One secret guards the two
+  directions.
+- The app signs a token for the user (HMAC-SHA256, in `dovetail_sync.relay`). The relay checks
+  it with the secret, so a connect makes no request to the app. The format is not JWT: the two
+  ends are Dovetail code, and a JWT library is a dependency for the app.
+- The relay keeps each answer of `authorize` for 30 seconds. A doc update needs the write
+  right, so without this each key press of a co-edit is a request to the app.
+- A failure of the app is an error to the client, not a reject. A reject removes the write
+  from the offline queue of the client.
+- `dovetail_sync.relay` uses only the standard library, so the app installs no web framework.
+- The relay is one process, with its stores in memory. A shared store is later work.
+- The conformance suite runs each case against a relay with a WSGI app behind it.
+
 **The order of the work.**
 
 1. Socket.IO on the Node server, and the client transport.

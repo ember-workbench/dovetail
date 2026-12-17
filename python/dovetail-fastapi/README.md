@@ -44,6 +44,25 @@ Each other path goes to the routes of the app.
 - The memory stores are for development and tests only. Give the `Server` the stores `docs`,
   `notifications`, `feed_log` and `fanout` for production with more than one process.
 
+## A relay next to another app
+
+An app on a WSGI server, as a Django project on Gunicorn, cannot hold a connection. Run a relay
+next to it. The relay holds each connection, and the app keeps the data and the rules.
+
+```bash
+pip install 'dovetail-fastapi[relay]'
+export DOVETAIL_UPSTREAM=http://app.internal:8000/dovetail-hooks
+export DOVETAIL_SECRET=<a long random value>
+uvicorn --factory dovetail_fastapi.relay:from_env
+```
+
+- The client connects to `/dovetail` on the relay, with a token that the app signs
+  (`dovetail_sync.relay.sign_token`).
+- The relay sends `POST <upstream>/authorize` and `POST <upstream>/write` to the app.
+- The app sends with `dovetail_sync.relay.RelayClient`, to the private routes under `/relay`.
+- Each request between the two has the header `Authorization: Bearer <secret>`.
+- Run one relay process. Its rooms and its stores are in memory.
+
 Read the [guide](https://ember-workbench.dev/dovetail/guide/servers/fastapi.md) and the
 [security page](https://ember-workbench.dev/dovetail/guide/servers/security.md).
 

@@ -1,7 +1,8 @@
-// The global setup of `pnpm conformance`: it starts the three Python servers on free ports, and
+// The global setup of `pnpm conformance`: it starts the four Python servers on free ports, and
 // stops them at the end. They are the server of python/dovetail-sync/conformance/server.py, the
-// Django project of python/dovetail-django/conformance/ and the FastAPI app of
-// python/dovetail-fastapi/conformance/server.py.
+// Django project of python/dovetail-django/conformance/, the FastAPI app of
+// python/dovetail-fastapi/conformance/server.py, and the relay of
+// python/dovetail-fastapi/conformance/relay_server.py with its WSGI app.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
@@ -15,6 +16,8 @@ declare module 'vitest' {
     djangoUrl: string
     /** The same for the FastAPI app, with the middleware of `dovetail-fastapi`. */
     fastapiUrl: string
+    /** The same for the relay of `dovetail-fastapi`, with a WSGI app behind it. */
+    relayUrl: string
   }
 }
 
@@ -34,13 +37,14 @@ function freePort(): Promise<number> {
 async function start(
   name: string,
   folder: string,
+  script = 'conformance/server.py',
 ): Promise<{ url: string; stop: () => Promise<void> }> {
   const port = await freePort()
   const root = join(import.meta.dirname, '../../../..')
   const cwd = join(root, 'python', folder)
   // The virtual environment is out of the tree, as in python/check.sh.
   const venv = join(root, 'node_modules/.cache/dovetail-python', folder, 'venv')
-  const python = spawn('uv', ['run', '--frozen', 'python', 'conformance/server.py', String(port)], {
+  const python = spawn('uv', ['run', '--frozen', 'python', script, String(port)], {
     cwd,
     env: { ...process.env, UV_PROJECT_ENVIRONMENT: venv },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -74,12 +78,13 @@ export default async function setup(project: TestProject): Promise<() => Promise
     await Promise.all(started.map(server => server.stop()))
   }
   try {
-    for (const [key, name, folder] of [
+    for (const [key, name, folder, script] of [
       ['pythonUrl', 'Python', 'dovetail-sync'],
       ['djangoUrl', 'Django', 'dovetail-django'],
       ['fastapiUrl', 'FastAPI', 'dovetail-fastapi'],
+      ['relayUrl', 'relay', 'dovetail-fastapi', 'conformance/relay_server.py'],
     ] as const) {
-      const server = await start(name, folder)
+      const server = await start(name, folder, script)
       started.push(server)
       project.provide(key, server.url)
     }

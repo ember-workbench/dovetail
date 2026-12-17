@@ -76,6 +76,11 @@ dependencies = [
     { name = "fastapi" },
 ]
 
+[package.optional-dependencies]
+relay = [
+    { name = "httpx2" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "httpx2" },
@@ -88,7 +93,9 @@ dev = [
 requires-dist = [
     { name = "dovetail-sync", extras = ["socketio"], editable = "../dovetail-sync" },
     { name = "fastapi", specifier = ">=0.100" },
+    { name = "httpx2", marker = "extra == 'relay'", specifier = ">=1" },
 ]
+provides-extras = ["relay"]
 
 [package.metadata.requires-dev]
 dev = [

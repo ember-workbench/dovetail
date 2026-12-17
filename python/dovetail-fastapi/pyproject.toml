@@ -14,6 +14,10 @@ keywords = ["fastapi", "starlette", "realtime", "offline", "sync", "crdt", "asgi
 classifiers = ["Framework :: FastAPI"]
 dependencies = ["dovetail-sync[socketio]==2.0.1", "fastapi>=0.100"]
 
+[project.optional-dependencies]
+# The relay sends its requests to the app with httpx2.
+relay = ["httpx2>=1"]
+
 [project.urls]
 Homepage = "https://ember-workbench.dev/dovetail/"
 Source = "https://github.com/joegaudet/dovetail/tree/main/python/dovetail-fastapi"
