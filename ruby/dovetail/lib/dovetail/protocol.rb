@@ -195,16 +195,17 @@ module Dovetail
       end
 
       def relationships(value, path)
-        object(value, path).each do |key, relationship|
-          at = join(path, key)
-          data = object(relationship, at)["data"]
-          if data.is_a?(Array)
-            data.each_with_index { |ref, i| identifier(ref, join(join(at, "data"), i)) }
-          elsif !data.nil?
-            identifier(data, join(at, "data"))
-          end
-          json(relationship, at)
+        object(value, path).each { |key, relationship| relationship_entry(relationship, join(path, key)) }
+      end
+
+      def relationship_entry(relationship, at)
+        data = object(relationship, at)["data"]
+        if data.is_a?(Array)
+          data.each_with_index { |ref, i| identifier(ref, join(join(at, "data"), i)) }
+        elsif !data.nil?
+          identifier(data, join(at, "data"))
         end
+        json(relationship, at)
       end
 
       NOTIFICATION_DATES = { "createdAt" => false, "readAt" => true, "seenAt" => true, "archivedAt" => true }.freeze
