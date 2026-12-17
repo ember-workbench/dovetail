@@ -117,8 +117,10 @@ RUN pip install --no-cache-dir 'dovetail-fastapi[relay]' 'uvicorn[standard]'
 RUN useradd --system relay
 USER relay
 EXPOSE 8000
-HEALTHCHECK --interval=10s --timeout=3s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
-CMD ["uvicorn", "--factory", "dovetail_fastapi.relay:from_env", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=10s --timeout=3s CMD \
+  python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz')"
+CMD ["uvicorn", "--factory", "dovetail_fastapi.relay:from_env", \
+     "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 With Docker Compose, put the relay next to the app. Give the two services the same secret:
