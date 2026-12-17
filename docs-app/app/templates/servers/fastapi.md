@@ -155,6 +155,9 @@ export DOVETAIL_SECRET=<a long random value>
 uvicorn --factory dovetail_fastapi.relay:from_env
 ```
 
+`from_env` also reads `DOVETAIL_AUTHENTICATE`, if it is set: `upstream` makes the relay ask the
+app to check each token. The default is `token`.
+
 Or make the app in code, to give it options:
 
 ```python
@@ -237,6 +240,10 @@ Each other app adds two routes. The relay sends these requests:
 | `POST …/write`        | `{user, session, id, room, op}` | `{"ok": true}`, or `{"ok": false, "status": 422, "errors": []}`. |
 | `POST …/authenticate` | `{token}`                       | `{"user": {…}}` or `{"user": null}`.                             |
 
+An `{"ok": true}` answer can have a `document`: the record as the app saved it, as a JSON:API
+document. The relay then sends that document to the room in place of the write, and gives it to
+the client in the ack.
+
 The relay calls `authenticate` only with `authenticate="upstream"`. Use it when the app must
 check each token, as a session key.
 
@@ -265,6 +272,7 @@ when the relay is down or refuses the message. Send after the transaction commit
 | `authorize_ttl` | `30`        | The seconds that the relay keeps an answer of `authorize`. `0` keeps none. |
 | `path`          | `/dovetail` | The path of the Dovetail routes.                                           |
 | `timeout`       | `5`         | The seconds that the relay waits for the app.                              |
+| `client`        |             | An `httpx2.AsyncClient` for the requests to the app, in place of its own.  |
 | `endpoints`     |             | The options of the endpoints, as `limits` and `socketio`.                  |
 
 Each other option goes to the `Server`, as `docs`, `notifications` and `feed_log`.
