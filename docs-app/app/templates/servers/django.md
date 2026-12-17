@@ -382,6 +382,8 @@ the relay. Your code does not change.
   Django logs the error. A direct call of `publish` raises `RelayError`.
 - The `AUTHENTICATE` hook runs only when the relay starts with `authenticate="upstream"`. Use it
   for a token that the project must check, as a session key.
+  The hook gives a model instance, a dict that is JSON, or `None` to refuse. The relay gets the
+  id of an instance.
 - The relay keeps the notifications in its memory. The `dovetail_notifications` table is not
   used in this mode.
 

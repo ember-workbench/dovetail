@@ -26,7 +26,7 @@ class Threads(socketserver.ThreadingMixIn, wsgiref.simple_server.WSGIServer):
 def main(port: int) -> None:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     os.environ["DOVETAIL_RELAY_URL"] = f"http://127.0.0.1:{port}"
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "conformance.relay_settings")
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "conformance.settings")
 
     import django
     import uvicorn

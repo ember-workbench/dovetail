@@ -1,7 +1,8 @@
 """The Django project of the conformance suite (packages/conformance/README.md).
 
 It uses each part of ``dovetail_django`` that an app with more than one process uses: the
-channel layer, the cache feed log and the notifications in the database.
+channel layer, the cache feed log and the notifications in the database. In the relay mode
+(the end of this file), a relay holds the connections and the project has only the hooks.
 """
 
 import os
@@ -30,3 +31,9 @@ DOVETAIL = {
     "HANDLE_WRITE": "conformance.hooks.handle_write",
     "CHANNEL_LAYER": "default",
 }
+
+# The relay mode (conformance/relay_server.py): a relay holds the connections, so the project
+# has no channel layer.
+if os.environ.get("DOVETAIL_RELAY_URL"):
+    del DOVETAIL["CHANNEL_LAYER"]
+    DOVETAIL["RELAY"] = {"URL": os.environ["DOVETAIL_RELAY_URL"], "SECRET": "conformance"}

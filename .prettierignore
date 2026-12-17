@@ -25,3 +25,6 @@ scripts/workbench-footer/
 docs/site/workbench-footer.css
 docs-app/app/components/workbench-footer.gts
 docs-app/app/styles/workbench-footer.css
+
+# The polish records of skillsaw (not formatted).
+.skillsaw/

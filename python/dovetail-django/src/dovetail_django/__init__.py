@@ -51,17 +51,11 @@ def _user_id(user: Any) -> str:
     return str(user.pk) if hasattr(user, "pk") else str(user)
 
 
-def _relay() -> bool:
-    """True when the settings name a relay: each send then goes through it."""
+async def _async(name: str, *args: Any, **kwargs: Any) -> Any:
     from . import relay
 
-    return relay.setting() is not None
-
-
-async def _async(name: str, *args: Any, **kwargs: Any) -> Any:
-    if _relay():
-        from . import relay
-
+    # With a relay in the settings, each send goes through it.
+    if relay.setting() is not None:
         # The client of the relay blocks, so it runs in a thread.
         return await sync_to_async(relay.send, thread_sensitive=False)(name, *args, **kwargs)
     return await getattr(state.server(), name)(*args, **kwargs)
@@ -76,9 +70,9 @@ def _sync(name: str, *args: Any, **kwargs: Any) -> Any:
         raise RuntimeError(
             f"dovetail_django.{name} is for sync code. Use dovetail_django.a{name} in async code."
         )
-    if _relay():
-        from . import relay
+    from . import relay
 
+    if relay.setting() is not None:
         return relay.send(name, *args, **kwargs)
     method = getattr(state.server(), name)
     loop = state.loop()
