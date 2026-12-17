@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/cli",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Copy the Dovetail components and transports into your Ember app, and update them: shadcn's `add`, for Ember.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
