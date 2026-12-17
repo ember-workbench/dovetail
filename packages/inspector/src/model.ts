@@ -85,20 +85,30 @@ export class InspectorModel implements InspectorSnapshot {
     const connection = sources.connection ?? sources.dovetail?.connection
     const sync = sources.sync ?? sources.dovetail?.sync
     if (connection) this.#follow(connection, sources)
-    if (sync) {
-      this.sync = sync.state
-      this.#stops.push(sync.onChange(state => (this.sync = state)))
+    if (sync) this.#followSync(sync)
+    this.#followPresence(sources.presence ?? [])
+    this.#followDocs(sources.docs ?? [])
+  }
+
+  #followSync(sync: SyncLike): void {
+    this.sync = sync.state
+    this.#stops.push(sync.onChange(state => (this.sync = state)))
+  }
+
+  #followPresence(presence: readonly PresenceLike[]): void {
+    const read = () => {
+      this.presence = presence.map(({ room, presence: p }) => ({ room, peers: p.state.peers }))
     }
-    const presence = sources.presence ?? []
-    const readPresence = () =>
-      (this.presence = presence.map(({ room, presence: p }) => ({ room, peers: p.state.peers })))
-    readPresence()
-    for (const { presence: p } of presence) this.#stops.push(p.subscribe(readPresence))
-    const docs = sources.docs ?? []
-    const readDocs = () =>
-      (this.docs = docs.map(({ room, doc, synced }) => ({ room, doc, synced })))
-    readDocs()
-    for (const doc of docs) this.#stops.push(doc.onSyncChange(readDocs))
+    read()
+    for (const { presence: p } of presence) this.#stops.push(p.subscribe(read))
+  }
+
+  #followDocs(docs: readonly DocLike[]): void {
+    const read = () => {
+      this.docs = docs.map(({ room, doc, synced }) => ({ room, doc, synced }))
+    }
+    read()
+    for (const doc of docs) this.#stops.push(doc.onSyncChange(read))
   }
 
   #follow(connection: Connection, sources: InspectorSources): void {
