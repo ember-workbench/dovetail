@@ -178,4 +178,14 @@ describe('readLinkMessage', () => {
     )
     expect(readLinkMessage({ candidate: null })).toEqual({ candidate: null })
   })
+
+  it('drops a media field that is not an object, and a candidate with no text', () => {
+    expect(readLinkMessage({ media: ['screen'], candidate: { candidate: 4 } })).toEqual({})
+    expect(readLinkMessage({ media: {}, description: { type: 'answer', sdp: 4 } })).toEqual({
+      media: {},
+    })
+    expect(readLinkMessage({ candidate: { candidate: 'c' } })).toEqual({
+      candidate: { candidate: 'c', sdpMid: null, sdpMLineIndex: null },
+    })
+  })
 })
