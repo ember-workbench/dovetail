@@ -1,8 +1,9 @@
-// The global setup of `pnpm conformance`: it starts the four Python servers on free ports, and
+// The global setup of `pnpm conformance`: it starts the five Python servers on free ports, and
 // stops them at the end. They are the server of python/dovetail-sync/conformance/server.py, the
 // Django project of python/dovetail-django/conformance/, the FastAPI app of
-// python/dovetail-fastapi/conformance/server.py, and the relay of
-// python/dovetail-fastapi/conformance/relay_server.py with its WSGI app.
+// python/dovetail-fastapi/conformance/server.py, the relay of
+// python/dovetail-fastapi/conformance/relay_server.py with its WSGI app, and the relay of
+// python/dovetail-django/conformance/relay_server.py with the Django project on a WSGI server.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
@@ -18,6 +19,8 @@ declare module 'vitest' {
     fastapiUrl: string
     /** The same for the relay of `dovetail-fastapi`, with a WSGI app behind it. */
     relayUrl: string
+    /** The same for a relay with the Django project behind it, in the relay mode. */
+    djangoRelayUrl: string
   }
 }
 
@@ -83,6 +86,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
       ['djangoUrl', 'Django', 'dovetail-django'],
       ['fastapiUrl', 'FastAPI', 'dovetail-fastapi'],
       ['relayUrl', 'relay', 'dovetail-fastapi', 'conformance/relay_server.py'],
+      ['djangoRelayUrl', 'Django relay', 'dovetail-django', 'conformance/relay_server.py'],
     ] as const) {
       const server = await start(name, folder, script)
       started.push(server)

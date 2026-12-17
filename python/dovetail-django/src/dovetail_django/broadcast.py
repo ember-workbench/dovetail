@@ -92,7 +92,9 @@ def broadcasts(
                 for room in rooms(instance):
                     dovetail_django.publish(room, made)
 
-            transaction.on_commit(send, using=using)
+            # robust: a send that fails, as with a relay that is down, must not fail the request
+            # of a save that is already in the database. Django logs the error.
+            transaction.on_commit(send, using=using, robust=True)
 
         def deleted(sender: Any, instance: Any, using: str, **_: Any) -> None:
             # After the delete the record has no primary key, so the rooms and the ref are of now.
@@ -105,7 +107,7 @@ def broadcasts(
                 for room in targets:
                     dovetail_django.remove(room, ref)
 
-            transaction.on_commit(send, using=using)
+            transaction.on_commit(send, using=using, robust=True)
 
         post_save.connect(saved, sender=model, weak=False)
         post_delete.connect(deleted, sender=model, weak=False)
@@ -146,7 +148,7 @@ def notifies(*, to: Any, verb: str, actor: Any, target: Any = None) -> Callable[
                 for user in _many(_resolve(instance, to)):
                     dovetail_django.notify(user, **options)
 
-            transaction.on_commit(send, using=using)
+            transaction.on_commit(send, using=using, robust=True)
 
         post_save.connect(saved, sender=model, weak=False)
         return model

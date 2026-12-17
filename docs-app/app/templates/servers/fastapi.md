@@ -119,57 +119,16 @@ token = sign_token({"id": str(user.pk), "name": user.get_full_name()}, settings.
 ```
 
 - The user is a dict with an `id`. The hooks of the app get this dict.
+- In a Django project, `dovetail_django.relay.token_for(user)` reads the secret from the settings.
 - The client can read the token, so put no secret in the user.
 - A token ends after one hour. `ttl=` changes that time, in seconds.
 
 ### Add the hook routes to the app
 
-The relay sends two requests to the app. A Django project needs these views:
+A Django project gets the hook routes, the token and the sends from `dovetail-django`, with
+settings only. Read [A project on a WSGI server](django.md#a-project-on-a-wsgi-server).
 
-```python
-# notes/dovetail_hooks.py
-import hmac
-import json
-
-from django.conf import settings
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
-
-
-def hook(view):
-    """A hook route: a POST with the secret of the relay."""
-
-    @csrf_exempt
-    @require_POST
-    def checked(request):
-        expected = f"Bearer {settings.DOVETAIL_SECRET}".encode()
-        if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected):
-            return JsonResponse({}, status=401)
-        return JsonResponse(view(json.loads(request.body)))
-
-    return checked
-
-
-@hook
-def authorize(body):
-    # body: user, room, action. Only {"allow": True} allows.
-    return {"allow": body["room"] == f"user:{body['user']['id']}"}
-
-
-@hook
-def write(body):
-    # body: user, session, id, room, op. Skip a resend with the same id.
-    return {"ok": True}
-```
-
-```python
-# urls.py
-urlpatterns = [
-    path("dovetail-hooks/authorize", dovetail_hooks.authorize),
-    path("dovetail-hooks/write", dovetail_hooks.write),
-]
-```
+Each other app adds two routes. The relay sends these requests:
 
 | Route                 | Body                            | Answer                                                           |
 | --------------------- | ------------------------------- | ---------------------------------------------------------------- |

@@ -1,6 +1,7 @@
 // The conformance cases against the Python server (`dovetail-sync`), against a Django project
 // (`dovetail-django`), against a FastAPI app and against a relay (`dovetail-fastapi`), over
-// WebSocket, SSE and Socket.IO (ADR 0032). The global setup (server.ts) starts the four servers.
+// WebSocket, SSE and Socket.IO (ADR 0032). The last server is a relay with a Django project on a
+// WSGI server behind it. The global setup (server.ts) starts the five servers.
 import { describe, inject, it } from 'vitest'
 import { SocketIoTransport } from '../../../transport-socketio/src/index.ts'
 import { SseTransport } from '../../../transport-sse/src/index.ts'
@@ -12,6 +13,7 @@ const servers = [
   { name: 'the Django server', url: () => inject('djangoUrl') },
   { name: 'the FastAPI server', url: () => inject('fastapiUrl') },
   { name: 'the FastAPI relay', url: () => inject('relayUrl') },
+  { name: 'the relay of a Django project on WSGI', url: () => inject('djangoRelayUrl') },
 ]
 
 for (const { name, url } of servers) {

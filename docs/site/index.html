@@ -712,17 +712,20 @@
 <span class="line"><span style="color:#FFB757">uvicorn</span><span style="color:#91CBFF"> --factory</span><span style="color:#ADDCFF"> dovetail_fastapi.relay:from_env</span></span></code></pre>
           </div>
           <div>
-            <p class="label-above">The WSGI app</p>
+            <p class="label-above">The Django project, with <code>dovetail-django</code></p>
             <pre
               data-lang="python"
-            ><code><span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_sync.relay </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> RelayClient, sign_token</span></span>
+            ><code><span class="line"><span style="color:#BDC4CC"># settings.py</span></span>
+<span class="line"><span style="color:#91CBFF">DOVETAIL</span><span style="color:#FF9492"> =</span><span style="color:#F0F3F6"> {</span></span>
+<span class="line"><span style="color:#ADDCFF">    "AUTHORIZE"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"notes.live.authorize"</span><span style="color:#F0F3F6">,</span></span>
+<span class="line"><span style="color:#ADDCFF">    "RELAY"</span><span style="color:#F0F3F6">: {</span><span style="color:#ADDCFF">"URL"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"http://relay.internal:8000"</span><span style="color:#F0F3F6">, </span><span style="color:#ADDCFF">"SECRET"</span><span style="color:#F0F3F6">: </span><span style="color:#91CBFF">SECRET</span><span style="color:#F0F3F6">},</span></span>
+<span class="line"><span style="color:#F0F3F6">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#BDC4CC"># urls.py</span></span>
+<span class="line"><span style="color:#F0F3F6">urlpatterns </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> [path(</span><span style="color:#ADDCFF">"dovetail-hooks/"</span><span style="color:#F0F3F6">, include(</span><span style="color:#ADDCFF">"dovetail_django.relay"</span><span style="color:#F0F3F6">))]</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#BDC4CC"># The client gives this token in getToken().</span></span>
-<span class="line"><span style="color:#F0F3F6">token </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> sign_token({</span><span style="color:#ADDCFF">"id"</span><span style="color:#F0F3F6">: </span><span style="color:#91CBFF">str</span><span style="color:#F0F3F6">(user.pk)}, </span><span style="color:#91CBFF">SECRET</span><span style="color:#F0F3F6">)</span></span>
-<span class="line"></span>
-<span class="line"><span style="color:#BDC4CC"># The app sends through the relay.</span></span>
-<span class="line"><span style="color:#F0F3F6">relay </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> RelayClient(</span><span style="color:#ADDCFF">"http://relay.internal:8000"</span><span style="color:#F0F3F6">, </span><span style="color:#91CBFF">SECRET</span><span style="color:#F0F3F6">)</span></span>
-<span class="line"><span style="color:#F0F3F6">relay.publish(</span><span style="color:#ADDCFF">"note:1"</span><span style="color:#F0F3F6">, document)</span></span></code></pre>
+<span class="line"><span style="color:#F0F3F6">token </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> dovetail_django.relay.token_for(request.user)</span></span></code></pre>
           </div>
         </div>
         <h3>Or copy the source in</h3>

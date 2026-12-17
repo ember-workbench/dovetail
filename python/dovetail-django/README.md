@@ -56,6 +56,27 @@ class Comment(models.Model): ...
 `dovetail_django.publish`, `remove` and `notify` send from sync code. `apublish`, `aremove` and
 `anotify` send from async code.
 
+## A project on a WSGI server
+
+A project on Gunicorn cannot hold a connection. Run the relay of
+[`dovetail-fastapi`](https://pypi.org/project/dovetail-fastapi/) next to it:
+
+```python
+# settings.py
+DOVETAIL = {
+    "AUTHORIZE": "notes.live.authorize",
+    "HANDLE_WRITE": "notes.live.handle_write",
+    "RELAY": {"URL": "http://relay.internal:8000", "SECRET": os.environ["DOVETAIL_SECRET"]},
+}
+
+# urls.py
+urlpatterns = [path("dovetail-hooks/", include("dovetail_django.relay"))]
+```
+
+`publish`, `remove`, `notify` and the model decorators then send through the relay.
+`dovetail_django.relay.token_for(user)` signs the token of the client. The hooks get the user as
+the dict of the token.
+
 ## More than one process
 
 Install `dovetail-django[channels]` and a shared channel layer, and set

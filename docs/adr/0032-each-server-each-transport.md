@@ -122,6 +122,22 @@ connections for an app that cannot, as a Django project on a WSGI server.
 - The relay is one process, with its stores in memory. A shared store is later work.
 - The conformance suite runs each case against a relay with a WSGI app behind it.
 
+**The relay mode of the Django package.** `settings.DOVETAIL["RELAY"]` names a relay, and
+`dovetail_django.relay` has the Django side.
+
+- Its URL module has the hook routes. They call the hooks of the settings, so a project keeps
+  one set of hooks for the two modes. A hook gets the user as the dict of the token.
+- `publish`, `remove`, `notify` and the model decorators send through the relay. The code of a
+  project does not change when it moves between the modes.
+- Without an `AUTHORIZE` hook, the route refuses. In a process the server allows and warns, but
+  the relay cannot see that a hook is absent.
+- The decorators send with `on_commit(robust=True)`. A send that fails does not fail the request
+  of a save that is in the database.
+- The relay keeps the notifications in its memory. A store that the relay reads from the
+  project is later work.
+- The conformance suite runs each case against a relay with the Django project on a WSGI
+  server behind it.
+
 **The order of the work.**
 
 1. Socket.IO on the Node server, and the client transport.

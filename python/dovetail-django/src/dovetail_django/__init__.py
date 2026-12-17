@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 
 from . import state
 from .broadcast import broadcasts, notifies
@@ -51,6 +51,22 @@ def _user_id(user: Any) -> str:
     return str(user.pk) if hasattr(user, "pk") else str(user)
 
 
+def _relay() -> bool:
+    """True when the settings name a relay: each send then goes through it."""
+    from . import relay
+
+    return relay.setting() is not None
+
+
+async def _async(name: str, *args: Any, **kwargs: Any) -> Any:
+    if _relay():
+        from . import relay
+
+        # The client of the relay blocks, so it runs in a thread.
+        return await sync_to_async(relay.send, thread_sensitive=False)(name, *args, **kwargs)
+    return await getattr(state.server(), name)(*args, **kwargs)
+
+
 def _sync(name: str, *args: Any, **kwargs: Any) -> Any:
     try:
         asyncio.get_running_loop()
@@ -60,6 +76,10 @@ def _sync(name: str, *args: Any, **kwargs: Any) -> Any:
         raise RuntimeError(
             f"dovetail_django.{name} is for sync code. Use dovetail_django.a{name} in async code."
         )
+    if _relay():
+        from . import relay
+
+        return relay.send(name, *args, **kwargs)
     method = getattr(state.server(), name)
     loop = state.loop()
     # The connections of this process are in one event loop, and their queues are not safe for
@@ -89,14 +109,14 @@ def notify(user: Any, **options: Any) -> dict[str, Any]:
 
 async def apublish(room: str, document: dict[str, Any]) -> str:
     """``publish`` for async code."""
-    return await state.server().publish(room, document)
+    return await _async("publish", room, document)
 
 
 async def aremove(room: str, ref: dict[str, str]) -> str:
     """``remove`` for async code."""
-    return await state.server().remove(room, ref)
+    return await _async("remove", room, ref)
 
 
 async def anotify(user: Any, **options: Any) -> dict[str, Any]:
     """``notify`` for async code."""
-    return await state.server().notify(_user_id(user), **options)
+    return await _async("notify", _user_id(user), **options)

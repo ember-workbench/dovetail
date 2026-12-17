@@ -31,7 +31,7 @@ python manage.py migrate
 ```
 
 Dovetail needs an ASGI server, as Uvicorn, Daphne or Hypercorn. For a project that stays on a
-WSGI server, run a [relay](fastapi.md#a-relay-next-to-another-app) next to it. Wrap the ASGI app of the project:
+WSGI server, read [A project on a WSGI server](#a-project-on-a-wsgi-server). Wrap the ASGI app of the project:
 
 ```python
 # asgi.py
@@ -281,6 +281,71 @@ the start when the capacity is below 1000.
 
 A HTTP long-polling session of Socket.IO must go to one process. Use sticky sessions, or set
 `transports: ['websocket']` in the options of `SocketIoTransport`.
+
+## A project on a WSGI server
+
+A project on a WSGI server, as Gunicorn, cannot hold a connection. Run the
+[relay of `dovetail-fastapi`](fastapi.md#a-relay-next-to-another-app) next to it. The relay
+holds each connection. The project keeps the hooks, the models and the rules, and it does not
+change its server.
+
+Name the relay in the settings, and add the hook routes:
+
+```python
+# settings.py
+DOVETAIL = {
+    "AUTHORIZE": "notes.live.authorize",
+    "HANDLE_WRITE": "notes.live.handle_write",
+    "RELAY": {"URL": "http://relay.internal:8000", "SECRET": os.environ["DOVETAIL_SECRET"]},
+}
+```
+
+```python
+# urls.py
+urlpatterns = [
+    # ...
+    path("dovetail-hooks/", include("dovetail_django.relay")),
+]
+```
+
+Start the relay with the address of these routes and the same secret:
+
+```bash
+pip install 'dovetail-fastapi[relay]'
+export DOVETAIL_UPSTREAM=http://app.internal:8000/dovetail-hooks
+export DOVETAIL_SECRET=<a long random value>
+uvicorn --factory dovetail_fastapi.relay:from_env
+```
+
+Give the client a token. The relay checks it with the secret, so a connect makes no request to
+the project:
+
+```python
+from dovetail_django import relay
+
+token = relay.token_for(request.user, firm_id=request.firm.id)
+```
+
+- `token_for` takes a model instance or a dict with an `id`. Each keyword is a claim.
+- A hook gets the user as the dict of the token: `{"id": "7", "firm_id": 3}`. Load the record
+  in the hook when the rule needs it.
+- The client can read the token, so put no secret in a claim.
+- Without an `AUTHORIZE` hook, the hook route refuses each join and each write.
+
+With the `RELAY` setting, `publish`, `remove`, `notify` and the model decorators send through
+the relay. Your code does not change.
+
+- The hook routes need the header `Authorization: Bearer <secret>`. They refuse each request
+  when the `RELAY` setting is absent.
+- A sync hook runs in the thread of the request, so it can use the ORM.
+- A decorator sends after the commit. When the relay is down, the save is not affected, and
+  Django logs the error. A direct call of `publish` raises `RelayError`.
+- The `AUTHENTICATE` hook runs only when the relay starts with `authenticate="upstream"`. Use it
+  for a token that the project must check, as a session key.
+- The relay keeps the notifications in its memory. The `dovetail_notifications` table is not
+  used in this mode.
+
+Read [the limits of a relay](fastapi.md#the-limits-of-a-relay) before production.
 
 ## The known limits
 

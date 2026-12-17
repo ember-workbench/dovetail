@@ -43,7 +43,8 @@ A case can only send and expect messages. So the server under test must install 
 The Node fixture is `suite/fixture.ts`. The Rails fixture is
 `ruby/dovetail-rails/conformance/server.rb`. The Python fixtures are
 `python/dovetail-sync/conformance/server.py`, `python/dovetail-django/conformance/` and
-`python/dovetail-fastapi/conformance/server.py`.
+`python/dovetail-fastapi/conformance/server.py`. Each of the last two folders also has a
+`relay_server.py`: a relay with a WSGI app behind it.
 
 ## In this repo
 

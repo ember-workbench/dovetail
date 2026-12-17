@@ -58,7 +58,8 @@ uvicorn --factory dovetail_fastapi.relay:from_env
 
 - The client connects to `/dovetail` on the relay, with a token that the app signs
   (`dovetail_sync.relay.sign_token`).
-- The relay sends `POST <upstream>/authorize` and `POST <upstream>/write` to the app.
+- The relay sends `POST <upstream>/authorize` and `POST <upstream>/write` to the app. A Django
+  project gets these routes from `dovetail_django.relay`.
 - The app sends with `dovetail_sync.relay.RelayClient`, to the private routes under `/relay`.
 - Each request between the two has the header `Authorization: Bearer <secret>`.
 - Run one relay process. Its rooms and its stores are in memory.

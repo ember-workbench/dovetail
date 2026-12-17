@@ -1,5 +1,5 @@
 from django.http import HttpResponse
-from django.urls import path
+from django.urls import include, path
 
 import dovetail_django
 
@@ -10,4 +10,4 @@ def publish(request):
     return HttpResponse(cursor)
 
 
-urlpatterns = [path("publish", publish)]
+urlpatterns = [path("publish", publish), path("dovetail-hooks/", include("dovetail_django.relay"))]
