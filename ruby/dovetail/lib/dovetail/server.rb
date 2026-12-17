@@ -109,6 +109,7 @@ module Dovetail
 
     attr_reader :limits, :notifications
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def initialize(authenticate: nil, authorize: nil, handle_write: nil, docs: MemoryDocPersistence.new,
                    merge_updates: nil, notifications: MemoryNotificationStore.new, limits: {},
                    awareness_timeout: 30, clock: -> { Time.now }, fanout: LocalFanout.new,
@@ -116,9 +117,7 @@ module Dovetail
                    validate_update: nil, authorize_awareness: nil, on_warning: ->(message) { warn(message) })
       @validate_update = validate_update
       @authorize_awareness = authorize_awareness
-      if authenticate && !authorize
-        on_warning.call("dovetail: the server has no authorize hook, so each user can join and write each room.")
-      end
+      warn_without_authorize(authenticate, authorize, on_warning)
       @authenticate = authenticate
       @allow_anonymous = allow_anonymous
       @authorize = authorize
@@ -136,6 +135,13 @@ module Dovetail
       @awareness = {}
       @lock = Mutex.new
     end
+
+    def warn_without_authorize(authenticate, authorize, on_warning)
+      return unless authenticate && !authorize
+
+      on_warning.call("dovetail: the server has no authorize hook, so each user can join and write each room.")
+    end
+    private :warn_without_authorize
 
     # Serves one connection.
     def connect(sink) = Session.new(self, sink)
@@ -297,24 +303,33 @@ module Dovetail
       case message["type"]
       when "ping" then session.send_message("type" => "pong", "ref" => message["id"])
       when "join" then join(session, message)
-      when "leave"
-        leave(session, message["room"])
-        session.send_message("type" => "ack", "ref" => message["id"])
+      when "leave" then leave_message(session, message)
       when "write" then write(session, message)
       when "doc-update"
         store_update(session, message["room"], message["doc"], message["update"])
-      when "doc-sync"
-        if message["step"] == 2
-          store_update(session, message["room"], message["doc"], message["update"])
-        else
-          joined!(session, message["room"])
-          sync(session, message["room"], message["doc"])
-        end
-      when "awareness"
-        joined!(session, message["room"])
-        state = message["state"]
-        awareness(session, message["room"], state.nil? ? nil : check_awareness(session, message["room"], state))
+      when "doc-sync" then doc_sync(session, message)
+      when "awareness" then awareness_message(session, message)
       end
+    end
+
+    def leave_message(session, message)
+      leave(session, message["room"])
+      session.send_message("type" => "ack", "ref" => message["id"])
+    end
+
+    def doc_sync(session, message)
+      if message["step"] == 2
+        store_update(session, message["room"], message["doc"], message["update"])
+      else
+        joined!(session, message["room"])
+        sync(session, message["room"], message["doc"])
+      end
+    end
+
+    def awareness_message(session, message)
+      joined!(session, message["room"])
+      state = message["state"]
+      awareness(session, message["room"], state.nil? ? nil : check_awareness(session, message["room"], state))
     end
 
     def hello(session, message)
