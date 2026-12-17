@@ -12,6 +12,8 @@ export type {
   WriteContext,
   WriteResult,
 } from './server'
+export { turnCredentials } from './turn'
+export type { TurnCredentialOptions } from './turn'
 export { MemoryDocPersistence, MemoryNotificationStore, TooLargeError } from './stores'
 export type {
   DocPersistence,

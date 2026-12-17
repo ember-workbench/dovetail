@@ -4,7 +4,7 @@
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
-    ["GitHub", "https://github.com/joegaudet/dovetail"],
+    ["GitHub", "https://github.com/ember-workbench/dovetail"],
     ["llms.txt", "llms.txt"]
   ],
   "targets": [

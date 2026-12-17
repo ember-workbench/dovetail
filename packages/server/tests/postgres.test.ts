@@ -7,7 +7,7 @@ import { userRoom } from '@dovetail-ts/protocol'
 import type { ClientTransport, ServerMessage, StoreOp } from '@dovetail-ts/protocol'
 import { FakeHub } from '../../test-support/src/index.ts'
 import { createDovetailServer } from '../src/index.ts'
-import type { BusMessage, DovetailServer } from '../src/index.ts'
+import type { BusMessage, DovetailServer, DovetailServerOptions } from '../src/index.ts'
 import {
   POSTGRES_SCHEMA,
   PostgresDocPersistence,
@@ -201,7 +201,7 @@ describe('PostgresServerBus', () => {
 })
 
 /** A client of a fake hub that keeps each message in a queue. */
-async function client(hub: FakeHub, token: string) {
+async function client(hub: FakeHub, token: string, versions = [1]) {
   const transport: ClientTransport = hub.connect()
   const inbox: ServerMessage[] = []
   const waiters: ((m: ServerMessage) => void)[] = []
@@ -218,9 +218,10 @@ async function client(hub: FakeHub, token: string) {
       waiters.push(resolve)
       setTimeout(() => reject(new Error('no message')), 1000)
     })
-  transport.send({ type: 'hello', versions: [1], token })
-  await next()
-  return { send: transport.send.bind(transport), next }
+  transport.send({ type: 'hello', versions, token })
+  const welcome = await next()
+  const session = welcome.type === 'welcome' ? welcome.session : ''
+  return { send: transport.send.bind(transport), next, session }
 }
 
 describe('two servers on Postgres', () => {
@@ -231,7 +232,7 @@ describe('two servers on Postgres', () => {
     for (const bus of buses.splice(0)) await bus.close()
   })
 
-  async function instance() {
+  async function instance(options: DovetailServerOptions = {}) {
     const bus = await PostgresServerBus.open({ db, listener: db, maxPayload: 400 })
     buses.push(bus)
     const server = createDovetailServer({
@@ -240,6 +241,7 @@ describe('two servers on Postgres', () => {
       docs: new PostgresDocPersistence(db),
       notifications: new PostgresNotificationStore(db),
       bus,
+      ...options,
     })
     servers.push(server)
     const hub = new FakeHub()
@@ -278,6 +280,28 @@ describe('two servers on Postgres', () => {
     })
     expect(await tab.next()).toMatchObject({ type: 'feed', room: userRoom('bo') })
     expect(await b.server.notifications.unreadCount('bo')).toBe(1)
+  })
+
+  it('sends a large signal to its target on the other server (ADR 0033)', async () => {
+    await empty()
+    const a = await instance({ signals: true })
+    const b = await instance({ signals: true })
+    const onA = await client(a.hub, 'ana', [1, 2])
+    const onB = await client(b.hub, 'bo', [1, 2])
+    for (const c of [onA, onB]) {
+      c.send({ type: 'join', id: 'j', room: 'meet:1' })
+      await c.next()
+    }
+    // Over `maxPayload`: the signal goes through the table, as a large doc update does.
+    const data = { description: { type: 'offer', sdp: 'v=0\r\n'.repeat(200) } }
+    onA.send({ type: 'signal', id: 'g1', room: 'meet:1', to: onB.session, data })
+    expect(await onB.next()).toEqual({
+      type: 'signal',
+      room: 'meet:1',
+      from: onA.session,
+      user: { id: 'ana' },
+      data,
+    })
   })
 })
 

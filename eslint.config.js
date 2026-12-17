@@ -4,7 +4,7 @@ import ember from 'eslint-plugin-ember/recommended'
 import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
-// The Ember packages and apps. The other packages are plain TypeScript (CLAUDE.md).
+// The Ember packages and apps. The other packages are plain TypeScript (AGENTS.md).
 const emberFiles = [
   'packages/ember/**',
   'packages/notifications/**',
@@ -28,6 +28,8 @@ export default tseslint.config(
       // scripts/workbench-footer.test.mjs.
       'scripts/workbench-footer/**',
       'docs-app/app/components/workbench-footer.gts',
+      // The Ember Workbench "Works on" kit: a copy, checked by scripts/workbench-works-on.test.mjs.
+      'scripts/workbench-works-on/**',
       // The registry of the CLI: copies of the add-on source, built by packages/cli.
       'packages/cli/registry/**',
       'test-app/config/**',

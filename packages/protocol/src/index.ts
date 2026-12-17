@@ -10,6 +10,7 @@ export type {
   ErrorMessage,
   FeedMessage,
   HelloMessage,
+  IceServer,
   JoinMessage,
   JsonApiDocument,
   JsonApiError,
@@ -24,6 +25,7 @@ export type {
   Resource,
   ResourceIdentifier,
   ServerMessage,
+  SignalMessage,
   StoreOp,
   WelcomeMessage,
   WriteMessage,
@@ -33,4 +35,4 @@ export type { NotificationAttributes, NotificationResource } from './notificatio
 export { DEFAULT_LIMITS, parseMessage } from './parse'
 export type { Limits, ParseError, ParseOptions, ParseResult } from './parse'
 export type { ClientTransport, CloseInfo, ServerTransport, Transport } from './transport'
-export { PROTOCOL_VERSION, SUPPORTED_VERSIONS, negotiateVersion } from './version'
+export { PROTOCOL_VERSION, SIGNAL_VERSION, SUPPORTED_VERSIONS, negotiateVersion } from './version'

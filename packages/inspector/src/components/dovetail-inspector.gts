@@ -1,5 +1,6 @@
 import Component from '@glimmer/component'
 import type Owner from '@ember/owner'
+import type { TOC } from '@ember/component/template-only'
 import { registerDestructor } from '@ember/destroyable'
 import { Badge, Card } from '@ember-joinery/ember'
 import type { Connection, LedgerError, PresencePeer } from '@dovetail-ts/core'
@@ -7,6 +8,8 @@ import { InspectorModel } from '../model.ts'
 import type {
   DocLike,
   InspectorSnapshot,
+  InspectorDoc,
+  InspectorRoom,
   InspectorSources,
   PresenceLike,
   SyncLike,
@@ -45,13 +48,110 @@ function describeRefusal(refusal: Pick<LedgerError, 'op' | 'status' | 'errors'>)
 }
 
 /** `note:1 @ 3 (2 holders)`, or `note:1 (1 holder)` with no cursor. */
-const roomText = (room: string, cursor: string | undefined, holders: number) =>
-  `${cursor === undefined ? room : `${room} @ ${cursor}`} (${holders} ${holders === 1 ? 'holder' : 'holders'})`
+const roomText = (r: InspectorRoom) =>
+  `${r.cursor === undefined ? r.room : `${r.room} @ ${r.cursor}`} (${r.holders} ${r.holders === 1 ? 'holder' : 'holders'})`
 
 const peerText = (room: string, peer: PresencePeer) => `${room}: ${peer.user.name} (${peer.status})`
 
-const docText = (room: string, doc: string, synced: boolean) =>
-  `${room} ${doc}: ${synced ? 'synced' : 'syncing'}`
+const docText = (d: InspectorDoc) => `${d.room} ${d.doc}: ${d.synced ? 'synced' : 'syncing'}`
+
+interface PanelSignature {
+  Args: { view: InspectorSnapshot }
+}
+
+interface ConnectionSignature {
+  Args: { view: InspectorSnapshot; state: string }
+}
+
+const ConnectionCard = <template>
+  <Card @size='sm' as |c|>
+    <c.Header>
+      <c.Title>Connection</c.Title>
+      <c.Action><Badge @variant='outline'>{{@state}}</Badge></c.Action>
+    </c.Header>
+    <c.Content>
+      {{#if @view.connection}}
+        <p>Attempt
+          {{@view.connection.attempt}}{{#if @view.connection.session}}, session
+            {{@view.connection.session}}{{/if}}</p>
+      {{/if}}
+      <h3>Transitions</h3>
+      <ol>
+        {{#each @view.history as |t|}}
+          <li data-test-dovetail-inspector-transition>{{t.event}}: {{t.from}} → {{t.to}}</li>
+        {{else}}
+          <li>None</li>
+        {{/each}}
+      </ol>
+      <h3>Rooms</h3>
+      <ul>
+        {{#each @view.rooms as |r|}}
+          <li data-test-dovetail-inspector-room data-holders={{r.holders}}>{{roomText r}}</li>
+        {{else}}
+          <li>None</li>
+        {{/each}}
+      </ul>
+    </c.Content>
+  </Card>
+</template> satisfies TOC<ConnectionSignature>
+
+const QueueCard = <template>
+  <Card @size='sm' as |c|>
+    <c.Header>
+      <c.Title>Queue</c.Title>
+      <c.Action><Badge @variant='secondary'>{{if @view.sync @view.sync.queued 0}}
+          queued</Badge></c.Action>
+    </c.Header>
+    <c.Content>
+      <h3>Dead letters</h3>
+      <ul>
+        {{#each @view.sync.deadLetters as |letter|}}
+          <li data-test-dovetail-inspector-dead-letter>{{describeRefusal letter}}</li>
+        {{else}}
+          <li>None</li>
+        {{/each}}
+      </ul>
+      <h3>Ledger errors</h3>
+      <ul>
+        {{#each @view.sync.errors as |error|}}
+          <li data-test-dovetail-inspector-error>{{describeRefusal error}}</li>
+        {{else}}
+          <li>None</li>
+        {{/each}}
+      </ul>
+    </c.Content>
+  </Card>
+</template> satisfies TOC<PanelSignature>
+
+const PresenceCard = <template>
+  <Card @size='sm' as |c|>
+    <c.Header><c.Title>Presence</c.Title></c.Header>
+    <c.Content>
+      <ul>
+        {{#each @view.presence as |p|}}
+          {{#each p.peers as |peer|}}
+            <li data-test-dovetail-inspector-peer>{{peerText p.room peer}}</li>
+          {{/each}}
+        {{/each}}
+      </ul>
+    </c.Content>
+  </Card>
+</template> satisfies TOC<PanelSignature>
+
+const DocumentsCard = <template>
+  <Card @size='sm' as |c|>
+    <c.Header><c.Title>Documents</c.Title></c.Header>
+    <c.Content>
+      <ul>
+        {{#each @view.docs as |d|}}
+          <li data-test-dovetail-inspector-doc>{{docText d}}</li>
+        {{else}}
+          <li>None</li>
+        {{/each}}
+      </ul>
+    </c.Content>
+  </Card>
+</template> satisfies TOC<PanelSignature>
 
 /**
  * A development panel for Dovetail: the connection state and its transitions, the rooms, the
@@ -86,88 +186,10 @@ export default class DovetailInspector extends Component<DovetailInspectorSignat
       style='display: grid; gap: 0.75rem'
       ...attributes
     >
-      <Card @size='sm' as |c|>
-        <c.Header>
-          <c.Title>Connection</c.Title>
-          <c.Action><Badge @variant='outline'>{{this.state}}</Badge></c.Action>
-        </c.Header>
-        <c.Content>
-          {{#if this.view.connection}}
-            <p>Attempt
-              {{this.view.connection.attempt}}{{#if this.view.connection.session}}, session
-                {{this.view.connection.session}}{{/if}}</p>
-          {{/if}}
-          <h3>Transitions</h3>
-          <ol>
-            {{#each this.view.history as |t|}}
-              <li data-test-dovetail-inspector-transition>{{t.event}}: {{t.from}} → {{t.to}}</li>
-            {{else}}
-              <li>None</li>
-            {{/each}}
-          </ol>
-          <h3>Rooms</h3>
-          <ul>
-            {{#each this.view.rooms as |r|}}
-              <li data-test-dovetail-inspector-room data-holders={{r.holders}}>{{roomText
-                  r.room
-                  r.cursor
-                  r.holders
-                }}</li>
-            {{else}}
-              <li>None</li>
-            {{/each}}
-          </ul>
-        </c.Content>
-      </Card>
-      <Card @size='sm' as |c|>
-        <c.Header>
-          <c.Title>Queue</c.Title>
-          <c.Action><Badge @variant='secondary'>{{if this.view.sync this.view.sync.queued 0}}
-              queued</Badge></c.Action>
-        </c.Header>
-        <c.Content>
-          <h3>Dead letters</h3>
-          <ul>
-            {{#each this.view.sync.deadLetters as |letter|}}
-              <li data-test-dovetail-inspector-dead-letter>{{describeRefusal letter}}</li>
-            {{else}}
-              <li>None</li>
-            {{/each}}
-          </ul>
-          <h3>Ledger errors</h3>
-          <ul>
-            {{#each this.view.sync.errors as |error|}}
-              <li data-test-dovetail-inspector-error>{{describeRefusal error}}</li>
-            {{else}}
-              <li>None</li>
-            {{/each}}
-          </ul>
-        </c.Content>
-      </Card>
-      <Card @size='sm' as |c|>
-        <c.Header><c.Title>Presence</c.Title></c.Header>
-        <c.Content>
-          <ul>
-            {{#each this.view.presence as |p|}}
-              {{#each p.peers as |peer|}}
-                <li data-test-dovetail-inspector-peer>{{peerText p.room peer}}</li>
-              {{/each}}
-            {{/each}}
-          </ul>
-        </c.Content>
-      </Card>
-      <Card @size='sm' as |c|>
-        <c.Header><c.Title>Documents</c.Title></c.Header>
-        <c.Content>
-          <ul>
-            {{#each this.view.docs as |d|}}
-              <li data-test-dovetail-inspector-doc>{{docText d.room d.doc d.synced}}</li>
-            {{else}}
-              <li>None</li>
-            {{/each}}
-          </ul>
-        </c.Content>
-      </Card>
+      <ConnectionCard @view={{this.view}} @state={{this.state}} />
+      <QueueCard @view={{this.view}} />
+      <PresenceCard @view={{this.view}} />
+      <DocumentsCard @view={{this.view}} />
     </section>
   </template>
 }

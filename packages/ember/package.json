@@ -1,16 +1,16 @@
 {
   "name": "@dovetail-ts/ember",
-  "version": "2.1.0",
+  "version": "2.3.1",
   "description": "Dovetail for Ember: services, resources and the Joinery-based presence and status components.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/ember"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "ember-addon",
     "ember",

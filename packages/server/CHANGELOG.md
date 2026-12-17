@@ -1,5 +1,36 @@
 # @dovetail-ts/server
 
+## 2.3.1
+
+### Patch Changes
+
+- @dovetail-ts/protocol@2.3.1
+
+## 2.3.0
+
+### Minor Changes
+
+- f755bb5: A server with a bus sends a signal to a session on another server of the app as a `signal` bus
+  message (ADR 0033). The server of the sender makes the checks, and the server of the target gives
+  the signal only to a session of version 2 in the room. `PostgresServerBus` carries it with no
+  change. Update all the servers of an app before you turn `signals` on.
+- f755bb5: Add the `signal` frame (protocol version 2, ADR 0033). A server speaks version 2 only with the
+  new `signals` option, and relays a signal to one peer in the same room. The new `iceServers`
+  option puts STUN and TURN servers in `welcome`, and `turnCredentials` makes TURN REST
+  credentials. `Connection` gets `signal`, `canSignal` and `iceServers`. The conformance package
+  gets `signalCases()`.
+
+### Patch Changes
+
+- Updated dependencies [f755bb5]
+  - @dovetail-ts/protocol@2.3.0
+
+## 2.2.0
+
+### Patch Changes
+
+- @dovetail-ts/protocol@2.2.0
+
 ## 2.1.0
 
 ### Minor Changes

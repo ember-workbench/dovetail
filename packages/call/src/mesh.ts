@@ -1,0 +1,273 @@
+// The mesh transport: one peer connection to each other peer of the call, up to 4 people
+// (DEC-4). A larger meeting needs a media server, which the app adds with its own
+// `CallTransport` (LiveKit in Inlay).
+import type { JsonObject } from '@dovetail-ts/protocol'
+import { PeerLink } from './peer-link'
+import type { LinkState, RemoteTrack } from './peer-link'
+import type {
+  IceServerConfig,
+  MediaStreamLike,
+  MediaTrackLike,
+  PeerConnectionFactory,
+  Roster,
+  Signaling,
+  StreamFactory,
+  TrackKind,
+} from './types'
+
+/** The state of a transport. */
+export type TransportState = 'idle' | 'joining' | 'joined' | 'full' | 'unavailable' | 'left'
+
+/** One other peer of the call, and the state of the connection to it. */
+export interface CallPeer {
+  peer: string
+  session: string
+  state: LinkState
+}
+
+/** What a call transport does. `MeshTransport` implements it. */
+export interface CallTransport {
+  readonly state: TransportState
+  /** Why the transport is `unavailable`. */
+  readonly error: string | undefined
+  /** True when the signal path works now. */
+  readonly ready: boolean
+  readonly peers: readonly CallPeer[]
+  readonly remoteTracks: readonly RemoteTrack[]
+  join(): void
+  leave(): void
+  /** Sends a local track to each peer. A second track of the same kind replaces the first. */
+  publish(kind: TrackKind, track: MediaTrackLike): void
+  unpublish(kind: TrackKind): void
+  /** Calls `listener` at each change. Returns a function that stops it. */
+  subscribe(listener: () => void): () => void
+}
+
+/** The timers that the transport uses. */
+interface Timers {
+  setTimeout(run: () => void, ms: number): unknown
+  clearTimeout(id: unknown): void
+}
+
+export interface MeshTransportOptions {
+  signaling: Signaling
+  roster: Roster
+  /** The id of the call. Signals of another call are ignored. */
+  call: string
+  /** The peer id of this client. */
+  peer: string
+  /**
+   * The ICE servers of each new peer connection, or a function that gives them (for example
+   * `() => connection.iceServers`). There is no default STUN or TURN server (DEC-7): with none,
+   * WebRTC uses host candidates only.
+   */
+  iceServers?: IceServerConfig[] | (() => IceServerConfig[] | undefined)
+  /** The number of people in a call, with this client. Default 4. */
+  maxPeers?: number
+  /**
+   * The time in ms that a link stays after its peer goes from the roster. A peer that reconnects
+   * comes back with a new session and the same peer id, and keeps its link. Default 10 000.
+   */
+  leaveGrace?: number
+  createPeerConnection?: PeerConnectionFactory
+  createStream?: StreamFactory
+  clock?: Timers
+  onError?(error: unknown): void
+}
+
+interface Entry {
+  link: PeerLink
+  session: string
+  /** The timer of the removal of a peer that is not in the roster. */
+  leaving: unknown
+}
+
+const browserPeerConnection: PeerConnectionFactory = config => new RTCPeerConnection(config)
+const browserStream: StreamFactory = () => new MediaStream()
+
+/** A call transport with one peer connection to each other peer. */
+export class MeshTransport implements CallTransport {
+  readonly maxPeers: number
+  #state: TransportState = 'idle'
+  #error: string | undefined
+  readonly #options: MeshTransportOptions
+  readonly #clock: Timers
+  readonly #links = new Map<string, Entry>()
+  readonly #local = new Map<TrackKind, { track: MediaTrackLike; stream: MediaStreamLike }>()
+  readonly #listeners = new Set<() => void>()
+  #stops: (() => void)[] = []
+
+  constructor(options: MeshTransportOptions) {
+    this.#options = options
+    this.#clock = options.clock ?? globalThis
+    this.maxPeers = options.maxPeers ?? 4
+  }
+
+  get state(): TransportState {
+    return this.#state
+  }
+
+  get error(): string | undefined {
+    return this.#error
+  }
+
+  get ready(): boolean {
+    return this.#options.signaling.ready
+  }
+
+  get peers(): CallPeer[] {
+    return [...this.#links.values()].map(({ link, session }) => ({
+      peer: link.remote,
+      session,
+      state: link.state,
+    }))
+  }
+
+  get remoteTracks(): RemoteTrack[] {
+    return [...this.#links.values()].flatMap(({ link }) => link.remoteTracks)
+  }
+
+  /** The link to a peer, or undefined. For tests and tools. */
+  link(peer: string): PeerLink | undefined {
+    return this.#links.get(peer)?.link
+  }
+
+  join(): void {
+    if (this.#state !== 'idle') return
+    this.#state = 'joining'
+    const { signaling, roster } = this.#options
+    this.#stops = [
+      signaling.onChange(() => this.#update()),
+      signaling.subscribe((from, data) => this.#signal(from, data)),
+      roster.subscribe(() => this.#update()),
+    ]
+    this.#update()
+  }
+
+  leave(): void {
+    if (this.#state === 'left') return
+    this.#state = 'left'
+    for (const stop of this.#stops.splice(0)) stop()
+    for (const peer of [...this.#links.keys()]) this.#remove(peer)
+    this.#emit()
+  }
+
+  publish(kind: TrackKind, track: MediaTrackLike): void {
+    const old = this.#local.get(kind)
+    const stream = old?.stream ?? (this.#options.createStream ?? browserStream)()
+    this.#local.set(kind, { track, stream })
+    for (const { link } of this.#links.values()) link.publish(kind, track, stream)
+    this.#emit()
+  }
+
+  unpublish(kind: TrackKind): void {
+    if (!this.#local.delete(kind)) return
+    for (const { link } of this.#links.values()) link.unpublish(kind)
+    this.#emit()
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
+  /** Makes the links of the roster, and removes the links of the peers that left. */
+  #update(): void {
+    if (this.#state === 'idle' || this.#state === 'left') return
+    const { signaling, roster } = this.#options
+    if (signaling.unavailable !== undefined) {
+      this.#state = 'unavailable'
+      this.#error = signaling.unavailable
+      this.#emit()
+      return
+    }
+    const entries = roster.entries
+    this.#state =
+      entries.length + 1 > this.maxPeers ? 'full' : signaling.ready ? 'joined' : 'joining'
+    this.#syncPresent(entries, signaling.ready)
+    this.#scheduleLeaves(new Set(entries.map(entry => entry.peer)))
+    this.#emit()
+  }
+
+  /** Updates the links of the peers in the roster, and makes a link for a new peer. */
+  #syncPresent(entries: readonly { peer: string; session: string }[], ready: boolean): void {
+    for (const entry of entries) {
+      const found = this.#links.get(entry.peer)
+      if (found) {
+        found.session = entry.session
+        this.#clock.clearTimeout(found.leaving)
+        found.leaving = undefined
+      } else if (ready) {
+        this.#add(entry.peer, entry.session)
+      }
+    }
+  }
+
+  /** Starts the leave timer of each link whose peer is not in the roster. */
+  #scheduleLeaves(present: ReadonlySet<string>): void {
+    for (const [peer, entry] of this.#links) {
+      if (present.has(peer) || entry.leaving !== undefined) continue
+      entry.leaving = this.#clock.setTimeout(
+        () => this.#remove(peer),
+        this.#options.leaveGrace ?? 10_000,
+      )
+    }
+  }
+
+  /** A signal of another peer. It can come before the roster shows the peer. */
+  #signal(from: string, data: JsonObject): void {
+    if (this.#state !== 'joining' && this.#state !== 'joined' && this.#state !== 'full') return
+    const { call, from: peer, to } = data
+    if (call !== this.#options.call || to !== this.#options.peer || typeof peer !== 'string') return
+    if (peer === '' || peer === this.#options.peer) return
+    let entry = this.#links.get(peer)
+    if (entry) entry.session = from
+    else entry = this.#add(peer, from)
+    void entry?.link.receive(data)
+  }
+
+  #add(peer: string, session: string): Entry | undefined {
+    if (this.#links.size + 1 >= this.maxPeers) return undefined
+    const { iceServers } = this.#options
+    const servers = (typeof iceServers === 'function' ? iceServers() : iceServers) ?? []
+    const connection = (this.#options.createPeerConnection ?? browserPeerConnection)({
+      iceServers: servers,
+    })
+    const link = new PeerLink({
+      self: this.#options.peer,
+      remote: peer,
+      connection,
+      send: message => this.#send(peer, message),
+      onChange: () => this.#emit(),
+      ...(this.#options.onError ? { onError: this.#options.onError } : {}),
+    })
+    const entry: Entry = { link, session, leaving: undefined }
+    this.#links.set(peer, entry)
+    for (const [kind, { track, stream }] of this.#local) entry.link.publish(kind, track, stream)
+    return entry
+  }
+
+  #send(remote: string, message: JsonObject): void {
+    const { signaling, call, peer } = this.#options
+    const entry = this.#links.get(remote)
+    if (!entry || !signaling.ready) return
+    try {
+      signaling.send(entry.session, { ...message, call, from: peer, to: remote })
+    } catch (error) {
+      ;(this.#options.onError ?? console.error)(error)
+    }
+  }
+
+  #remove(peer: string): void {
+    const entry = this.#links.get(peer)
+    if (!entry) return
+    this.#clock.clearTimeout(entry.leaving)
+    this.#links.delete(peer)
+    entry.link.close()
+    this.#emit()
+  }
+
+  #emit(): void {
+    for (const listener of [...this.#listeners]) listener()
+  }
+}

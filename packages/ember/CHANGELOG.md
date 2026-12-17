@@ -1,5 +1,39 @@
 # @dovetail-ts/ember
 
+## 2.3.1
+
+### Patch Changes
+
+- @dovetail-ts/core@2.3.1
+  - @dovetail-ts/crdt@2.3.1
+  - @dovetail-ts/crdt-yjs@2.3.1
+  - @dovetail-ts/protocol@2.3.1
+  - @dovetail-ts/tiptap@2.3.1
+  - @dovetail-ts/warp-drive@2.3.1
+
+## 2.3.0
+
+### Patch Changes
+
+- Updated dependencies [f755bb5]
+  - @dovetail-ts/protocol@2.3.0
+  - @dovetail-ts/core@2.3.0
+  - @dovetail-ts/warp-drive@2.3.0
+  - @dovetail-ts/tiptap@2.3.0
+  - @dovetail-ts/crdt@2.3.0
+  - @dovetail-ts/crdt-yjs@2.3.0
+
+## 2.2.0
+
+### Patch Changes
+
+- @dovetail-ts/core@2.2.0
+  - @dovetail-ts/crdt@2.2.0
+  - @dovetail-ts/crdt-yjs@2.2.0
+  - @dovetail-ts/protocol@2.2.0
+  - @dovetail-ts/tiptap@2.2.0
+  - @dovetail-ts/warp-drive@2.2.0
+
 ## 2.1.0
 
 ### Minor Changes

@@ -57,6 +57,10 @@ Read [Auth hooks](../features/auth-hooks.md) for the code.
   or false to refuse it. Use it to set the name from your own data.
 - The components show a name only as text. They use a color only when it is a hex color, and an
   avatar only when its URL is `https:`.
+- With `channelPresence` of a call, presence states also go on the data channels of the call,
+  not through the server. The call sets `user.id` from the server, but `authorizeAwareness`
+  does not see these states. Do not use `channelPresence` in a room with that hook. Read
+  [Calls](../features/calls.md).
 - The author of a Tiptap comment is in the CRDT document, so it is client data too. Check the
   thread data on the server when the author must be true.
 

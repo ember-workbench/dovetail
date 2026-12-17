@@ -4,6 +4,7 @@
 > WarpDrive store. Local writes are optimistic, and an IndexedDB queue keeps them while the
 > client is offline. Tiptap documents co-edit through a pluggable CRDT engine (Yjs, Loro or
 > Automerge), with presence components and notifications (toasts, an inbox, activity feeds).
+> WebRTC calls of up to 4 people use the same connection for their signals.
 
 Install `@dovetail-ts/core`, `@dovetail-ts/ember`, `@dovetail-ts/warp-drive` and a transport
 (`@dovetail-ts/transport-ws`, `@dovetail-ts/transport-sse`, `@dovetail-ts/transport-socketio` or
@@ -18,10 +19,16 @@ the same server as a middleware, and a relay for an app on a WSGI server). The h
 adapters are `@dovetail-ts/hocuspocus`, `@dovetail-ts/liveblocks`, `@dovetail-ts/partykit`,
 and `@dovetail-ts/supabase`. A Neon adapter comes in 1.1; it is not on npm in 1.0.
 
+Calls: `@dovetail-ts/call` (not released yet) makes a mesh call of up to 4 people with
+`meshCall({ connection, presence, room })`. It has no UI. Only the Node server carries the
+`signal` frame (protocol version 2), and only when the host gives `signals` to
+`createDovetailServer`. The Rails gem, the Django server and the hosted adapters do not carry
+signals yet: a call on them goes to `left` with the error `CALLS_UNAVAILABLE`.
+
 Guide: https://ember-workbench.dev/dovetail/guide/
 Stories: https://ember-workbench.dev/dovetail/stories/
 Live demo: https://ember-workbench.dev/dovetail/demo/#/demo
-Source: https://github.com/joegaudet/dovetail
+Source: https://github.com/ember-workbench/dovetail
 
 ## Rules for writing code with Dovetail
 
@@ -57,3 +64,10 @@ Source: https://github.com/joegaudet/dovetail
     https://ember-workbench.dev/dovetail/guide/servers/security.md
 12. Test components with the harnesses of `@dovetail-ts/test-support` and the
     `@harnessed-ts/should` matchers. Use `FakeHub` and `FakeClock` for the transport and time.
+13. For calls, give your own ICE servers with the `iceServers` hook of the server. Dovetail has
+    no default STUN or TURN server. Make TURN credentials with `turnCredentials` of
+    `@dovetail-ts/server`, and keep the shared secret on the server. The `signals` option allows
+    only when it returns `true`.
+14. `channelPresence: true` of `meshCall` also sends presence on the data channels. It is off by
+    default. Do not turn it on in a room with an `authorizeAwareness` hook, because a channel
+    state does not go through that hook. Documents never go on a channel.

@@ -1,8 +1,9 @@
 # Wire protocol
 
-All Dovetail servers and clients speak one wire protocol, version 1. `@dovetail-ts/protocol`
+All Dovetail servers and clients speak one wire protocol, version 1. Version 2 is version 1 and
+the `signal` frame of calls. A server speaks version 2 only when the host turns on signals. `@dovetail-ts/protocol`
 implements it, with no runtime dependency. The full spec is
-[docs/protocol.md](https://github.com/joegaudet/dovetail/blob/main/docs/protocol.md).
+[docs/protocol.md](https://github.com/ember-workbench/dovetail/blob/main/docs/protocol.md).
 
 ## Frames
 
@@ -27,6 +28,7 @@ frames. Bytes (CRDT updates and state vectors) are standard base64 strings.
 | `doc-sync`   | Both   | Step 1 (a state vector) or step 2 (an update) of a document.           |
 | `doc-update` | Both   | One update of a document.                                              |
 | `awareness`  | Both   | The awareness state of one client, or null to remove it.               |
+| `signal`     | Both   | Version 2: a WebRTC signal to one other session of the room.           |
 
 `join`, `leave`, `write` and `ping` have an `id`. The answer has `ref` set to that id.
 
@@ -120,6 +122,19 @@ it sends one step 2 with an empty `update`. A client skips an empty update.
 The server relays the state to the other members of the room, with `clientId` set to the session
 of the sender. When the session has a user, the server sets `state.user.id` to the id of that
 user. The other fields are client data.
+
+## Signals
+
+```json
+{ "type": "signal", "id": "g1", "room": "meet:42", "to": "s-77aa", "data": { "description": { "type": "offer", "sdp": "…" } } }
+{ "type": "signal", "room": "meet:42", "from": "s-81f2", "user": { "id": "u1" }, "data": { "description": { "type": "offer", "sdp": "…" } } }
+```
+
+A client of version 2 sends a signal with an `id`, the `room` and the session of the target
+(`to`). The server sets `from` and `user`, and gives the signal to the target only. The server
+does not store a signal, and does not acknowledge it. A refusal is an `error` with the `ref` of
+the signal. The `welcome` of version 2 can have `iceServers`. Read
+[Calls](../features/calls.md).
 
 ## Notifications
 

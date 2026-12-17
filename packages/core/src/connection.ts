@@ -1,7 +1,12 @@
 // The connection to a Dovetail server. Its life cycle is a Switchyard statechart (plan M1):
 // Idle, Connecting, Open, Reconnecting (backoff with jitter), Offline and Closed.
 import { Machine, State, invoke, not, onEntry, transition } from '@switchyard-ts/core'
-import { SUPPORTED_VERSIONS, negotiateVersion, userRoom } from '@dovetail-ts/protocol'
+import {
+  SIGNAL_VERSION,
+  SUPPORTED_VERSIONS,
+  negotiateVersion,
+  userRoom,
+} from '@dovetail-ts/protocol'
 import type {
   AckMessage,
   ClientMessage,
@@ -9,6 +14,8 @@ import type {
   ErrorCode,
   ErrorMessage,
   FeedMessage,
+  IceServer,
+  JsonObject,
   PongMessage,
   RejectMessage,
   ServerMessage,
@@ -232,6 +239,8 @@ export class Connection implements ConnectionHost {
   user: { id: string } | undefined
   /** The last protocol error from the server. */
   error: { code: ErrorCode; message: string } | undefined
+  /** The ICE servers of the last welcome (protocol version 2), or undefined. */
+  iceServers: IceServer[] | undefined
 
   readonly #options: ConnectionOptions
   readonly #network: NetworkSignal
@@ -249,6 +258,8 @@ export class Connection implements ConnectionHost {
   #states = new Set<(state: ConnectionState) => void>()
   #nextId = 1
   #heartbeat: unknown
+  /** The ids of the recent signals. A refusal of one of them does not change `error`. */
+  #signals = new Set<string>()
 
   constructor(options: ConnectionOptions) {
     this.#options = options
@@ -440,6 +451,29 @@ export class Connection implements ConnectionHost {
     this.#transport.send(message)
   }
 
+  /** True when the session can send and get signals (protocol version 2, ADR 0033). */
+  get canSignal(): boolean {
+    return this.isOpen && (this.version ?? 1) >= SIGNAL_VERSION
+  }
+
+  /**
+   * Sends a signal to the session `to` in `room`, and gives its request id. The server relays it
+   * to that one peer, and answers only a refusal: an `error` with the id as `ref`, which goes to
+   * the `error` listeners. Throws a NetworkError when the connection is not open, and a
+   * ProtocolError (`unsupported-version`) when the server does not speak version 2.
+   */
+  signal(room: string, to: string, data: JsonObject): string {
+    if (!this.isOpen || !this.#transport) throw new NetworkError('the connection is not open')
+    if (!this.canSignal)
+      throw new ProtocolError('unsupported-version', 'calls are not available on this server')
+    const id = `g${this.#nextId++}`
+    this.#signals.add(id)
+    // Keep the ids of the last 256 signals only. A refusal comes soon after its signal.
+    if (this.#signals.size > 256) this.#signals.delete(this.#signals.values().next().value ?? '')
+    this.#transport.send({ type: 'signal', id, room, to, data })
+    return id
+  }
+
   /**
    * Sends a write with the id `id`. Resolves with the ack or the reject. Rejects with a
    * NetworkError when the connection is not open, closes before the answer, or the server
@@ -612,6 +646,7 @@ export class Connection implements ConnectionHost {
       this.session = message.session
       this.version = message.version
       this.user = message.user
+      this.iceServers = message.iceServers
       this.error = undefined
       welcome.resolve()
     } else if (message.type === 'error') {
@@ -626,6 +661,8 @@ export class Connection implements ConnectionHost {
   }
 
   #error(message: ErrorMessage): void {
+    // A refused signal is an answer for the call core, not a state of the connection.
+    if (message.ref !== undefined && this.#signals.delete(message.ref)) return
     this.error = { code: message.code, message: message.message }
     if (message.ref !== undefined && this.#pending.has(message.ref)) {
       const ref = message.ref

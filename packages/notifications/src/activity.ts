@@ -39,24 +39,28 @@ export interface GroupOptions {
 const actorId = (event: ActivityEvent) =>
   typeof event.actor === 'string' ? event.actor : event.actor.id
 
+const inScope = (event: ActivityEvent, scope: ResourceIdentifier | undefined) =>
+  !scope || !event.target || (event.target.type === scope.type && event.target.id === scope.id)
+
+/** True when `event` of `actor` belongs to the group `last`. */
+const joins = (last: ActivityGroup, event: ActivityEvent, actor: string, window: number) =>
+  last.actor === actor &&
+  last.verb === event.verb &&
+  Date.parse(last.createdAt) - Date.parse(event.createdAt) <= window
+
 /** The events of `events` in groups, the newest group first. */
 export function groupActivity(
   events: readonly ActivityEvent[],
   { window = 5 * 60_000, scope }: GroupOptions = {},
 ): ActivityGroup[] {
   const sorted = events
-    .filter(e => !scope || !e.target || (e.target.type === scope.type && e.target.id === scope.id))
+    .filter(e => inScope(e, scope))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const groups: ActivityGroup[] = []
   for (const event of sorted) {
     const actor = actorId(event)
     const last = groups.at(-1)
-    if (
-      last &&
-      last.actor === actor &&
-      last.verb === event.verb &&
-      Date.parse(last.createdAt) - Date.parse(event.createdAt) <= window
-    ) {
+    if (last && joins(last, event, actor, window)) {
       last.events.push(event)
       last.count++
       continue

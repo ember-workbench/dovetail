@@ -16,6 +16,8 @@ export { MemoryServerBus } from './bus'
 export type { BusMessage, ServerBus } from './bus'
 export { TextSocket } from './socket'
 export type { TextSink, TextSocketLimits } from './socket'
+export { turnCredentials } from './turn'
+export type { TurnCredentialOptions } from './turn'
 export { MemoryDocPersistence, MemoryNotificationStore, TooLargeError } from './stores'
 export type {
   DocPersistence,

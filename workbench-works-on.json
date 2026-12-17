@@ -1,0 +1,101 @@
+{
+  "tool": "dovetail",
+  "name": "Dovetail",
+  "repo": "https://github.com/ember-workbench/dovetail",
+  "branch": "main",
+  "accent": [
+    "#155e75",
+    "#22d3ee"
+  ],
+  "shelves": [
+    {
+      "label": "Servers",
+      "entries": [
+        {
+          "host": "rails",
+          "package": "dovetail-rails",
+          "registry": "rubygems",
+          "version": "1.0.0",
+          "path": "ruby/dovetail-rails",
+          "install": "bundle add dovetail-rails",
+          "note": "The Dovetail server for Rails: an ActionCable channel, model broadcast, notifications, the auth hooks and a generator.",
+          "guide": "guide/servers/rails.md"
+        },
+        {
+          "host": "node",
+          "package": "@dovetail-ts/server",
+          "registry": "npm",
+          "version": "2.1.0",
+          "path": "packages/server",
+          "install": "pnpm add @dovetail-ts/server",
+          "note": "The Dovetail server for Node, on Hono and ws, with rooms, presence, the store feed, notifications and the auth hooks.",
+          "guide": "guide/servers/node-server.md"
+        }
+      ]
+    },
+    {
+      "label": "Hosted back ends",
+      "entries": [
+        {
+          "host": "hocuspocus",
+          "package": "@dovetail-ts/hocuspocus",
+          "registry": "npm",
+          "version": "2.1.0",
+          "path": "packages/hocuspocus",
+          "install": "pnpm add @dovetail-ts/hocuspocus",
+          "note": "Syncs a Yjs document and its presence through a Hocuspocus server.",
+          "guide": "guide/features/hosted-adapters.md"
+        },
+        {
+          "host": "liveblocks",
+          "package": "@dovetail-ts/liveblocks",
+          "registry": "npm",
+          "version": "2.1.0",
+          "path": "packages/liveblocks",
+          "install": "pnpm add @dovetail-ts/liveblocks",
+          "note": "Gives doc sync, presence and the store feed through a Liveblocks room.",
+          "guide": "guide/features/hosted-adapters.md"
+        },
+        {
+          "host": "partykit",
+          "package": "@dovetail-ts/partykit",
+          "registry": "npm",
+          "version": "2.1.0",
+          "path": "packages/partykit",
+          "install": "pnpm add @dovetail-ts/partykit",
+          "note": "Gives doc sync, presence and the store feed through a PartyKit or PartyServer party.",
+          "guide": "guide/features/hosted-adapters.md"
+        },
+        {
+          "host": "supabase",
+          "package": "@dovetail-ts/supabase",
+          "registry": "npm",
+          "version": "2.1.0",
+          "path": "packages/supabase",
+          "install": "pnpm add @dovetail-ts/supabase",
+          "note": "Feeds the Postgres changes of Supabase Realtime into the store, and gives presence.",
+          "guide": "guide/features/hosted-adapters.md"
+        },
+        {
+          "host": "neon",
+          "package": "@dovetail-ts/neon",
+          "registry": "npm",
+          "version": null,
+          "path": "packages/neon",
+          "install": "pnpm add @dovetail-ts/neon",
+          "note": "Will feed the changes of a Neon live query into the store, in Dovetail 1.1.",
+          "guide": "guide/features/hosted-adapters.md"
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "type": "html",
+      "root": "docs/site",
+      "pages": [
+        "index.html"
+      ]
+    }
+  ]
+}

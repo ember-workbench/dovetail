@@ -66,6 +66,7 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
     <link rel="stylesheet" href="workbench-footer.css" />
+    <link rel="stylesheet" href="workbench-works-on.css" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -78,10 +79,11 @@
           <li class="wide-only roomy-only"><a href="#sync">Sync</a></li>
           <li class="wide-only roomy-only"><a href="#co-edit">Co-edit</a></li>
           <li class="wide-only roomy-only"><a href="#notifications">Notifications</a></li>
+          <li class="wide-only roomy-only"><a href="#calls">Calls</a></li>
           <li class="wide-only"><a href="#install">Install</a></li>
           <li><a href="guide/">Guide</a></li>
           <li><a href="stories/">Stories</a></li>
-          <li><a href="https://github.com/joegaudet/dovetail">GitHub</a></li>
+          <li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
           <li>
             <button
               type="button"
@@ -162,7 +164,7 @@
               >See the stories</a
             >
             <a
-              href="https://github.com/joegaudet/dovetail"
+              href="https://github.com/ember-workbench/dovetail"
               class="jn-button group/button jn-button-variant-ghost jn-button-size-lg"
               data-slot="button"
               data-variant="ghost"
@@ -477,16 +479,209 @@
           </article>
         </div>
       </section>
-      <section id="servers">
-        <p class="eyebrow">Servers</p>
+      <section id="calls">
+        <p class="eyebrow">Calls</p>
         <h2>
-          Servers for Node, Rails, Django and FastAPI<a
+          Calls in a room<a
             class="section-link"
-            href="#servers"
-            aria-label="Link to “Servers for Node, Rails, Django and FastAPI”"
+            href="#calls"
+            aria-label="Link to “Calls in a room”"
             >#</a
           >
         </h2>
+        <p>
+          WebRTC calls use the connection that your app already has. The media goes from browser to
+          browser, or through your TURN server. The Dovetail server does not see the media.
+        </p>
+        <div class="features three">
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Signals on your connection
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                The offers, answers and ICE candidates go on the Dovetail connection, as the
+                <code>signal</code> frame of protocol version 2. The server checks each signal, and
+                does not store it.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Mesh calls for up to 4
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                <code>meshCall</code> of <code>@dovetail-ts/call</code> connects each person to each
+                other person. Audio, video and a screen, with mute. A fifth person sets
+                <code>full</code>.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">TURN credentials</h3>
+              <p class="jn-card-description" data-slot="card-description">
+                <code>turnCredentials</code> makes time-limited credentials for your own TURN
+                server, in the format of coturn. The <code>iceServers</code> hook sends them to each
+                client.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                No default STUN or TURN
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                Dovetail names no public STUN or TURN host. With no ICE server, a call uses host
+                candidates only. That is enough on one network.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                Presence on data channels
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                Opt in with <code>channelPresence: true</code> for a lower delay. Each state still
+                goes to the server, and the server stays the authority of the user id.
+              </p>
+            </div>
+          </article>
+          <article class="jn-card group/card" data-slot="card" data-size="default">
+            <div class="jn-card-header group/card-header" data-slot="card-header">
+              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
+                More than one server
+              </h3>
+              <p class="jn-card-description" data-slot="card-description">
+                With a bus, a signal to a session on another Node server goes on the bus. The server
+                of the sender makes all the checks.
+              </p>
+            </div>
+          </article>
+        </div>
+        <p>
+          Only the Node server carries signals now. The Rails gem, the Django server and the hosted
+          adapters speak protocol version 1. On them, a call stops with
+          <code>CALLS_UNAVAILABLE</code>. <code>@dovetail-ts/call</code> has no UI, and it is not
+          released yet. Read <a href="guide/features/calls.md">Calls</a> in the guide.
+        </p>
+      </section>
+      <section id="servers">
+        <p class="eyebrow">Works on</p>
+        <h2>
+          Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks,
+          PartyKit, Supabase and Neon<a
+            class="section-link"
+            href="#servers"
+            aria-label="Link to “Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks, PartyKit, Supabase and Neon”"
+            >#</a
+          >
+        </h2>
+        <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
+        <!-- prettier-ignore -->
+        <div class="wo" data-works-on="dovetail" style="--wo-accent:light-dark(#155e75,#22d3ee)">
+<nav class="wo-rack" aria-label="The hosts of Dovetail">
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Servers</span><span>2</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-rails" data-host="rails" aria-current="true"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Rails</span></a></li>
+<li><a class="wo-gem" href="#servers-node" data-host="node"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Node</span></a></li>
+</ul>
+</div>
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Hosted back ends</span><span>5</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-hocuspocus" data-host="hocuspocus"><img src="https://ember-workbench.dev/images/hosts/hocuspocus.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Hocuspocus</span></a></li>
+<li><a class="wo-gem" href="#servers-liveblocks" data-host="liveblocks"><img src="https://ember-workbench.dev/images/hosts/liveblocks.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Liveblocks</span></a></li>
+<li><a class="wo-gem" href="#servers-partykit" data-host="partykit"><img src="https://ember-workbench.dev/images/hosts/partykit.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">PartyKit</span></a></li>
+<li><a class="wo-gem" href="#servers-supabase" data-host="supabase"><img src="https://ember-workbench.dev/images/hosts/supabase.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Supabase</span></a></li>
+<li><a class="wo-gem is-next" href="#servers-neon" data-host="neon"><img src="https://ember-workbench.dev/images/hosts/neon.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Neon</span><span class="wo-next"><span class="wo-sr">, </span>Next<span class="wo-sr"> release</span></span></a></li>
+</ul>
+</div>
+</nav>
+<div class="wo-panels">
+<section class="wo-panel" id="servers-rails" data-host="rails" data-palette-section="Works on › Rails" aria-labelledby="servers-rails-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-rails-title">Rails <span class="wo-lang">Ruby</span></h3>
+<p>The Dovetail server for Rails: an ActionCable channel, model broadcast, notifications, the auth hooks and a generator.</p></div>
+<span class="wo-status is-ok">On RubyGems · 1.0.0</span></div>
+<div class="wo-install"><code>bundle add dovetail-rails</code><button type="button" class="wo-copy" data-copy="bundle add dovetail-rails" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://rubygems.org/gems/dovetail-rails"><code>dovetail-rails</code> on RubyGems</a></li>
+<li><a href="guide/servers/rails.md">Guide: Rails</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/ruby/dovetail-rails">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-node" data-host="node" data-palette-section="Works on › Node" aria-labelledby="servers-node-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-node-title">Node</h3>
+<p>The Dovetail server for Node, on Hono and ws, with rooms, presence, the store feed, notifications and the auth hooks.</p></div>
+<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/server</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/server" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@dovetail-ts/server"><code>@dovetail-ts/server</code> on npm</a></li>
+<li><a href="guide/servers/node-server.md">Guide: Node</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/server">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-hocuspocus" data-host="hocuspocus" data-palette-section="Works on › Hocuspocus" aria-labelledby="servers-hocuspocus-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/hocuspocus.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-hocuspocus-title">Hocuspocus</h3>
+<p>Syncs a Yjs document and its presence through a Hocuspocus server.</p></div>
+<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/hocuspocus</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/hocuspocus" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@dovetail-ts/hocuspocus"><code>@dovetail-ts/hocuspocus</code> on npm</a></li>
+<li><a href="guide/features/hosted-adapters.md">Guide: Hocuspocus</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/hocuspocus">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-liveblocks" data-host="liveblocks" data-palette-section="Works on › Liveblocks" aria-labelledby="servers-liveblocks-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/liveblocks.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-liveblocks-title">Liveblocks</h3>
+<p>Gives doc sync, presence and the store feed through a Liveblocks room.</p></div>
+<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/liveblocks</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/liveblocks" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@dovetail-ts/liveblocks"><code>@dovetail-ts/liveblocks</code> on npm</a></li>
+<li><a href="guide/features/hosted-adapters.md">Guide: Liveblocks</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/liveblocks">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-partykit" data-host="partykit" data-palette-section="Works on › PartyKit" aria-labelledby="servers-partykit-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/partykit.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-partykit-title">PartyKit</h3>
+<p>Gives doc sync, presence and the store feed through a PartyKit or PartyServer party.</p></div>
+<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/partykit</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/partykit" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@dovetail-ts/partykit"><code>@dovetail-ts/partykit</code> on npm</a></li>
+<li><a href="guide/features/hosted-adapters.md">Guide: PartyKit</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/partykit">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-supabase" data-host="supabase" data-palette-section="Works on › Supabase" aria-labelledby="servers-supabase-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/supabase.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-supabase-title">Supabase</h3>
+<p>Feeds the Postgres changes of Supabase Realtime into the store, and gives presence.</p></div>
+<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/supabase</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/supabase" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@dovetail-ts/supabase"><code>@dovetail-ts/supabase</code> on npm</a></li>
+<li><a href="guide/features/hosted-adapters.md">Guide: Supabase</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/supabase">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-neon" data-host="neon" data-palette-section="Works on › Neon" aria-labelledby="servers-neon-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/neon.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-neon-title">Neon</h3>
+<p>Will feed the changes of a Neon live query into the store, in Dovetail 1.1.</p></div>
+<span class="wo-status is-next">Next release</span></div>
+<div class="wo-install"><code>pnpm add @dovetail-ts/neon</code><span class="wo-later">After the release</span></div>
+<ul class="wo-links">
+<li><a href="guide/features/hosted-adapters.md">Guide: Neon</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/neon">Source</a></li>
+</ul>
+</section>
+</div>
+</div>
+        <!-- /workbench-works-on -->
         <p>
           The servers speak one wire protocol and pass one conformance suite. Each one has the same
           auth hooks: <code>getToken()</code> on the client, and <code>authenticate</code> and
@@ -802,7 +997,7 @@
 <ul class="wb-links">
 <li><a href="guide/">Guide</a></li>
 <li><a href="stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/dovetail">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
 <li><a href="llms.txt">llms.txt</a></li>
 </ul>
 </div>
@@ -846,5 +1041,6 @@
 </footer>
     <!-- /workbench-footer -->
     <script src="site.js"></script>
+    <script src="workbench-works-on.js" defer></script>
   </body>
 </html>

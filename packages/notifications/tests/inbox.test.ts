@@ -361,4 +361,52 @@ describe('NotificationInbox', () => {
     const plain = await w.tab()
     expect(plain.inbox.describe(plain.inbox.items[0]!)).toBe('ana commented on note n1')
   })
+
+  it('deletes a notification on a delete of the per-user room, and only a notification', async () => {
+    const real = await w.notify('commented', 'n1')
+    const { inbox } = await w.tab()
+    w.rawFeed('user:u1', [{ op: 'delete', ref: { type: 'note', id: real.id } }])
+    await settle(w.clock)
+    expect(inbox.items.map(n => n.id)).toEqual([real.id])
+    w.rawFeed('user:u1', [{ op: 'delete', ref: { type: 'notification', id: real.id } }])
+    await settle(w.clock)
+    expect(inbox.items).toEqual([])
+  })
+
+  it('counts a live notification that is older than the loaded pages, and does not add it', async () => {
+    for (let i = 0; i < 4; i++) await w.notify('commented', `n${i}`)
+    const requests: string[] = []
+    const { inbox } = await w.tab({
+      pageSize: 2,
+      fetch: (path, init) => {
+        requests.push(path)
+        return w.fetch(path, init)
+      },
+    })
+    expect(inbox.items).toHaveLength(2)
+    expect(inbox.hasMore).toBe(true)
+    requests.length = 0
+    w.rawFeed('user:u1', [
+      w.upsert({
+        data: {
+          type: 'notification',
+          id: 'old-1',
+          attributes: {
+            verb: 'mentioned',
+            createdAt: '2026-12-03T00:00:00.000Z',
+            readAt: null,
+            seenAt: null,
+            archivedAt: null,
+          },
+          relationships: {
+            actor: { data: { type: 'user', id: 'u2' } },
+            target: { data: { type: 'note', id: 'x' } },
+          },
+        },
+      }),
+    ])
+    await settle(w.clock)
+    expect(inbox.items).toHaveLength(2)
+    expect(requests).toEqual(['/notifications?filter=unread&limit=1'])
+  })
 })

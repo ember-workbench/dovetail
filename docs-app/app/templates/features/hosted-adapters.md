@@ -24,6 +24,9 @@ each kind.
 | Supabase   | `@dovetail-ts/supabase`   | Yes         | No        | Yes        |
 | Neon       | `@dovetail-ts/neon`       | No (1.1)    | No        | No         |
 
+The hosted adapters do not carry the `signal` frame of calls. A call on them reports that calls
+are not available. Read [Calls](calls.md).
+
 ## Yjs only
 
 Hocuspocus, `@liveblocks/yjs` and y-partykit support Yjs only. Each of these adapters checks the

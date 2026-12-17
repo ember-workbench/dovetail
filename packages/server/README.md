@@ -54,6 +54,8 @@ await server.notify('u2', {
 | `onError`            | none                | Gets each exception of a hook. The client gets a safe `internal` error.                                                                                                    |
 | `onSessionEnd`       | none                | Called once when a connection closes, with `{ id, user, rooms }`.                                                                                                          |
 | `bus`                | none                | A `ServerBus` that carries the changes of the rooms to the other servers of the app. Read [More than one server](#more-than-one-server).                                   |
+| `signals`            | off                 | `true`, or `(user, room) => boolean`. Turns on the `signal` frame (protocol version 2) for calls. Read [Signals](#signals).                                                |
+| `iceServers`         | none                | `(user) => IceServer[]`. The STUN and TURN servers in the `welcome` of a session of version 2.                                                                             |
 
 ### Limits
 
@@ -75,6 +77,39 @@ await server.notify('u2', {
 | `helloTimeoutMs`       | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.                                           |
 | `pingMs`               | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends.                                    |
 | `maxBufferedBytes`     | 4 MiB   | The bytes that wait to go to a client (WebSocket buffer, SSE stream). Over it, the connection closes with 1013.   |
+| `maxSignalBytes`       | 16384   | The UTF-8 size of the JSON of the `data` of one signal. Over it, the signal gets `too-large`.                     |
+| `maxSignalsPerSecond`  | 20      | The signals per second of one connection. Over it, a signal gets `rate-limited`.                                  |
+| `signalBurst`          | 60      | The signals that one connection can send at once.                                                                 |
+
+### Signals
+
+With `signals`, the server speaks protocol version 2 and relays the `signal` frame of
+`@dovetail-ts/call` from one peer to one other peer in the same room (ADR 0033). It does not
+store a signal. It refuses a signal to a room that the sender did not join (`not-joined`), and
+drops a signal to a session that is not in the room. Without `signals`, the server speaks version
+1 only, and nothing changes. With a bus, a signal to a session on another server goes on the
+bus. Read [More than one server](#more-than-one-server).
+
+`turnCredentials({ secret, urls, user, ttlSeconds })` makes one ICE server with time-limited TURN
+credentials, in the format of the TURN REST API (coturn `use-auth-secret`). The user name is
+`<expiry>:<user>`, and the credential is the base64 HMAC-SHA1 of the user name with the shared
+secret. The default lifetime is one day. Dovetail runs no TURN server and has no default ICE
+server.
+
+```ts
+const server = createDovetailServer({
+  authenticate,
+  authorize,
+  signals: (user, room) => room.startsWith('meet:'),
+  iceServers: async user => [
+    await turnCredentials({
+      secret: process.env.TURN_SECRET ?? '',
+      urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'],
+      user: user?.id,
+    }),
+  ],
+})
+```
 
 `dovetailRoutes` checks the size of each WebSocket frame, also when you mount it with your own
 `ws` server: a frame over `maxMessageBytes` closes the socket with 1009. Give your `ws` server
@@ -140,6 +175,10 @@ const server = createDovetailServer({ bus, docs, notifications /* and the hooks 
   Postgres NOTIFY and Redis pub/sub do this.
 - With a bus, each `POST /sse` sends its frame on the bus to the server of its stream (ADR 0028),
   so a POST can go to each server.
+- With `signals`, a signal to a session that is not on the server of the sender goes on the bus
+  as a `signal` message (ADR 0033). The server of the sender makes the checks. The server of
+  the target gives it only to a session of version 2 in the room. Update all the servers before
+  you turn `signals` on: an older server sends a `signal` of the bus to `onError`.
 - `MemoryServerBus` is a bus in memory, for tests with two servers in one process.
 
 ## Postgres

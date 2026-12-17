@@ -1,16 +1,16 @@
 {
   "name": "@dovetail-ts/conformance",
-  "version": "2.1.0",
+  "version": "2.3.1",
   "description": "The protocol conformance suite. It runs against any Dovetail server URL.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/conformance"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "realtime",
     "offline",

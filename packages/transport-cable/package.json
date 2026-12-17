@@ -1,16 +1,16 @@
 {
   "name": "@dovetail-ts/transport-cable",
-  "version": "2.1.0",
+  "version": "2.3.1",
   "description": "The Rails ActionCable transport.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/transport-cable"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
-  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "bugs": "https://github.com/ember-workbench/dovetail/issues",
   "keywords": [
     "realtime",
     "offline",

@@ -81,6 +81,14 @@ interface Page {
   meta: { next: string | null; unread: number }
 }
 
+const resourcesOf = ({
+  data,
+  included,
+}: Extract<StoreOp, { op: 'upsert' }>['document']): Resource[] => [
+  ...(Array.isArray(data) ? data : data ? [data] : []),
+  ...(included ?? []),
+]
+
 const isNotification = (r: Resource): r is NotificationResource =>
   r.type === NOTIFICATION_TYPE && typeof r.attributes?.['verb'] === 'string'
 
@@ -398,40 +406,25 @@ export class NotificationInbox {
   }
 
   #apply(op: StoreOp): void {
-    const trusted = this.#trusted
-    if (op.op === 'delete') {
-      if (!trusted || op.ref.type !== NOTIFICATION_TYPE || !this.records.has(op.ref.id)) return
-      const records = new Map(this.records)
-      records.delete(op.ref.id)
-      this.records = records
-      return
-    }
-    const { data, included } = op.document
-    const resources = [...(Array.isArray(data) ? data : data ? [data] : []), ...(included ?? [])]
+    if (op.op === 'delete') this.#applyDelete(op.ref)
+    else this.#applyUpsert(op.document)
+  }
+
+  #applyDelete(ref: Extract<StoreOp, { op: 'delete' }>['ref']): void {
+    if (!this.#trusted || ref.type !== NOTIFICATION_TYPE || !this.records.has(ref.id)) return
+    const records = new Map(this.records)
+    records.delete(ref.id)
+    this.records = records
+  }
+
+  #applyUpsert(document: Extract<StoreOp, { op: 'upsert' }>['document']): void {
+    const resources = resourcesOf(document)
     const records = new Map(this.records)
     const added: NotificationResource[] = []
     let changed = false
     for (const resource of resources.filter(isNotification)) {
       const before = records.get(resource.id)
-      // Another room can send a notification resource too. It cannot add one.
-      if (!before && !trusted) continue
-      if (!before && !this.#paging && this.#isOld(resource)) {
-        // A change to a notification of a page that is not loaded: only the count changes.
-        void this.#refreshCount()
-        continue
-      }
-      // Outside the trust, only the times change: the local writes, their acks and rollbacks
-      // change nothing more. Another room cannot change the text of a notification.
-      records.set(
-        resource.id,
-        trusted || !before
-          ? {
-              ...before,
-              ...resource,
-              attributes: { ...before?.attributes, ...resource.attributes },
-            }
-          : withTimes(before, resource),
-      )
+      if (!this.#mergeResource(records, resource, before)) continue
       changed = true
       if (!before && !this.#paging) added.push(resource)
     }
@@ -440,6 +433,35 @@ export class NotificationInbox {
     for (const resource of added) {
       for (const listener of [...this.#listeners]) listener(toItem(resource))
     }
+  }
+
+  /** Puts one resource into `records`. Gives false when the resource changes nothing. */
+  #mergeResource(
+    records: Map<string, NotificationResource>,
+    resource: NotificationResource,
+    before: NotificationResource | undefined,
+  ): boolean {
+    const trusted = this.#trusted
+    // Another room can send a notification resource too. It cannot add one.
+    if (!before && !trusted) return false
+    if (!before && !this.#paging && this.#isOld(resource)) {
+      // A change to a notification of a page that is not loaded: only the count changes.
+      void this.#refreshCount()
+      return false
+    }
+    // Outside the trust, only the times change: the local writes, their acks and rollbacks
+    // change nothing more. Another room cannot change the text of a notification.
+    records.set(
+      resource.id,
+      trusted || !before
+        ? {
+            ...before,
+            ...resource,
+            attributes: { ...before?.attributes, ...resource.attributes },
+          }
+        : withTimes(before, resource),
+    )
+    return true
   }
 
   /** True when `resource` is older than the loaded pages, and older pages exist. */

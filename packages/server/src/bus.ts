@@ -28,6 +28,20 @@ export type BusMessage =
    * SHA-256 (hex) of the `Authorization` header of the POST, so the bus carries no token.
    */
   | { type: 'frame'; server: string; connection: string; auth: string; text: string }
+  /**
+   * A signal for a session of another server (ADR 0033). The server of the sender made all the
+   * checks. `from` is the session of the sender, `to` the session of the target, and `user` the
+   * user of the sender, when it has one.
+   */
+  | {
+      type: 'signal'
+      server: string
+      room: string
+      from: string
+      to: string
+      user?: { id: string }
+      data: JsonObject
+    }
 
 /**
  * Carries the changes of the rooms between the servers of one app, for example with Redis

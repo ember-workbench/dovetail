@@ -12,8 +12,8 @@ describe('negotiateVersion', () => {
     expect(negotiateVersion([], [1])).toBeNull()
   })
 
-  it('supports version 1 now', () => {
+  it('keeps version 1 as the base version, and supports version 2 (ADR 0033)', () => {
     expect(PROTOCOL_VERSION).toBe(1)
-    expect(SUPPORTED_VERSIONS).toEqual([1])
+    expect(SUPPORTED_VERSIONS).toEqual([1, 2])
   })
 })

@@ -348,6 +348,22 @@ importers:
         specifier: ^13.6.33
         version: 13.6.33
 
+  packages/call:
+    dependencies:
+      '@dovetail-ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@dovetail-ts/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@switchyard-ts/core':
+        specifier: 0.8.0
+        version: 0.8.0(@real-enums/core@2.3.0)
+    devDependencies:
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(postcss@8.5.34)(supports-color@7.2.0)(typescript@6.0.3)(yaml@2.9.1)
+
   packages/cli: {}
 
   packages/conformance:
