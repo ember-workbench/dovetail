@@ -188,43 +188,53 @@ module Dovetail
         type = name(resource["type"], join(path, "type"))
         name(resource["id"], join(path, "id"))
         optional_json_object(resource, "attributes", path)
-        if resource.key?("relationships")
-          object(resource["relationships"], join(path, "relationships")).each do |key, relationship|
-            at = join(join(path, "relationships"), key)
-            data = object(relationship, at)["data"]
-            if data.is_a?(Array)
-              data.each_with_index { |ref, i| identifier(ref, join(join(at, "data"), i)) }
-            elsif !data.nil?
-              identifier(data, join(at, "data"))
-            end
-            json(relationship, at)
-          end
-        end
+        relationships(resource["relationships"], join(path, "relationships")) if resource.key?("relationships")
         optional_json_object(resource, "links", path)
         optional_json_object(resource, "meta", path)
         notification(resource, path) if type == NOTIFICATION_TYPE
       end
 
+      def relationships(value, path)
+        object(value, path).each { |key, relationship| relationship_entry(relationship, join(path, key)) }
+      end
+
+      def relationship_entry(relationship, at)
+        data = object(relationship, at)["data"]
+        if data.is_a?(Array)
+          data.each_with_index { |ref, i| identifier(ref, join(join(at, "data"), i)) }
+        elsif !data.nil?
+          identifier(data, join(at, "data"))
+        end
+        json(relationship, at)
+      end
+
+      NOTIFICATION_DATES = { "createdAt" => false, "readAt" => true, "seenAt" => true, "archivedAt" => true }.freeze
+
       # A partial notification (a client write to the per-user room) can leave out each field.
       def notification(resource, path)
         return if @partial && !resource.key?("attributes")
 
-        attributes = object(resource["attributes"], "#{path}.attributes")
-        name(attributes["verb"], "#{path}.attributes.verb") unless @partial && !attributes.key?("verb")
-        { "createdAt" => false, "readAt" => true, "seenAt" => true, "archivedAt" => true }.each do |key, nullable|
-          value = attributes[key]
-          next if @partial && !attributes.key?(key)
-          next if nullable && (value.nil? || (key == "archivedAt" && !attributes.key?(key)))
-
-          text = string(value, "#{path}.attributes.#{key}")
-          fail("#{path}.attributes.#{key}", "must be an ISO 8601 date-time") unless Protocol.date_time?(text)
-        end
+        notification_attributes(object(resource["attributes"], "#{path}.attributes"), "#{path}.attributes")
         return if @partial && !resource.key?("relationships")
 
-        relationships = object(resource["relationships"], "#{path}.relationships")
+        notification_actors(object(resource["relationships"], "#{path}.relationships"), "#{path}.relationships")
+      end
+
+      def notification_attributes(attributes, path)
+        name(attributes["verb"], "#{path}.verb") unless @partial && !attributes.key?("verb")
+        NOTIFICATION_DATES.each do |key, nullable|
+          next if @partial && !attributes.key?(key)
+          next if nullable && attributes[key].nil?
+
+          text = string(attributes[key], "#{path}.#{key}")
+          fail("#{path}.#{key}", "must be an ISO 8601 date-time") unless Protocol.date_time?(text)
+        end
+      end
+
+      def notification_actors(relationships, path)
         %w[actor target].each do |key|
-          relationship = object(relationships[key], "#{path}.relationships.#{key}")
-          identifier(relationship["data"], "#{path}.relationships.#{key}.data")
+          relationship = object(relationships[key], "#{path}.#{key}")
+          identifier(relationship["data"], "#{path}.#{key}.data")
         end
       end
 
