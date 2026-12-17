@@ -289,6 +289,46 @@ A project on a WSGI server, as Gunicorn, cannot hold a connection. Run the
 holds each connection. The project keeps the hooks, the models and the rules, and it does not
 change its server.
 
+<figure class="relay-diagram">
+<svg viewBox="0 0 680 320" role="img" aria-labelledby="relay-diagram-title relay-diagram-desc" xmlns="http://www.w3.org/2000/svg" font-family="inherit" font-size="13">
+<title id="relay-diagram-title">A relay next to a Django project on a WSGI server</title>
+<desc id="relay-diagram-desc">The browser gets a signed token from the Django project with HTTP. It connects to the relay with that token. The relay asks the project to authorize each join and to save each write. The project sends each publish and each notification to the relay.</desc>
+<defs><marker id="relay-diagram-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9z" style="fill: var(--g-muted)"/></marker></defs>
+<g style="fill: var(--g-surface); stroke: var(--g-border)">
+<rect x="40" y="40" width="150" height="240" rx="8"/>
+<rect x="430" y="216" width="210" height="64" rx="8"/>
+</g>
+<rect x="430" y="40" width="210" height="64" rx="8" style="fill: var(--g-accent-soft); stroke: var(--g-accent)"/>
+<g text-anchor="middle" font-weight="600" style="fill: var(--g-fg)">
+<text x="115" y="156">Browser</text>
+<text x="535" y="68">Relay</text>
+<text x="535" y="244">Django project</text>
+</g>
+<g text-anchor="middle" font-size="12" style="fill: var(--g-muted)">
+<text x="115" y="174">Ember app</text>
+<text x="535" y="86">dovetail-fastapi on Uvicorn</text>
+<text x="535" y="262">dovetail-django on Gunicorn</text>
+<text x="310" y="62">2. WebSocket, SSE or Socket.IO</text>
+<text x="310" y="90">with the token</text>
+<text x="310" y="238">1. HTTP, as before</text>
+<text x="310" y="266">gives a signed token</text>
+</g>
+<g font-size="12" style="fill: var(--g-muted)">
+<text x="462" y="156">3. authorize,</text>
+<text x="462" y="172">write</text>
+<text x="608" y="156" text-anchor="end">4. publish,</text>
+<text x="608" y="172" text-anchor="end">notify</text>
+</g>
+<g fill="none" stroke-width="1.5" style="stroke: var(--g-muted)" marker-end="url(#relay-diagram-arrow)">
+<path d="M190 72H428"/>
+<path d="M190 248H428"/>
+<path d="M450 104V214"/>
+<path d="M620 216V106"/>
+</g>
+</svg>
+<figcaption>The relay holds each connection. The project keeps the hooks and the data.</figcaption>
+</figure>
+
 Name the relay in the settings, and add the hook routes:
 
 ```python

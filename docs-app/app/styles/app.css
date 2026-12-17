@@ -508,3 +508,19 @@ html {
   background: transparent !important;
   font: 0.84rem/1.6 var(--g-mono);
 }
+
+/* The diagrams of a page: an inline SVG that uses the colours of the theme. */
+.relay-diagram {
+  margin: 24px 0;
+}
+.relay-diagram svg {
+  display: block;
+  width: 100%;
+  max-width: 680px;
+  height: auto;
+  font-family: var(--g-font);
+}
+.relay-diagram figcaption {
+  color: var(--g-muted);
+  font-size: 0.875rem;
+}
