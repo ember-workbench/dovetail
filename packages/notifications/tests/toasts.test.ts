@@ -135,4 +135,40 @@ describe('bridgeToasts', () => {
     await settle(w.clock)
     expect(shown).toEqual([])
   })
+
+  it('mutes the back online toast by name', async () => {
+    const { inbox, client } = await w.tab()
+    const { shown, toasts } = recorder()
+    bridgeToasts({ toasts, inbox, client, mute: ['online'] })
+    w.network.set('offline')
+    await settle(w.clock)
+    w.network.set('online')
+    await settle(w.clock, 1000)
+    expect(shown).toEqual([
+      'warning: You are offline. Your changes will sync when you are back online.',
+    ])
+  })
+
+  it('mutes the rollback toast by name', async () => {
+    const { id } = await w.notify()
+    const { inbox, client } = await w.tab()
+    const { shown, toasts } = recorder()
+    bridgeToasts({ toasts, inbox, client, mute: ['rollback'] })
+    w.server.notifications.update = async () => null
+    await inbox.markRead(id)
+    await settle(w.clock)
+    expect(shown).toEqual([])
+  })
+
+  it('mutes the dead letter toast by name', async () => {
+    const { id } = await w.notify()
+    const a = await w.tab()
+    const b = await w.tab()
+    const { shown, toasts } = recorder()
+    bridgeToasts({ toasts, client: b.client, mute: ['dead-letter'] })
+    w.server.notifications.update = async () => null
+    await a.inbox.markRead(id)
+    await settle(w.clock)
+    expect(shown).toEqual([])
+  })
 })

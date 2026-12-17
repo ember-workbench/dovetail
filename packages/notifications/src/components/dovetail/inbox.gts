@@ -1,4 +1,5 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
@@ -19,6 +20,50 @@ export interface InboxSignature {
     tab?: InboxTab
   }
 }
+
+/** One notification row of the inbox. `@view` is the inbox component. */
+const Row: TOC<{ Args: { view: Inbox; item: NotificationItem } }> = <template>
+  <Item
+    @as='li'
+    @size='sm'
+    @variant={{if @item.read 'default' 'muted'}}
+    data-test-dovetail-notification
+    data-state={{if @item.read 'read' 'unread'}}
+    as |i|
+  >
+    <i.Content>
+      <i.Title data-test-dovetail-notification-text>
+        {{@view.inbox.describe @item}}
+      </i.Title>
+      <i.Description>
+        {{#unless @item.read}}<span
+            style='position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
+          >{{@view.t messages.inboxUnreadItem}} </span>{{/unless}}
+        <time datetime={{@item.createdAt}}>{{formatTime @item.createdAt}}</time>
+      </i.Description>
+    </i.Content>
+    <i.Actions>
+      {{#unless @item.read}}
+        <Button
+          @size='xs'
+          @variant='ghost'
+          type='button'
+          aria-label={{@view.markReadLabel @item}}
+          data-test-dovetail-mark-read
+          {{on 'click' (fn @view.markRead @item)}}
+        >{{@view.t messages.inboxMarkRead}}</Button>
+      {{/unless}}
+      <Button
+        @size='xs'
+        @variant='ghost'
+        type='button'
+        aria-label={{@view.archiveLabel @item}}
+        data-test-dovetail-archive
+        {{on 'click' (fn @view.archive @item)}}
+      >{{@view.t messages.inboxArchive}}</Button>
+    </i.Actions>
+  </Item>
+</template>
 
 /**
  * The inbox panel: the Unread and All tabs, mark read, mark all read, archive, load more, and
@@ -155,46 +200,7 @@ export default class Inbox extends Component<InboxSignature> {
               style='list-style:none;padding:0;margin:0'
             >
               {{#each this.items key='id' as |item|}}
-                <Item
-                  @as='li'
-                  @size='sm'
-                  @variant={{if item.read 'default' 'muted'}}
-                  data-test-dovetail-notification
-                  data-state={{if item.read 'read' 'unread'}}
-                  as |i|
-                >
-                  <i.Content>
-                    <i.Title data-test-dovetail-notification-text>
-                      {{this.inbox.describe item}}
-                    </i.Title>
-                    <i.Description>
-                      {{#unless item.read}}<span
-                          style='position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
-                        >{{this.t messages.inboxUnreadItem}} </span>{{/unless}}
-                      <time datetime={{item.createdAt}}>{{formatTime item.createdAt}}</time>
-                    </i.Description>
-                  </i.Content>
-                  <i.Actions>
-                    {{#unless item.read}}
-                      <Button
-                        @size='xs'
-                        @variant='ghost'
-                        type='button'
-                        aria-label={{this.markReadLabel item}}
-                        data-test-dovetail-mark-read
-                        {{on 'click' (fn this.markRead item)}}
-                      >{{this.t messages.inboxMarkRead}}</Button>
-                    {{/unless}}
-                    <Button
-                      @size='xs'
-                      @variant='ghost'
-                      type='button'
-                      aria-label={{this.archiveLabel item}}
-                      data-test-dovetail-archive
-                      {{on 'click' (fn this.archive item)}}
-                    >{{this.t messages.inboxArchive}}</Button>
-                  </i.Actions>
-                </Item>
+                <Row @view={{this}} @item={{item}} />
               {{/each}}
             </ItemGroup>
           {{else if this.inbox.loaded}}

@@ -59,41 +59,52 @@ export function bridgeToasts({
     )
   }
 
-  if (client) {
-    let online = client.state.online
-    const shown = new Set<string>([
-      ...client.state.errors.map(e => e.id),
-      ...client.state.deadLetters.map(d => d.id),
-    ])
-    const changed = (state: SyncState) => {
-      if (state.online !== online) {
-        online = state.online
-        const id = 'dovetail-network'
-        if (!online && on('offline')) {
-          toasts.warning(t(messages.toastOffline), {
-            id,
-          })
-        } else if (online && on('online')) {
-          toasts.success(t(messages.toastOnline), { id })
-        }
-      }
-      for (const error of state.errors) {
-        if (shown.has(error.id)) continue
-        shown.add(error.id)
-        if (!on('rollback')) continue
-        toasts.error(t(messages.toastRollback), { id: `dovetail-write-${error.id}` })
-      }
-      for (const letter of state.deadLetters) {
-        if (shown.has(letter.id)) continue
-        shown.add(letter.id)
-        if (!on('dead-letter')) continue
-        toasts.error(t(messages.toastDeadLetter), { id: `dovetail-write-${letter.id}` })
-      }
-    }
-    stops.push(client.onChange(changed))
-  }
+  if (client) stops.push(bridgeSync(client, toasts, t, on))
 
   return () => {
     for (const stop of stops.splice(0)) stop()
   }
+}
+
+/** Shows the toasts of the sync events of `client`. Returns a function that stops them. */
+function bridgeSync(
+  client: SyncClient,
+  toasts: ToastSink,
+  t: Translate,
+  on: (name: string) => boolean,
+): () => void {
+  let online = client.state.online
+  const shown = new Set<string>([
+    ...client.state.errors.map(e => e.id),
+    ...client.state.deadLetters.map(d => d.id),
+  ])
+  /** True when the item is new. It marks the item as shown. */
+  const isNew = (id: string) => {
+    if (shown.has(id)) return false
+    shown.add(id)
+    return true
+  }
+  const showNetwork = (state: SyncState) => {
+    if (state.online === online) return
+    online = state.online
+    const id = 'dovetail-network'
+    if (!online && on('offline')) {
+      toasts.warning(t(messages.toastOffline), { id })
+    } else if (online && on('online')) {
+      toasts.success(t(messages.toastOnline), { id })
+    }
+  }
+  return client.onChange(state => {
+    showNetwork(state)
+    for (const error of state.errors) {
+      if (isNew(error.id) && on('rollback')) {
+        toasts.error(t(messages.toastRollback), { id: `dovetail-write-${error.id}` })
+      }
+    }
+    for (const letter of state.deadLetters) {
+      if (isNew(letter.id) && on('dead-letter')) {
+        toasts.error(t(messages.toastDeadLetter), { id: `dovetail-write-${letter.id}` })
+      }
+    }
+  })
 }

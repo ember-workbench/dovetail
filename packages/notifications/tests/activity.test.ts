@@ -45,6 +45,14 @@ describe('groupActivity', () => {
     expect(describeGroup(groups[0]!, id => id.toUpperCase())).toBe('ANA edited note b')
   })
 
+  it('keeps an event with no target in each scope', () => {
+    const groups = groupActivity(
+      [edit('ana', 1, 'a'), { verb: 'commented', actor: 'bo', createdAt: at(2) }],
+      { scope: { type: 'note', id: 'b' } },
+    )
+    expect(groups.map(g => `${g.actor} ${g.verb}`)).toEqual(['bo commented'])
+  })
+
   it('takes Tiptap activity events, and actors as resource identifiers', () => {
     // The shape of the ActivityEvent of @dovetail-ts/tiptap.
     const tiptap = { verb: 'commented' as const, actor: 'ana', createdAt: at(1), threadId: 't1' }
