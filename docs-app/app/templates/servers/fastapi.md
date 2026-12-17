@@ -76,6 +76,65 @@ An app on a WSGI server, as a Django project on Gunicorn, cannot hold a connecti
 next to it. The relay is a FastAPI app that holds each connection. The app keeps the data and
 the rules.
 
+<figure class="relay-diagram">
+<svg viewBox="0 0 680 610" role="img" aria-labelledby="relay-flow-title relay-flow-desc" xmlns="http://www.w3.org/2000/svg" font-family="inherit" font-size="13">
+<title id="relay-flow-title">How a request goes through the relay</title>
+<desc id="relay-flow-desc">1. The browser loads a page from the app, and gets a signed token. 2. It connects to the relay with the token. The relay checks the token with the secret, with no request to the app. 3. To join a room, the relay sends POST /authorize to the app, and keeps the answer for 30 seconds. 4. For a write, the relay sends POST /write to the app, and gives the browser an ack or a reject. 5. After a commit, the app sends POST /relay/publish, and the relay pushes the record to each client in the room. The requests between the relay and the app are on the private network, with the secret in the Authorization header.</desc>
+<defs><marker id="relay-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9z" style="fill: var(--g-muted)"/></marker></defs>
+<rect x="248" y="6" width="422" height="598" rx="10" style="fill: var(--g-accent-soft); stroke: var(--g-accent); stroke-dasharray: 4 4; opacity: 0.55"/>
+<text x="459" y="24" text-anchor="middle" font-size="11" style="fill: var(--g-muted)">Private network · Authorization: Bearer &lt;secret&gt;</text>
+<text x="100" y="24" text-anchor="middle" font-size="11" style="fill: var(--g-muted)">Public: /dovetail only</text>
+<rect x="20" y="36" width="160" height="50" rx="8" style="fill: var(--g-surface); stroke: var(--g-border)"/>
+<text x="100" y="57" text-anchor="middle" font-weight="600" style="fill: var(--g-fg)">Browser</text>
+<text x="100" y="75" text-anchor="middle" font-size="11" style="fill: var(--g-muted)">Ember app</text>
+<rect x="260" y="36" width="160" height="50" rx="8" style="fill: var(--g-accent-soft); stroke: var(--g-accent)"/>
+<text x="340" y="57" text-anchor="middle" font-weight="600" style="fill: var(--g-fg)">Relay</text>
+<text x="340" y="75" text-anchor="middle" font-size="11" style="fill: var(--g-muted)">dovetail-fastapi on Uvicorn</text>
+<rect x="500" y="36" width="160" height="50" rx="8" style="fill: var(--g-surface); stroke: var(--g-border)"/>
+<text x="580" y="57" text-anchor="middle" font-weight="600" style="fill: var(--g-fg)">App</text>
+<text x="580" y="75" text-anchor="middle" font-size="11" style="fill: var(--g-muted)">on a WSGI server</text>
+<g style="stroke: var(--g-border)" stroke-width="1.5">
+<path d="M100 86V596"/>
+<path d="M340 86V596"/>
+<path d="M580 86V596"/>
+</g>
+<text x="350" y="236" font-size="11" font-style="italic" style="fill: var(--g-muted)">checks the token with the secret, no call to the app</text>
+<text x="350" y="346" font-size="11" font-style="italic" style="fill: var(--g-muted)">the relay keeps the answer for 30 s</text>
+<text x="590" y="530" font-size="11" font-style="italic" style="fill: var(--g-muted)">after commit</text>
+<g fill="none" stroke-width="1.5" style="stroke: var(--g-muted)" marker-end="url(#relay-flow-arrow)">
+<path d="M104 128H578"/>
+<path d="M576 158H102" stroke-dasharray="5 4"/>
+<path d="M104 206H338"/>
+<path d="M104 266H338"/>
+<path d="M344 296H578"/>
+<path d="M576 326H342" stroke-dasharray="5 4"/>
+<path d="M336 356H102" stroke-dasharray="5 4"/>
+<path d="M104 404H338"/>
+<path d="M344 434H578"/>
+<path d="M576 464H342" stroke-dasharray="5 4"/>
+<path d="M336 494H102" stroke-dasharray="5 4"/>
+<path d="M576 542H342"/>
+<path d="M336 572H102"/>
+</g>
+<g font-size="12" style="fill: var(--g-fg)">
+<text x="112" y="121">1. Load a page, as before</text>
+<text x="568" y="151" text-anchor="end">a signed token</text>
+<text x="112" y="199">2. Connect to /dovetail with the token</text>
+<text x="112" y="259">3. Join note:1</text>
+<text x="352" y="289">POST /authorize</text>
+<text x="568" y="319" text-anchor="end">{"allow": true}</text>
+<text x="328" y="349" text-anchor="end">joined</text>
+<text x="112" y="397">4. Write</text>
+<text x="352" y="427">POST /write</text>
+<text x="568" y="457" text-anchor="end">{"ok": true} or 422</text>
+<text x="328" y="487" text-anchor="end">ack or reject</text>
+<text x="568" y="535" text-anchor="end">5. POST /relay/publish</text>
+<text x="328" y="565" text-anchor="end">push to the room</text>
+</g>
+</svg>
+<figcaption>The browser talks only to the relay. The relay asks the app for each decision, and the app sends each change through the relay.</figcaption>
+</figure>
+
 | Direction      | What goes                                                               |
 | -------------- | ----------------------------------------------------------------------- |
 | Client → relay | The Dovetail routes under `/dovetail`. Only this path is public.        |
