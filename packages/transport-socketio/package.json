@@ -1,0 +1,55 @@
+{
+  "name": "@dovetail-ts/transport-socketio",
+  "version": "2.0.1",
+  "description": "The Socket.IO transport.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "directory": "packages/transport-socketio"
+  },
+  "homepage": "https://ember-workbench.dev/dovetail/",
+  "bugs": "https://github.com/joegaudet/dovetail/issues",
+  "keywords": [
+    "realtime",
+    "offline",
+    "sync",
+    "crdt",
+    "socket.io"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build && tsup",
+    "prepack": "node ../../scripts/legal-files.mjs . && tsup"
+  },
+  "dependencies": {
+    "@dovetail-ts/protocol": "workspace:*",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io": "^4.8.4",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

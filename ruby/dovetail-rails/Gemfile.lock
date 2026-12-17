@@ -8,8 +8,11 @@ PATH
   specs:
     dovetail-rails (1.0.0)
       actioncable (>= 7.1, < 9)
+      concurrent-ruby (>= 1.1)
       dovetail (= 1.0.0)
+      nio4r (>= 2.0)
       railties (>= 7.1, < 9)
+      websocket-driver (>= 0.6.1)
 
 GEM
   remote: https://rubygems.org/

@@ -2,6 +2,7 @@
 // notification endpoints (ADR 0012). `nodeServer` gives them as a Node HTTP server with `ws`, for
 // a Vercel Function (ADR 0028), and `listen` serves them on a port.
 import { createHash } from 'node:crypto'
+import type { Server as HttpServer } from 'node:http'
 import { createAdaptorServer, upgradeWebSocket } from '@hono/node-server'
 import type { ServerType } from '@hono/node-server'
 import { Hono } from 'hono'
@@ -12,6 +13,8 @@ import { WebSocketServer } from 'ws'
 import type { BusMessage } from './bus'
 import type { DovetailServer, User } from './server'
 import { TextSocket } from './socket'
+import { attachSocketIo } from './socketio'
+import type { SocketIoServerOptions } from './socketio'
 
 const JSON_API = { 'content-type': 'application/vnd.api+json' }
 
@@ -205,14 +208,36 @@ export function dovetailRoutes<U extends User>(server: DovetailServer<U>): Hono 
 export interface NodeServerOptions {
   /** The path of the routes. Default `/`. */
   path?: string
+  /**
+   * The Socket.IO endpoint, at `socket.io` under `path`. Give `false` for no such endpoint, or
+   * Socket.IO server options, as `cors`. Default: the endpoint with the Socket.IO defaults.
+   */
+  socketIo?: boolean | SocketIoServerOptions
 }
 
-/** The Node HTTP server of the routes, and its `ws` server for the WebSocket upgrade. */
-function build<U extends User>(server: DovetailServer<U>, path: string) {
+/**
+ * The Node HTTP server of the routes, its `ws` server for the WebSocket upgrade and its
+ * Socket.IO server. `stop` closes the two socket servers.
+ */
+function build<U extends User>(server: DovetailServer<U>, options: NodeServerOptions) {
+  const path = options.path ?? '/'
   const app = new Hono().route(path, dovetailRoutes(server))
   const wss = new WebSocketServer({ noServer: true, maxPayload: server.limits.maxMessageBytes })
   const http = createAdaptorServer({ fetch: app.fetch, websocket: { server: wss } })
-  return { http, wss }
+  const socketIo = options.socketIo ?? true
+  const io =
+    socketIo === false
+      ? undefined
+      : attachSocketIo(http as HttpServer, server, {
+          path: `${path === '/' ? '' : path}/socket.io`,
+          io: socketIo === true ? undefined : socketIo,
+        })
+  const stop = () => {
+    wss.close()
+    io?.disconnectSockets(true)
+    io?.engine.close()
+  }
+  return { http, stop }
 }
 
 /**
@@ -224,8 +249,8 @@ export function nodeServer<U extends User>(
   server: DovetailServer<U>,
   options: NodeServerOptions = {},
 ): ServerType {
-  const { http, wss } = build(server, options.path ?? '/')
-  http.on('close', () => wss.close())
+  const { http, stop } = build(server, options)
+  http.on('close', stop)
   return http
 }
 
@@ -249,7 +274,7 @@ export function listen<U extends User>(
   options: ListenOptions = {},
 ): Promise<Listening> {
   const path = options.path ?? '/'
-  const { http, wss } = build(server, path)
+  const { http, stop } = build(server, options)
   return new Promise(resolve => {
     http.listen(options.port ?? 3000, options.hostname, () => {
       const address = http.address()
@@ -261,7 +286,7 @@ export function listen<U extends User>(
         close: () =>
           new Promise(done => {
             server.close()
-            wss.close()
+            stop()
             http.close(() => done())
             // An SSE stream stays open, so close each connection now.
             if ('closeAllConnections' in http) http.closeAllConnections()

@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+
+module Dovetail
+  module Rails
+    module Endpoints
+      # One hijacked socket: the write buffer, the frames that wait for the worker pool, and the
+      # end of the connection. `WebSocketConnection` and `SseConnection` give the wire format.
+      #
+      # It is also the sink of the session (`send_text` and `close`). It has no `stream_room`,
+      # so `CableFanout` subscribes it to the pubsub of ActionCable itself.
+      class Connection
+        READ_BYTES = 16_384
+
+        attr_reader :io, :session, :opened_at
+        attr_accessor :monitor
+
+        def initialize(hub, io)
+          @hub = hub
+          @io = io
+          @out = String.new(encoding: Encoding::BINARY)
+          @out_lock = Mutex.new
+          @inbox = []
+          @inbox_lock = Mutex.new
+          @draining = false
+          @ended = false
+          @close_after_flush = false
+          @opened_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        end
+
+        # Starts the session, and gives the socket to the reactor.
+        def start
+          @session = @hub.server.connect(self)
+          @hub.add(self)
+          @hub.reactor.attach(self)
+        end
+
+        def pending? = @out_lock.synchronize { !@out.empty? }
+
+        # Called by the reactor: the socket has bytes, or it closed.
+        def readable
+          data = @io.read_nonblock(READ_BYTES, exception: false)
+          return if data == :wait_readable
+          return finish(1006, "the socket closed", clean: false) if data.nil?
+
+          received(data)
+        rescue IOError, SystemCallError
+          finish(1006, "the socket closed", clean: false)
+        end
+
+        # Called by the reactor: the socket takes bytes.
+        def writable
+          done = @out_lock.synchronize do
+            unless @out.empty?
+              written = @io.write_nonblock(@out, exception: false)
+              @out = @out.byteslice(written..) if written.is_a?(Integer)
+            end
+            @out.empty?
+          end
+          return unless done
+
+          @monitor.interests = :r if @monitor && !@monitor.closed?
+          @hub.reactor.detach(self) if @close_after_flush
+        rescue IOError, SystemCallError
+          finish(1006, "the socket closed", clean: false)
+        end
+
+        # Gives one frame of the client to the session, after the frames before it.
+        def deliver(text)
+          run_in_order { @session.receive(text) }
+        end
+
+        # Ends the connection: the session closes after the frames that wait, and the socket
+        # closes after the bytes that wait (or at once, when the socket is dead).
+        def finish(_code, _reason, clean: true)
+          return if @ended
+
+          @ended = true
+          @hub.remove(self)
+          run_in_order { @session.closed }
+          if clean
+            @close_after_flush = true
+            @hub.reactor.flush(self)
+          else
+            @hub.reactor.detach(self)
+          end
+        end
+
+        def ended? = @ended
+
+        private
+
+        # Adds bytes to the write buffer. A client that does not read must not fill the memory
+        # of the server: over `max_buffered_bytes`, the connection ends.
+        def write(bytes)
+          over = @out_lock.synchronize do
+            @out << bytes.b
+            @out.bytesize > @hub.limits[:max_buffered_bytes]
+          end
+          return finish(1013, "too slow", clean: false) if over
+
+          @hub.reactor.flush(self)
+        end
+
+        # Runs the blocks of one connection one at a time, in order, on the worker pool.
+        def run_in_order(&block)
+          @inbox_lock.synchronize do
+            @inbox << block
+            return if @draining
+
+            @draining = true
+          end
+          @hub.workers.post { drain }
+        end
+
+        def drain
+          loop do
+            block = @inbox_lock.synchronize do
+              @inbox.shift.tap { |found| @draining = false if found.nil? }
+            end
+            break if block.nil?
+
+            begin
+              @hub.wrap(&block)
+            rescue StandardError => e
+              Endpoints.report(e)
+            end
+          end
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dovetail-django"
+version = "2.0.1"
+description = "Dovetail for Django: the WebSocket, SSE and Socket.IO endpoints, settings for the hooks, model decorators, and stores on the ORM, the cache and the channel layer."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Joe Gaudet", email = "joe@joegaudet.com" }]
+keywords = ["django", "realtime", "offline", "sync", "crdt", "asgi", "websocket", "sse", "socket.io"]
+classifiers = ["Framework :: Django", "Framework :: Django :: 4.2", "Framework :: Django :: 5.2"]
+dependencies = ["dovetail-sync[socketio]==2.0.1", "django>=4.2"]
+
+[project.optional-dependencies]
+# More than one process: the members of a room through the channel layer of Django Channels.
+channels = ["channels>=4.1"]
+
+[project.urls]
+Homepage = "https://ember-workbench.dev/dovetail/"
+Source = "https://github.com/joegaudet/dovetail/tree/main/python/dovetail-django"
+Issues = "https://github.com/joegaudet/dovetail/issues"
+
+[dependency-groups]
+dev = [
+  "channels>=4.1",
+  # The relay of the conformance suite (conformance/relay_server.py).
+  "dovetail-fastapi[relay]",
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.8",
+  "uvicorn[standard]>=0.32",
+]
+
+[tool.uv.sources]
+dovetail-sync = { path = "../dovetail-sync", editable = true }
+dovetail-fastapi = { path = "../dovetail-fastapi", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dovetail_django"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+# No cache folder in the tree, because Prettier reads each Markdown file of the repo.
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+cache-dir = "../../node_modules/.cache/dovetail-python/dovetail-django/ruff"
+line-length = 110
+target-version = "py311"
+extend-exclude = ["src/dovetail_django/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

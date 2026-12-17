@@ -4,8 +4,9 @@ Two gems give Dovetail to Ruby apps:
 
 - `dovetail`: the protocol, rooms, the store feed, the doc relay, awareness and notifications,
   for any Rack app.
-- `dovetail-rails`: an ActionCable channel, model macros, the auth hooks and a generator. It
-  passes the [conformance suite](conformance.md) over a real ActionCable server.
+- `dovetail-rails`: an ActionCable channel, WebSocket and SSE endpoints, model macros, the auth
+  hooks and a generator. It passes the [conformance suite](conformance.md) over a real
+  ActionCable server, over WebSocket and over SSE.
 
 ## Install
 
@@ -60,6 +61,20 @@ The options are the options of `Dovetail::Server`: `authenticate`, `authorize`, 
 Never give a blank token to a database query. Keep the blank check in `authenticate`, as the
 example does. Read [Security](security.md) before you go to production.
 
+## Pick a transport
+
+A Rails app speaks three transports. The members of a room get each broadcast, whatever their
+transport.
+
+| Transport   | Package                        | URL             |
+| ----------- | ------------------------------ | --------------- |
+| ActionCable | `@dovetail-ts/transport-cable` | `/cable`        |
+| WebSocket   | `@dovetail-ts/transport-ws`    | `/dovetail/ws`  |
+| SSE         | `@dovetail-ts/transport-sse`   | `/dovetail/sse` |
+
+Use ActionCable when your app has it. Use WebSocket or SSE when the client must work with a Node
+server, a Django server or a FastAPI server too, with no change.
+
 ## The channel
 
 The client uses `@dovetail-ts/transport-cable`, which subscribes to `Dovetail::Channel`:
@@ -72,6 +87,62 @@ const transport = () => new CableTransport({ url: 'wss://example.com/cable' })
 
 `receive` is the only action of the channel. Each frame is the string field `frame` of the cable
 data. The gem checks the size before it parses the JSON.
+
+## The WebSocket and SSE endpoints
+
+Mount `Dovetail::Rails.app`. It has the routes of the [Node server](node-server.md):
+
+```ruby
+# config/routes.rb
+mount Dovetail::Rails.app => "/dovetail"
+```
+
+```ts
+import { WebSocketTransport } from '@dovetail-ts/transport-ws'
+
+const transport = () => new WebSocketTransport({ url: 'wss://example.com/dovetail/ws' })
+```
+
+| Route                          | What it does                                                     |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `GET /ws`                      | The WebSocket endpoint.                                          |
+| `GET /sse`                     | The SSE stream. Its first event is `open` with `{ connection }`. |
+| `POST /sse`                    | One client frame, with the `Dovetail-Connection` header.         |
+| `GET /notifications`           | A page of the notifications of the user.                         |
+| `POST /notifications/read-all` | Marks each unread notification as read.                          |
+
+- The Rack server must give the socket of a request (`rack.hijack`). Puma does.
+- One thread of the process reads and writes each socket. The frames run on a pool of 4 threads,
+  in the executor of the Rails app. Set the size with `config.endpoint_workers`. Each thread can
+  use one database connection.
+- The frames of one connection run in order.
+- A broadcast goes through the pubsub of ActionCable. So `config/cable.yml` is the configuration
+  of these endpoints too.
+- The endpoints do not check the `Origin` header. Authenticate with the token of the `hello`
+  frame, not with a cookie.
+
+`config.limits` takes four more limits for these endpoints:
+
+| Limit                | Default | What it limits                                                                 |
+| -------------------- | ------- | ------------------------------------------------------------------------------ |
+| `max_connections`    | 10000   | The open WebSocket and SSE connections of one process. Over it: 1013 or 503.   |
+| `max_buffered_bytes` | 4 MiB   | The bytes that wait to go to one client. Over it, the connection ends.         |
+| `ping_ms`            | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends. |
+| `hello_timeout_ms`   | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.        |
+
+A WebSocket frame over `max_message_bytes` closes the socket with 1009. A POST over it gets 413.
+
+### SSE with more than one process
+
+With the async adapter of ActionCable, a `POST /sse` for an unknown stream gets 404, and a POST
+with another `Authorization` header gets 403.
+
+With an adapter that reaches each process (as Redis), a POST can arrive in a process that does
+not have the stream. So each POST goes through the pubsub to the process of its stream:
+
+- The POST gets 202, also for an unknown stream.
+- A POST with another `Authorization` header ends the stream.
+- The pubsub carries the SHA-256 of the header, and never the header.
 
 ## broadcasts_dovetail
 
@@ -113,15 +184,17 @@ Dovetail::Rails.notify(user, verb: "mentioned", actor: author, target: note)
 
 ## The notification routes
 
-Mount the notification routes for the inbox:
+`Dovetail::Rails.app` has the notification routes for the inbox, under `/notifications`. With the
+mount at `/dovetail`, give the inbox `url: '/dovetail'`.
+
+To mount the notification routes alone, use `Dovetail::Rails.notifications_app`:
 
 ```ruby
 # config/routes.rb
 mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"
 ```
 
-The app has `GET /` (a page of notifications) and `POST /read-all`. With this mount, give the
-inbox `url: '/dovetail'`.
+That app has `GET /` (a page of notifications) and `POST /read-all`.
 
 ## The known limits
 
@@ -132,8 +205,9 @@ inbox `url: '/dovetail'`.
   give nil when it does not have each entry after `seq`, so the join gets `reset: true`.
 - `Dovetail::MemoryFeedLog.new(history: 1000, history_bytes: 1 MiB)` and the other memory stores
   of the `dovetail` gem are for development and tests only.
-- The gems have no socket limits (connections, frame rate, buffered bytes). ActionCable and the
-  Rack server own the sockets: set the limits there, or in a proxy.
+- The channel has no socket limits (connections, frame rate, buffered bytes). ActionCable owns
+  its sockets: set the limits there, or in a proxy. The WebSocket and SSE endpoints have the
+  limits of the table above, but no frame rate limit.
 - When the cache does not have each op after the `since` of a join, the `ack` has `reset: true`.
   Read [The store feed](../features/store-feed.md).
 - The process runs one sweep of the old awareness states each 5 s.

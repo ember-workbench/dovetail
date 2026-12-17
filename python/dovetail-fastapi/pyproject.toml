@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dovetail-fastapi"
+version = "2.0.1"
+description = "Dovetail for FastAPI: one middleware gives a FastAPI or Starlette app the WebSocket, SSE and Socket.IO endpoints of dovetail-sync."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Joe Gaudet", email = "joe@joegaudet.com" }]
+keywords = ["fastapi", "starlette", "realtime", "offline", "sync", "crdt", "asgi", "websocket", "sse", "socket.io"]
+classifiers = ["Framework :: FastAPI"]
+dependencies = ["dovetail-sync[socketio]==2.0.1", "fastapi>=0.100"]
+
+[project.optional-dependencies]
+# The relay sends its requests to the app with httpx2.
+relay = ["httpx2>=1"]
+
+[project.urls]
+Homepage = "https://ember-workbench.dev/dovetail/"
+Source = "https://github.com/joegaudet/dovetail/tree/main/python/dovetail-fastapi"
+Issues = "https://github.com/joegaudet/dovetail/issues"
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "ruff>=0.8",
+  "uvicorn[standard]>=0.32",
+  "httpx2>=1",
+]
+
+[tool.uv.sources]
+dovetail-sync = { path = "../dovetail-sync", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dovetail_fastapi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# No cache folder in the tree, because Prettier reads each Markdown file of the repo.
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+cache-dir = "../../node_modules/.cache/dovetail-python/dovetail-fastapi/ruff"
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

@@ -8,6 +8,8 @@ import type { TestProject } from 'vitest/node'
 declare module 'vitest' {
   export interface ProvidedContext {
     cableUrl: string
+    /** The base URL of `Dovetail::Rails.app` in the dummy app: `/ws`, `/sse` and the rest. */
+    railsUrl: string
   }
 }
 
@@ -51,5 +53,6 @@ export default async function setup(project: TestProject): Promise<() => Promise
     await new Promise(resolve => setTimeout(resolve, 250))
   }
   project.provide('cableUrl', `ws://127.0.0.1:${port}/cable`)
+  project.provide('railsUrl', `http://127.0.0.1:${port}/dovetail`)
   return stop
 }

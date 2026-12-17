@@ -9,6 +9,8 @@ require_relative "rails/cache_feed_log"
 require_relative "rails/cable_fanout"
 require_relative "rails/model"
 require_relative "rails/channel"
+require_relative "rails/endpoints"
+require_relative "rails/app"
 
 module Dovetail
   # Dovetail for Rails: an ActionCable channel that speaks the protocol (`Dovetail::Channel`),
@@ -56,8 +58,24 @@ module Dovetail
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
       def notifications_app = Dovetail::NotificationsApp.new(-> { server })
 
+      # The routes of Dovetail as one Rack app (ADR 0032): the WebSocket endpoint (`/ws`), the SSE
+      # endpoint (`/sse`) and the notification endpoints (`/notifications`). Mount it in the
+      # routes: `mount Dovetail::Rails.app => "/dovetail"`.
+      def app = @app ||= App.new(-> { hub }, notifications_app)
+
+      # The WebSocket and SSE connections of this process. It starts on first use.
+      def hub
+        HUB_LOCK.synchronize { @hub ||= Endpoints::Hub.new(-> { server }, workers: config.endpoint_workers) }
+      end
+
+      HUB_LOCK = Mutex.new
+      private_constant :HUB_LOCK
+
       # Forgets the server and the configuration. For tests.
       def reset!
+        @hub&.stop
+        @hub = nil
+        @app = nil
         @sweeper&.shutdown
         @sweeper = nil
         @server = nil

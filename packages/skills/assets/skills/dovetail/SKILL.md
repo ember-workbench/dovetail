@@ -9,7 +9,9 @@ Dovetail pushes server changes into the WarpDrive store, shows local changes at 
 writes in an offline queue, and gives presence, notifications and live co-edit.
 
 - Co-edit with Tiptap: the `dovetail-coedit` skill.
-- The Node server and the Rails gems: the `dovetail-server` skill.
+- The Node server and the Rails gems: the `dovetail-server` skill. The Django package
+  (`dovetail-django`) and the FastAPI package (`dovetail-fastapi`) have the same hooks: read
+  the Django page and the FastAPI page of the guide.
 - Tests: the `dovetail-testing` skill.
 
 Full guide: https://ember-workbench.dev/dovetail/guide/getting-started/introduction.md
@@ -80,12 +82,13 @@ Rules:
 
 ## Pick a transport
 
-| Package                        | Class                  | Server                                 |
-| ------------------------------ | ---------------------- | -------------------------------------- |
-| `@dovetail-ts/transport-ws`    | `WebSocketTransport`   | The `/ws` route of the Node server.    |
-| `@dovetail-ts/transport-sse`   | `SseTransport`         | The `/sse` routes of the Node server.  |
-| `@dovetail-ts/transport-cable` | `CableTransport`       | `Dovetail::Channel` of the Rails gem.  |
-| `@dovetail-ts/partykit`        | `PartySocketTransport` | A PartyKit party that runs the server. |
+| Package                           | Class                  | Server                                     |
+| --------------------------------- | ---------------------- | ------------------------------------------ |
+| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of the Node server.        |
+| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of the Node server.      |
+| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | The `/socket.io` route of the Node server. |
+| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.      |
+| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server.     |
 
 ```ts
 import { SseTransport } from '@dovetail-ts/transport-sse'

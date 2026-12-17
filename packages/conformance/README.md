@@ -1,7 +1,8 @@
 # @dovetail-ts/conformance
 
 The protocol conformance suite. It runs against any Dovetail server. The Node server
-(`@dovetail-ts/server`) and the Rails gem (`dovetail-rails`) pass it (ADR 0001, ADR 0012).
+(`@dovetail-ts/server`), the Rails gem (`dovetail-rails`), the Django package
+(`dovetail-django`) and the FastAPI package (`dovetail-fastapi`) pass it (ADR 0001, ADR 0012, ADR 0032).
 
 Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
 
@@ -50,7 +51,10 @@ A case can only send and expect messages. So the server under test must install 
 The signal cases also need the default signal limits: 16 384 bytes of `data`, and a burst of 60.
 
 The Node fixture is `suite/fixture.ts`. The Rails fixture is
-`ruby/dovetail-rails/conformance/server.rb`.
+`ruby/dovetail-rails/conformance/server.rb`. The Python fixtures are
+`python/dovetail-sync/conformance/server.py`, `python/dovetail-django/conformance/` and
+`python/dovetail-fastapi/conformance/server.py`. Each of the last two folders also has a
+`relay_server.py`: a relay with a WSGI app behind it.
 
 ## In this repo
 

@@ -10,7 +10,12 @@ module Dovetail
 
       attr_accessor(*OPTIONS)
 
+      # The threads that run the frames of the WebSocket and SSE connections. Default 4, as the
+      # worker pool of ActionCable. Each thread can use one database connection.
+      attr_accessor :endpoint_workers
+
       def initialize
+        @endpoint_workers = 4
         # A broadcast goes through ActionCable, so it reaches the members in each process.
         @fanout = CableFanout.new
         # The cursors come from Rails.cache, so each process gives the same cursors.

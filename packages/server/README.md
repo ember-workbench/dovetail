@@ -1,7 +1,7 @@
 # @dovetail-ts/server
 
 The Node server: rooms, relay, presence, the store feed, notifications and the auth hooks. On
-Hono and ws. It passes `@dovetail-ts/conformance` over WebSocket and SSE.
+Hono, ws and Socket.IO. It passes `@dovetail-ts/conformance` over WebSocket, SSE and Socket.IO.
 
 Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
 
@@ -61,25 +61,25 @@ await server.notify('u2', {
 
 `limits` takes these fields. Each one has a safe default.
 
-| Limit                  | Default | What it limits                                                                                                  |
-| ---------------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `maxMessageBytes`      | 1 MiB   | The size of a frame (`parseMessage`).                                                                           |
-| `maxNameLength`        | 256     | A room, a doc name, an id or a cursor (`parseMessage`).                                                         |
-| `maxOps`               | 1000    | The ops of one feed message (`parseMessage`).                                                                   |
-| `maxDepth`             | 32      | The nesting of JSON (`parseMessage`).                                                                           |
-| `maxRooms`             | 100     | The rooms that one connection can join.                                                                         |
-| `feedHistory`          | 1000    | The feed ops that each room keeps for a join with `since`.                                                      |
-| `feedHistoryBytes`     | 1 MiB   | The size (JSON) of the feed ops that each room keeps.                                                           |
-| `roomIdleMs`           | 600000  | The time after which the server forgets a room with no members, and its feed history.                           |
-| `maxConnections`       | 10000   | The open connections. A new WebSocket closes with 1013; a new SSE stream gets 503.                              |
-| `maxQueue`             | 1000    | The frames of one connection that wait. Over it, a frame gets `rate-limited`.                                   |
-| `maxMessagesPerSecond` | 200     | The frames per second of one connection. Over it, a frame gets `rate-limited`.                                  |
-| `helloTimeoutMs`       | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.                                         |
-| `pingMs`               | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends.                                  |
-| `maxBufferedBytes`     | 4 MiB   | The bytes that wait to go to a client (WebSocket buffer, SSE stream). Over it, the connection closes with 1013. |
-| `maxSignalBytes`       | 16384   | The UTF-8 size of the JSON of the `data` of one signal. Over it, the signal gets `too-large`.                   |
-| `maxSignalsPerSecond`  | 20      | The signals per second of one connection. Over it, a signal gets `rate-limited`.                                |
-| `signalBurst`          | 60      | The signals that one connection can send at once.                                                               |
+| Limit                  | Default | What it limits                                                                                                    |
+| ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `maxMessageBytes`      | 1 MiB   | The size of a frame (`parseMessage`).                                                                             |
+| `maxNameLength`        | 256     | A room, a doc name, an id or a cursor (`parseMessage`).                                                           |
+| `maxOps`               | 1000    | The ops of one feed message (`parseMessage`).                                                                     |
+| `maxDepth`             | 32      | The nesting of JSON (`parseMessage`).                                                                             |
+| `maxRooms`             | 100     | The rooms that one connection can join.                                                                           |
+| `feedHistory`          | 1000    | The feed ops that each room keeps for a join with `since`.                                                        |
+| `feedHistoryBytes`     | 1 MiB   | The size (JSON) of the feed ops that each room keeps.                                                             |
+| `roomIdleMs`           | 600000  | The time after which the server forgets a room with no members, and its feed history.                             |
+| `maxConnections`       | 10000   | The open connections. A new WebSocket closes with 1013; a new SSE stream gets 503; Socket.IO refuses the connect. |
+| `maxQueue`             | 1000    | The frames of one connection that wait. Over it, a frame gets `rate-limited`.                                     |
+| `maxMessagesPerSecond` | 200     | The frames per second of one connection. Over it, a frame gets `rate-limited`.                                    |
+| `helloTimeoutMs`       | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.                                           |
+| `pingMs`               | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends.                                    |
+| `maxBufferedBytes`     | 4 MiB   | The bytes that wait to go to a client (WebSocket buffer, SSE stream). Over it, the connection closes with 1013.   |
+| `maxSignalBytes`       | 16384   | The UTF-8 size of the JSON of the `data` of one signal. Over it, the signal gets `too-large`.                     |
+| `maxSignalsPerSecond`  | 20      | The signals per second of one connection. Over it, a signal gets `rate-limited`.                                  |
+| `signalBurst`          | 60      | The signals that one connection can send at once.                                                                 |
 
 ### Signals
 
@@ -286,8 +286,9 @@ page.network.set('offline') // the open transports close, and the client sees of
 ## The HTTP routes
 
 `dovetailRoutes(server)` gives a Hono app. `listen(server, { port, hostname, path })` serves it
-on Node with `ws`, and gives `{ port, url, close() }`. `nodeServer(server, { path })` gives the
-Node HTTP server with `ws` before it listens, for example for a Vercel Function.
+on Node with `ws` and Socket.IO, and gives `{ port, url, close() }`. `nodeServer(server, { path })`
+gives the Node HTTP server with `ws` and Socket.IO before it listens, for example for a Vercel
+Function.
 
 | Route                          |                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -296,6 +297,35 @@ Node HTTP server with `ws` before it listens, for example for a Vercel Function.
 | `POST /sse`                    | One client frame, with the `Dovetail-Connection` header (the id of the `open` event) and the `Authorization` header of the stream. 202, or 404 (unknown id), 403 (other `Authorization`). The body limit is `maxMessageBytes`. With a bus: 202 when the bus has the frame, or 503. The server of the stream ends the stream for another `Authorization`. |
 | `GET /notifications`           | A page of the notifications of the user of `Authorization: Bearer <token>`. Query: `filter` (`unread`, `all`, `archived`), `before` (the `meta.next` of the page before), `limit`. The answer has `data` and `meta: { next, unread }`.                                                                                                                   |
 | `POST /notifications/read-all` | Marks each unread notification as read. The answer is `{ meta: { updated } }`.                                                                                                                                                                                                                                                                           |
+
+### Socket.IO
+
+`listen` and `nodeServer` add the Socket.IO endpoint at `socket.io` under `path` (ADR 0032). It
+is not a route of `dovetailRoutes`, because Socket.IO attaches to the Node HTTP server. Use
+`@dovetail-ts/transport-socketio` on the client.
+
+- `socketIo: false` gives no Socket.IO endpoint.
+- `socketIo: { cors: { origin: 'https://app.example' } }` gives Socket.IO server options. The
+  server sets `path`, `serveClient` (false) and `maxHttpBufferSize` (`maxMessageBytes`) itself.
+- `attachSocketIo(http, server, { path, io })` adds the endpoint to your own Node HTTP server,
+  and gives the Socket.IO server. Stop it with `disconnectSockets(true)` and `engine.close()`.
+
+```ts
+import { createServer } from 'node:http'
+import { attachSocketIo, createDovetailServer } from '@dovetail-ts/server'
+
+const http = createServer(app)
+attachSocketIo(http, createDovetailServer(options), { path: '/dovetail/socket.io' })
+http.listen(3000)
+```
+
+Each frame is the string argument of a `frame` event, both ways. Before the server disconnects
+a client, it sends a `close` event with `{ code, reason }`. A new connection over
+`maxConnections` gets a connect error. A packet over `maxMessageBytes` closes the connection.
+`pingMs` is the ping interval of Socket.IO.
+
+A HTTP long-polling session must go to one server process. An app with more than one process
+needs sticky sessions, or `transports: ['websocket']` on the client.
 
 The rules of the server (the order of messages, the doc sync of an opaque server, the writes
 to a per-user room) are in `docs/protocol.md` and ADR 0012.

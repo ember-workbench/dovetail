@@ -7,8 +7,8 @@ volta run --node 24.11.1 pnpm gate
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pnpm gate` and nothing else, so a green local gate is a
-green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, the npm packages
-and the gems. `scripts/gate.test.mjs` checks that CI runs no other check.
+green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, Python 3.13, uv
+0.11.32, the npm packages and the gems. `scripts/gate.test.mjs` checks that CI runs no other check.
 
 ## Before the first run
 
@@ -16,7 +16,10 @@ and the gems. `scripts/gate.test.mjs` checks that CI runs no other check.
    `ERR_REQUIRE_CYCLE_MODULE`. The gate stops at once on a Node older than 24.
 2. Run `volta run --node 24.11.1 pnpm install`.
 3. Run `bundle install` in `ruby/dovetail` and in `ruby/dovetail-rails`.
-4. Make sure that Google Chrome is installed. The Ember tests and the guide tests run in headless
+4. Install Python 3.11 or newer and `uv`: `pipx install uv==0.11.32` (or `pip install uv`). The
+   `python` step stops at once with this command when `uv` is missing. `uv` installs the Python
+   packages in `node_modules/.cache/dovetail-python/`.
+5. Make sure that Google Chrome is installed. The Ember tests and the guide tests run in headless
    Chrome (`testem.cjs`). `CHROME_BIN` names another Chrome or Chromium.
 
 ## The steps
@@ -34,6 +37,7 @@ shows a summary with `pass` or `FAIL` for each step.
 | `ember`       | `pnpm test:ember`   | The render tests and the story tests of `test-app`, in Chrome.           |
 | `guide`       | `pnpm test:guide`   | The guide tests of `docs-app`, in Chrome.                                |
 | `ruby`        | `pnpm test:ruby`    | `bundle exec rspec` in each gem.                                         |
+| `python`      | `pnpm test:python`  | `sh python/check.sh`: Ruff, pytest, and the Python conformance run.      |
 | `conformance` | `pnpm conformance`  | The conformance suite (`packages/conformance/suite`).                    |
 | `site`        | `pnpm site:gate`    | The guide, the demo, the stories and the site, as `pages.yml` builds.    |
 

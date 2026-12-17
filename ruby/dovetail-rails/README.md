@@ -1,8 +1,8 @@
 # dovetail-rails
 
-The Rails gem of [Dovetail](https://ember-workbench.dev/dovetail/): an ActionCable channel, model
-broadcast, notifications, the auth hooks and a generator. Not released yet. It passes
-`@dovetail-ts/conformance` over a real ActionCable server.
+The Rails gem of [Dovetail](https://ember-workbench.dev/dovetail/): an ActionCable channel,
+WebSocket and SSE endpoints, model broadcast, notifications, the auth hooks and a generator. It
+passes `@dovetail-ts/conformance` over a real ActionCable server, over WebSocket and over SSE.
 
 ```bash
 bin/rails generate dovetail:install   # the initializer and the notifications table
@@ -26,8 +26,8 @@ Dovetail::Rails.configure do |config|
   config.on_session_end = ->(info) { Rails.logger.info("left #{info[:rooms]}") } # when a channel unsubscribes
 end
 
-# config/routes.rb
-mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"
+# config/routes.rb: /dovetail/ws, /dovetail/sse and /dovetail/notifications
+mount Dovetail::Rails.app => "/dovetail"
 
 class Note < ApplicationRecord
   broadcasts_dovetail to: ->(note) { "note:#{note.id}" }, attributes: %i[title body updated_at]
@@ -47,7 +47,53 @@ finds the first user with no token. The server refuses a missing or blank token 
 `broadcasts_dovetail` needs `attributes:` (an allowlist) or `document:`. It never sends each
 column of the record.
 
-The client uses `@dovetail-ts/transport-cable`, which subscribes to `Dovetail::Channel`.
+The client uses one of three transports:
+
+| Transport   | Package                        | URL                 |
+| ----------- | ------------------------------ | ------------------- |
+| ActionCable | `@dovetail-ts/transport-cable` | `/cable`            |
+| WebSocket   | `@dovetail-ts/transport-ws`    | `/dovetail/ws`      |
+| SSE         | `@dovetail-ts/transport-sse`   | `/dovetail/sse`     |
+
+`@dovetail-ts/transport-cable` subscribes to `Dovetail::Channel`. The other two transports use
+`Dovetail::Rails.app`, which has the routes of the Node server (ADR 0032). The members of a room
+get each broadcast, whatever their transport.
+
+## The WebSocket and SSE endpoints
+
+`Dovetail::Rails.app` is a Rack app:
+
+- `GET /ws`: the WebSocket endpoint.
+- `GET /sse` and `POST /sse`: the SSE endpoint. Each POST names its stream in the
+  `Dovetail-Connection` header, and has the `Authorization` header of the stream.
+- `GET /notifications` and `POST /notifications/read-all`: the notification endpoints.
+  `Dovetail::Rails.notifications_app` is still there, to mount them alone.
+
+The rules:
+
+- The Rack server must give the socket of a request (`rack.hijack`). Puma does.
+- One thread of the process reads and writes each socket. The frames run on a pool of 4 threads
+  (`config.endpoint_workers`), in the executor of the Rails app. Each thread can use one database
+  connection. The frames of one connection run in order.
+- A broadcast goes through the pubsub of ActionCable, so `config/cable.yml` is the configuration
+  of these endpoints too.
+- With a pubsub adapter that reaches each process (as Redis), each `POST /sse` goes through the
+  pubsub to the process of its stream. Then the POST gets 202 also for an unknown stream, and a
+  POST with another `Authorization` header ends the stream. With the async adapter, the POST
+  gets 404 or 403.
+- The endpoints do not check the `Origin` header. Authenticate with the token of the `hello`
+  frame, not with a cookie.
+
+`config.limits` takes four more limits for these endpoints:
+
+| Limit                | Default | What it limits                                                               |
+| -------------------- | ------- | ---------------------------------------------------------------------------- |
+| `max_connections`    | 10000   | The open WebSocket and SSE connections of one process. Over it: 1013 or 503. |
+| `max_buffered_bytes` | 4 MiB   | The bytes that wait to go to one client. Over it, the connection ends.       |
+| `ping_ms`            | 30000   | The time between two WebSocket pings. A socket with no pong in that time ends. |
+| `hello_timeout_ms`   | 10000   | The time for the `hello` of a new connection. Then it closes with 1008.      |
+
+A WebSocket frame or a POST over `max_message_bytes` closes the socket with 1009, or gets 413.
 
 - A broadcast goes through ActionCable, so each process gets it (`CableFanout`).
 - The feed cursors come from `Rails.cache` (`CacheFeedLog`). The cache must have an atomic

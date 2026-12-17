@@ -19,6 +19,7 @@
     "test:ember": "pnpm --filter test-app test",
     "test:guide": "pnpm --filter docs-app test",
     "test:ruby": "sh scripts/ruby-check.sh",
+    "test:python": "sh python/check.sh",
     "conformance": "vitest run --config packages/conformance/vitest.config.ts",
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/dist-jig docs-app/dist",
     "changeset": "changeset",

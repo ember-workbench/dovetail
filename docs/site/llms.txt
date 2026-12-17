@@ -7,11 +7,15 @@
 > WebRTC calls of up to 4 people use the same connection for their signals.
 
 Install `@dovetail-ts/core`, `@dovetail-ts/ember`, `@dovetail-ts/warp-drive` and a transport
-(`@dovetail-ts/transport-ws`, `@dovetail-ts/transport-sse` or `@dovetail-ts/transport-cable`),
+(`@dovetail-ts/transport-ws`, `@dovetail-ts/transport-sse`, `@dovetail-ts/transport-socketio` or
+`@dovetail-ts/transport-cable`),
 and `@ember-joinery/ember` for the tokens. Add `@dovetail-ts/notifications` for toasts and the
 inbox, and `@dovetail-ts/tiptap` with an engine (`@dovetail-ts/crdt-yjs`,
 `@dovetail-ts/crdt-loro` or `@dovetail-ts/crdt-automerge`) to co-edit. The servers are
-`@dovetail-ts/server` (Node) and the gems `dovetail` and `dovetail-rails` (Rails). The hosted
+`@dovetail-ts/server` (Node: WebSocket, SSE and Socket.IO) and the gems `dovetail` and
+`dovetail-rails` (Rails: ActionCable, WebSocket and SSE), and the Python packages `dovetail-sync`
+and `dovetail-django` (Django: WebSocket, SSE and Socket.IO), and `dovetail-fastapi` (FastAPI:
+the same server as a middleware, and a relay for an app on a WSGI server). The hosted
 adapters are `@dovetail-ts/hocuspocus`, `@dovetail-ts/liveblocks`, `@dovetail-ts/partykit`,
 and `@dovetail-ts/supabase`. A Neon adapter comes in 1.1; it is not on npm in 1.0.
 
@@ -54,7 +58,8 @@ Source: https://github.com/ember-workbench/dovetail
    again. Give the sync client `reload: room => Promise<{ documents, complete? }>` (in Ember:
    `configure({ sync: { reload } })`). `connection.onReset(room, fn)` is the lower-level hook.
 10. The memory stores of the servers are for development and tests only. On Rails, give
-    `broadcasts_dovetail` an `attributes:` allowlist.
+    `broadcasts_dovetail` an `attributes:` allowlist. On Django, give `broadcasts` an
+    `attributes=` allowlist.
 11. Read the security page of the guide before production:
     https://ember-workbench.dev/dovetail/guide/servers/security.md
 12. Test components with the harnesses of `@dovetail-ts/test-support` and the

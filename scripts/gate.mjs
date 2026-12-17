@@ -19,6 +19,8 @@ export const STEPS = [
   ['ember', 'pnpm test:ember'],
   ['guide', 'pnpm test:guide'],
   ['ruby', 'pnpm test:ruby'],
+  // Ruff, pytest and the conformance suite of the Python server and the Django project.
+  ['python', 'pnpm test:python'],
   ['conformance', 'pnpm conformance'],
   ['site', 'pnpm site:gate'],
 ]
@@ -30,6 +32,26 @@ export function stepsFrom(from) {
   if (index === -1)
     throw new Error(`gate: no step ${from}; the steps are ${STEPS.map(([n]) => n).join(', ')}`)
   return STEPS.slice(index)
+}
+
+/** The version of uv that CI installs (ci.yml). */
+export const UV_VERSION = '0.11.32'
+
+/** True when the command `uv` runs. */
+function uvRuns() {
+  return spawnSync('uv', ['--version'], { stdio: 'ignore' }).status === 0
+}
+
+/**
+ * The check before the python step: the step needs uv. A message that tells how to install uv
+ * when it is missing, else undefined.
+ */
+export function pythonPreflight(hasUv = uvRuns) {
+  if (hasUv()) return undefined
+  return (
+    `gate: the python step needs uv, and uv is not on the PATH. ` +
+    `Install it: pipx install uv==${UV_VERSION} (or pip install uv==${UV_VERSION})`
+  )
 }
 
 /** ESLint and the Ember builds need Node 24 (AGENTS.md). */
@@ -49,7 +71,11 @@ function main() {
   for (const [name, command] of steps) {
     console.log(`\n== gate: ${name} (${command})`)
     const started = Date.now()
-    const { status } = spawnSync(command, { shell: true, stdio: 'inherit' })
+    const refusal = name === 'python' ? pythonPreflight() : undefined
+    if (refusal) console.error(refusal)
+    const { status } = refusal
+      ? { status: 1 }
+      : spawnSync(command, { shell: true, stdio: 'inherit' })
     results.push({ name, ok: status === 0, seconds: Math.round((Date.now() - started) / 1000) })
     if (status !== 0) break
   }

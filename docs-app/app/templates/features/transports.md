@@ -1,4 +1,4 @@
-# Transports: WebSocket, SSE and ActionCable
+# Transports: WebSocket, SSE, Socket.IO and ActionCable
 
 A transport moves protocol messages between the client and the server. It does not change them.
 Each transport implements the `Transport` interface of `@dovetail-ts/protocol`, and calls
@@ -7,12 +7,13 @@ code.
 
 ## Pick a transport
 
-| Package                        | Class                  | Server                                      |
-| ------------------------------ | ---------------------- | ------------------------------------------- |
-| `@dovetail-ts/transport-ws`    | `WebSocketTransport`   | The `/ws` route of the Node server.         |
-| `@dovetail-ts/transport-sse`   | `SseTransport`         | The `/sse` routes of the Node server.       |
-| `@dovetail-ts/transport-cable` | `CableTransport`       | `Dovetail::Channel` of the Rails gem.       |
-| `@dovetail-ts/partykit`        | `PartySocketTransport` | A PartyKit party that runs the server core. |
+| Package                           | Class                  | Server                                                    |
+| --------------------------------- | ---------------------- | --------------------------------------------------------- |
+| `@dovetail-ts/transport-ws`       | `WebSocketTransport`   | The `/ws` route of each server.                           |
+| `@dovetail-ts/transport-sse`      | `SseTransport`         | The `/sse` routes of each server.                         |
+| `@dovetail-ts/transport-socketio` | `SocketIoTransport`    | The `/socket.io` route of Node, of Django and of FastAPI. |
+| `@dovetail-ts/transport-cable`    | `CableTransport`       | `Dovetail::Channel` of the Rails gem.                     |
+| `@dovetail-ts/partykit`           | `PartySocketTransport` | A PartyKit party that runs the server core.               |
 
 Give the `Connection` (or the Ember service) a factory that makes a new transport:
 
@@ -21,8 +22,8 @@ transport: () => new WebSocketTransport({ url: 'wss://example.com/dovetail/ws' }
 ```
 
 A transport opens one time and does not reconnect: the connection makes a new transport for each
-attempt. A `close()` of a `WebSocketTransport` or a `PartySocketTransport` while its socket opens
-closes the socket and rejects `open()`.
+attempt. A `close()` of a `WebSocketTransport`, a `SocketIoTransport` or a `PartySocketTransport`
+while its socket opens closes the socket and rejects `open()`.
 
 ## WebSocket
 
@@ -58,6 +59,27 @@ const transport = new SseTransport({
 - A failed POST or a stream that stops closes the transport.
 
 Use SSE when a proxy or a host blocks WebSockets.
+
+## Socket.IO
+
+```ts
+import { SocketIoTransport } from '@dovetail-ts/transport-socketio'
+
+const transport = new SocketIoTransport({ url: 'https://example.com/dovetail/socket.io' })
+```
+
+- The origin of `url` is the server. The path of `url` is the `path` option of Socket.IO.
+- Options: `url`, `options`, `io` (default: `io` of `socket.io-client`) and `limits`.
+- `options` takes more Socket.IO client options, as `transports`, `auth`, `extraHeaders` or
+  `withCredentials`. The transport sets `reconnection: false` and `forceNew: true`.
+- Each frame is the string argument of a `frame` event, both ways.
+- Socket.IO has no close codes. A `close` event with `{ code, reason }` goes before a
+  disconnect. A disconnect with no such event closes the transport with the code 1006.
+- A server frame that is not valid closes the transport with the code 1007.
+
+Use Socket.IO when your app has Socket.IO infrastructure. Use it also for its fall back from
+WebSocket to HTTP long-polling: give `options: { transports: ['polling'] }` for long-polling
+alone.
 
 ## ActionCable
 

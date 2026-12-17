@@ -31,6 +31,7 @@ ActionCable.server.config.cable = { "adapter" => "async" }
 ActionCable.server.config.logger = Logger.new(nil)
 ConformanceApp.routes.draw do
   mount ActionCable.server => "/cable"
+  mount Dovetail::Rails.app => "/dovetail"
   get "/up" => ->(_env) { [200, {}, ["ok"]] }
 end
 
