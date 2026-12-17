@@ -66,33 +66,41 @@ const isKind = (value: unknown): value is TrackKind =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const readDescription = (value: unknown): LinkMessage['description'] => {
+  if (!isRecord(value)) return undefined
+  const { type, sdp } = value
+  if ((type === 'offer' || type === 'answer') && typeof sdp === 'string') return { type, sdp }
+  return undefined
+}
+
+const readCandidate = (value: unknown): LinkMessage['candidate'] => {
+  if (value === null) return null
+  if (!isRecord(value) || typeof value['candidate'] !== 'string') return undefined
+  const { sdpMid, sdpMLineIndex, usernameFragment } = value
+  return {
+    candidate: value['candidate'],
+    sdpMid: typeof sdpMid === 'string' ? sdpMid : null,
+    sdpMLineIndex: typeof sdpMLineIndex === 'number' ? sdpMLineIndex : null,
+    ...(typeof usernameFragment === 'string' ? { usernameFragment } : {}),
+  }
+}
+
+const readMedia = (value: unknown): Record<string, TrackKind> | undefined => {
+  if (!isRecord(value)) return undefined
+  const media: Record<string, TrackKind> = {}
+  for (const [stream, kind] of Object.entries(value)) if (isKind(kind)) media[stream] = kind
+  return media
+}
+
 /** Reads a negotiation message from a peer. A peer is not trusted: a wrong field is dropped. */
 export function readLinkMessage(data: JsonObject): LinkMessage {
   const message: LinkMessage = {}
-  const description = data['description']
-  if (
-    isRecord(description) &&
-    (description['type'] === 'offer' || description['type'] === 'answer') &&
-    typeof description['sdp'] === 'string'
-  )
-    message.description = { type: description['type'], sdp: description['sdp'] }
-  const candidate = data['candidate']
-  if (candidate === null) message.candidate = null
-  else if (isRecord(candidate) && typeof candidate['candidate'] === 'string') {
-    const { sdpMid, sdpMLineIndex, usernameFragment } = candidate
-    message.candidate = {
-      candidate: candidate['candidate'],
-      sdpMid: typeof sdpMid === 'string' ? sdpMid : null,
-      sdpMLineIndex: typeof sdpMLineIndex === 'number' ? sdpMLineIndex : null,
-      ...(typeof usernameFragment === 'string' ? { usernameFragment } : {}),
-    }
-  }
-  const media = data['media']
-  if (isRecord(media)) {
-    message.media = {}
-    for (const [stream, kind] of Object.entries(media))
-      if (isKind(kind)) message.media[stream] = kind
-  }
+  const description = readDescription(data['description'])
+  if (description) message.description = description
+  const candidate = readCandidate(data['candidate'])
+  if (candidate !== undefined) message.candidate = candidate
+  const media = readMedia(data['media'])
+  if (media) message.media = media
   return message
 }
 
@@ -242,32 +250,37 @@ export class PeerLink {
       this.#dropEndedStreams()
     }
     const { description } = message
-    if (description) {
-      const collision =
-        description.type === 'offer' &&
-        (this.#makingOffer || this.connection.signalingState !== 'stable')
-      this.#ignoreOffer = !this.polite && collision
-      if (this.#ignoreOffer) {
-        this.ignored++
-        return
-      }
-      const first = this.connection.remoteDescription === null
-      // On the polite side, an offer in `have-local-offer` rolls back the local offer first.
-      await this.connection.setRemoteDescription(description)
-      if (description.type === 'offer') {
-        await this.connection.setLocalDescription()
-        this.#sendDescription()
-        // The first answer of the polite side: an offer of its own sends its tracks for sure.
-        if (this.polite && first && this.#published.size > 0) void this.#offer()
-      }
-      this.#options.onChange()
-    } else if (message.candidate !== undefined) {
-      try {
-        await this.connection.addIceCandidate(message.candidate ?? undefined)
-      } catch (error) {
-        // The candidates of an offer that this side ignored fail. That is not an error.
-        if (!this.#ignoreOffer) throw error
-      }
+    if (description) await this.#receiveDescription(description)
+    else if (message.candidate !== undefined) await this.#receiveCandidate(message.candidate)
+  }
+
+  async #receiveDescription(description: DescriptionInit): Promise<void> {
+    const collision =
+      description.type === 'offer' &&
+      (this.#makingOffer || this.connection.signalingState !== 'stable')
+    this.#ignoreOffer = !this.polite && collision
+    if (this.#ignoreOffer) {
+      this.ignored++
+      return
+    }
+    const first = this.connection.remoteDescription === null
+    // On the polite side, an offer in `have-local-offer` rolls back the local offer first.
+    await this.connection.setRemoteDescription(description)
+    if (description.type === 'offer') {
+      await this.connection.setLocalDescription()
+      this.#sendDescription()
+      // The first answer of the polite side: an offer of its own sends its tracks for sure.
+      if (this.polite && first && this.#published.size > 0) void this.#offer()
+    }
+    this.#options.onChange()
+  }
+
+  async #receiveCandidate(candidate: CandidateInit | null): Promise<void> {
+    try {
+      await this.connection.addIceCandidate(candidate ?? undefined)
+    } catch (error) {
+      // The candidates of an offer that this side ignored fail. That is not an error.
+      if (!this.#ignoreOffer) throw error
     }
   }
 

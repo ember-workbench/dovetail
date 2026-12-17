@@ -177,6 +177,21 @@ export class ChannelPresence {
 
   /** The state of a channel message, or undefined when the message is not valid. */
   #read(peer: string, data: unknown): JsonObject | undefined {
+    const frame = this.#parse(data)
+    if (!frame || frame.seq <= (this.#seq.get(peer) ?? 0)) return undefined
+    // The checks of the protocol for an awareness state: a JSON object, with the depth limit.
+    const parsed = parseMessage(
+      { type: 'awareness', room: 'channel', state: frame.state },
+      { from: 'server' },
+    )
+    if (!parsed.ok || parsed.message.type !== 'awareness' || parsed.message.state === null)
+      return undefined
+    this.#seq.set(peer, frame.seq)
+    return parsed.message.state
+  }
+
+  /** The sequence number and the state of a channel frame, or undefined when the frame is wrong. */
+  #parse(data: unknown): { seq: number; state: unknown } | undefined {
     if (typeof data !== 'string') return undefined
     if (this.#encoder.encode(data).length > (this.#options.maxBytes ?? 65_536)) return undefined
     let value: unknown
@@ -188,13 +203,7 @@ export class ChannelPresence {
     if (!isRecord(value)) return undefined
     const { t, seq, state } = value
     if (t !== 'awareness' || typeof seq !== 'number' || !Number.isInteger(seq)) return undefined
-    if (seq <= (this.#seq.get(peer) ?? 0)) return undefined
-    // The checks of the protocol for an awareness state: a JSON object, with the depth limit.
-    const parsed = parseMessage({ type: 'awareness', room: 'channel', state }, { from: 'server' })
-    if (!parsed.ok || parsed.message.type !== 'awareness' || parsed.message.state === null)
-      return undefined
-    this.#seq.set(peer, seq)
-    return parsed.message.state
+    return { seq, state }
   }
 
   /**

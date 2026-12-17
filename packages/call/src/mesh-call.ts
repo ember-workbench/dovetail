@@ -31,6 +31,18 @@ export interface MeshCallOptions extends Pick<
   channelPresence?: boolean
 }
 
+/** The optional options of the transport that the caller gave. */
+function optionalTransportOptions(options: MeshCallOptions): Partial<MeshTransportOptions> {
+  return {
+    ...(options.maxPeers === undefined ? {} : { maxPeers: options.maxPeers }),
+    ...(options.leaveGrace === undefined ? {} : { leaveGrace: options.leaveGrace }),
+    ...(options.createPeerConnection ? { createPeerConnection: options.createPeerConnection } : {}),
+    ...(options.createStream ? { createStream: options.createStream } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
+  }
+}
+
 /**
  * Makes a call with one peer connection to each other peer of the room. Call `join()` to start
  * it. `leave()` stops the signals and removes the call fields from the presence.
@@ -49,12 +61,7 @@ export function meshCall(options: MeshCallOptions): Call {
     call,
     peer,
     iceServers: options.iceServers ?? (() => connection.iceServers),
-    ...(options.maxPeers === undefined ? {} : { maxPeers: options.maxPeers }),
-    ...(options.leaveGrace === undefined ? {} : { leaveGrace: options.leaveGrace }),
-    ...(options.createPeerConnection ? { createPeerConnection: options.createPeerConnection } : {}),
-    ...(options.createStream ? { createStream: options.createStream } : {}),
-    ...(options.clock ? { clock: options.clock } : {}),
-    ...(options.onError ? { onError: options.onError } : {}),
+    ...optionalTransportOptions(options),
   })
   const channel = options.channelPresence
     ? new ChannelPresence({

@@ -184,17 +184,27 @@ export class MeshTransport implements CallTransport {
     const entries = roster.entries
     this.#state =
       entries.length + 1 > this.maxPeers ? 'full' : signaling.ready ? 'joined' : 'joining'
-    const present = new Set(entries.map(entry => entry.peer))
+    this.#syncPresent(entries, signaling.ready)
+    this.#scheduleLeaves(new Set(entries.map(entry => entry.peer)))
+    this.#emit()
+  }
+
+  /** Updates the links of the peers in the roster, and makes a link for a new peer. */
+  #syncPresent(entries: readonly { peer: string; session: string }[], ready: boolean): void {
     for (const entry of entries) {
       const found = this.#links.get(entry.peer)
       if (found) {
         found.session = entry.session
         this.#clock.clearTimeout(found.leaving)
         found.leaving = undefined
-      } else if (signaling.ready) {
+      } else if (ready) {
         this.#add(entry.peer, entry.session)
       }
     }
+  }
+
+  /** Starts the leave timer of each link whose peer is not in the roster. */
+  #scheduleLeaves(present: ReadonlySet<string>): void {
     for (const [peer, entry] of this.#links) {
       if (present.has(peer) || entry.leaving !== undefined) continue
       entry.leaving = this.#clock.setTimeout(
@@ -202,7 +212,6 @@ export class MeshTransport implements CallTransport {
         this.#options.leaveGrace ?? 10_000,
       )
     }
-    this.#emit()
   }
 
   /** A signal of another peer. It can come before the roster shows the peer. */
