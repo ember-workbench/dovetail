@@ -81,6 +81,14 @@ interface Page {
   meta: { next: string | null; unread: number }
 }
 
+const resourcesOf = ({
+  data,
+  included,
+}: Extract<StoreOp, { op: 'upsert' }>['document']): Resource[] => [
+  ...(Array.isArray(data) ? data : data ? [data] : []),
+  ...(included ?? []),
+]
+
 const isNotification = (r: Resource): r is NotificationResource =>
   r.type === NOTIFICATION_TYPE && typeof r.attributes?.['verb'] === 'string'
 
@@ -410,8 +418,7 @@ export class NotificationInbox {
   }
 
   #applyUpsert(document: Extract<StoreOp, { op: 'upsert' }>['document']): void {
-    const { data, included } = document
-    const resources = [...(Array.isArray(data) ? data : data ? [data] : []), ...(included ?? [])]
+    const resources = resourcesOf(document)
     const records = new Map(this.records)
     const added: NotificationResource[] = []
     let changed = false
