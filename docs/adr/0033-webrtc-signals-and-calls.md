@@ -255,7 +255,7 @@ interface, so they carry signals when `signals` is on. Tests in one page use the
 and no Ember code. It depends on `@dovetail-ts/core` (for `Connection`), on
 `@dovetail-ts/protocol` and on `@switchyard-ts/core`, with the range that `core` uses
 (`packages/core/package.json:43`). A new package changes `tsconfig.json` in the root, which is a
-shared file (`CLAUDE.md`). ADR 0028 chose an entry of an existing package for this reason. The
+shared file (`AGENTS.md`). ADR 0028 chose an entry of an existing package for this reason. The
 maintainer must agree to the package. If the maintainer does not agree, the fallback is an
 entry `@dovetail-ts/core/call`, with a new export in `packages/core/package.json` and a new
 entry in `packages/core/tsup.config.ts`. Neither file is a shared file. The code is the same.

@@ -1,8 +1,8 @@
 # Rules for every Dovetail agent
 
-Each agent that works on Dovetail (local or in the cloud) follows these rules. `CLAUDE.md` has the full list of shared files that an agent must not edit.
+Each agent that works on Dovetail (local or in the cloud) follows these rules. `AGENTS.md` has the full list of shared files that an agent must not edit.
 
-- Read `CLAUDE.md`, `docs/plan.md`, `docs/protocol.md`, `docs/gate.md` and `docs/adr/` in your worktree first.
+- Read `AGENTS.md`, `docs/plan.md`, `docs/protocol.md`, `docs/gate.md` and `docs/adr/` in your worktree first.
 - Write all prose (comments, docs, READMEs, commit messages) in ASD-STE100 Simplified Technical English.
 - TDD for every behavior: write the test, run it, see it fail, then implement to green.
 - No suppression: no `@ts-ignore`, `@ts-expect-error` to hide errors, `eslint-disable`, skipped tests, `.todo`, or widened types.
