@@ -138,6 +138,8 @@ RSpec.describe Dovetail::Rails::App do
       expect(quick.next_frame).to include("type" => "pong")
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - asked).to be < 0.5
       expect(slow.next_frame).to include("type" => "welcome")
+      slow.send("type" => "ping", "id" => "p2")
+      expect(slow.next_frame).to include("type" => "pong")
     end
 
     it "pings each socket, and ends a socket that does not answer" do
