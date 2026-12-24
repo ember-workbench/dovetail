@@ -432,7 +432,9 @@ export class DovetailServer<U extends User = User> {
   #take(session: Session<U>): boolean {
     const max = this.limits.maxMessagesPerSecond
     const now = this.#clock.now()
-    session.tokens = Math.min(max, session.tokens + ((now - session.counted) / 1000) * max)
+    // The clock of the host can go back.
+    const seconds = Math.max(0, now - session.counted) / 1000
+    session.tokens = Math.min(max, session.tokens + seconds * max)
     session.counted = now
     if (session.tokens < 1) return false
     session.tokens--
@@ -880,10 +882,8 @@ export class DovetailServer<U extends User = User> {
   #takeSignal(session: Session<U>): boolean {
     const { maxSignalsPerSecond: rate, signalBurst: burst } = this.limits
     const now = this.#clock.now()
-    session.signalTokens = Math.min(
-      burst,
-      session.signalTokens + ((now - session.signalCounted) / 1000) * rate,
-    )
+    const seconds = Math.max(0, now - session.signalCounted) / 1000
+    session.signalTokens = Math.min(burst, session.signalTokens + seconds * rate)
     session.signalCounted = now
     if (session.signalTokens < 1) return false
     session.signalTokens--

@@ -344,6 +344,18 @@ describe('floods and idle connections (S6)', () => {
     expect(closed).not.toHaveBeenCalled()
   })
 
+  it('keeps the rate of a connection when the clock of the host goes back', async () => {
+    let now = 3_600_000
+    const { hub } = setup({
+      clock: { now: () => now, setTimeout, clearTimeout },
+      limits: { maxMessagesPerSecond: 5 },
+    })
+    const c = await joined(hub, 'n')
+    now = 0
+    c.send({ type: 'ping', id: 'p1' })
+    expect(await c.next()).toEqual({ type: 'pong', ref: 'p1' })
+  })
+
   it('closes a connection over maxConnections', async () => {
     const { hub, server } = setup({ limits: { maxConnections: 1 } })
     await client(hub)
