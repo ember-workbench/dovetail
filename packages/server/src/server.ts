@@ -375,8 +375,13 @@ export class DovetailServer<U extends User = User> {
     session.counted = this.#clock.now()
     session.signalTokens = this.limits.signalBurst
     session.signalCounted = session.counted
-    session.helloTimer = this.#clock.setTimeout(() => {
+    const expire = () => {
       if (session.version === undefined) transport.close(1008, 'no hello')
+    }
+    session.helloTimer = this.#clock.setTimeout(() => {
+      // The hello can be in work, as when `authenticate` is slow.
+      if (session.pending === 0) expire()
+      else session.queue = session.queue.then(expire)
     }, this.limits.helloTimeoutMs)
     transport.onMessage(message => {
       if (session.pending >= this.limits.maxQueue || !this.#take(session)) {

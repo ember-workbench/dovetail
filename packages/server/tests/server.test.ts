@@ -325,6 +325,25 @@ describe('floods and idle connections (S6)', () => {
     expect(d.transport.isOpen).toBe(true)
   })
 
+  it('keeps a connection that sent hello in time, when authenticate is slow', async () => {
+    const clock = new FakeClock()
+    let answer = (_user: { id: string }) => {}
+    const { hub } = setup({
+      clock,
+      limits: { helloTimeoutMs: 5000 },
+      authenticate: () => new Promise(resolve => (answer = resolve)),
+    })
+    const c = await client(hub)
+    const closed = vi.fn()
+    c.transport.onClose(closed)
+    c.send({ type: 'hello', versions: [1], token: 'u1' })
+    await c.quiet()
+    clock.tick(5000)
+    answer({ id: 'u1' })
+    expect(await c.next()).toMatchObject({ type: 'welcome', user: { id: 'u1' } })
+    expect(closed).not.toHaveBeenCalled()
+  })
+
   it('closes a connection over maxConnections', async () => {
     const { hub, server } = setup({ limits: { maxConnections: 1 } })
     await client(hub)
