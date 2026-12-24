@@ -186,10 +186,15 @@ export class PeerLink {
   get remoteTracks(): RemoteTrack[] {
     const tracks: RemoteTrack[] = []
     for (const { stream, track } of this.#remote) {
-      const kind = this.#remoteMedia[stream] ?? (track.kind === 'audio' ? 'audio' : undefined)
+      const kind = this.#kindOf(stream) ?? (track.kind === 'audio' ? 'audio' : undefined)
       if (kind) tracks.push({ peer: this.remote, kind, track })
     }
     return tracks
+  }
+
+  /** The kind that the other peer gave to a stream. The peer also makes the stream id. */
+  #kindOf(stream: string): TrackKind | undefined {
+    return Object.hasOwn(this.#remoteMedia, stream) ? this.#remoteMedia[stream] : undefined
   }
 
   /** Sends a local track to the other peer. A second track of the same kind replaces the first. */
@@ -292,8 +297,7 @@ export class PeerLink {
     const before = this.#remote.length
     for (let i = this.#remote.length - 1; i >= 0; i--) {
       const entry = this.#remote[i]
-      if (entry && entry.stream !== '' && !(entry.stream in this.#remoteMedia))
-        this.#remote.splice(i, 1)
+      if (entry && entry.stream !== '' && !this.#kindOf(entry.stream)) this.#remote.splice(i, 1)
     }
     if (this.#remote.length !== before) this.#options.onChange()
   }

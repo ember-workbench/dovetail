@@ -146,6 +146,18 @@ describe('PeerLink', () => {
     expect([a.state, b.state]).toEqual(['connected', 'connected'])
   })
 
+  it('gives no kind to a stream with the name of an Object method', async () => {
+    const { a, b } = pair()
+    a.publish('video', new FakeTrack('video'), { id: 'stream-1' })
+    await flush()
+    const tracks = [{ stream: 'constructor', sender: 'x', kind: 'video' }]
+    await b.receive({
+      description: { type: 'offer', sdp: JSON.stringify({ pc: 'x', tracks }) },
+      media: { 'stream-1': 'video' },
+    })
+    expect(b.remoteTracks.map(t => t.kind)).toEqual(['video'])
+  })
+
   it('takes the first of two answers to one offer, with no error', async () => {
     const errors: unknown[] = []
     const sent: JsonObject[] = []
