@@ -6,7 +6,9 @@ import { ChannelPresence, connectionAwareness } from './channel-presence'
 import { MeshTransport } from './mesh'
 import type { MeshTransportOptions } from './mesh'
 import { presenceRoster } from './roster'
+import type { PresenceRosterOptions } from './roster'
 import { connectionSignaling } from './signaling'
+import type { Roster } from './types'
 
 export interface MeshCallOptions extends Pick<
   MeshTransportOptions,
@@ -44,8 +46,27 @@ function optionalTransportOptions(options: MeshCallOptions): Partial<MeshTranspo
 }
 
 /**
+ * The roster of `presence`, which starts at the first `subscribe`: the transport subscribes when
+ * it joins. Before that, this client does not get signals. A peer that saw it in the roster would
+ * send its first offer too early, and the two would never connect.
+ */
+function rosterAtJoin(presence: PresenceRoom, options: PresenceRosterOptions) {
+  let roster: ReturnType<typeof presenceRoster> | undefined
+  return {
+    get entries() {
+      return roster?.entries ?? []
+    },
+    subscribe(listener) {
+      roster ??= presenceRoster(presence, options)
+      return roster.subscribe(listener)
+    },
+    destroy: () => roster?.destroy(),
+  } satisfies Roster & { destroy(): void }
+}
+
+/**
  * Makes a call with one peer connection to each other peer of the room. Call `join()` to start
- * it. `leave()` stops the signals and removes the call fields from the presence.
+ * it: the other people see this client in the call only after that. `leave()` stops the signals and removes the call fields from the presence.
  */
 export function meshCall(options: MeshCallOptions): Call {
   const { connection, presence, room } = options
@@ -54,7 +75,7 @@ export function meshCall(options: MeshCallOptions): Call {
   const signaling = connectionSignaling(connection, room, {
     ...(options.clock ? { clock: options.clock } : {}),
   })
-  const roster = presenceRoster(presence, { call, peer })
+  const roster = rosterAtJoin(presence, { call, peer })
   const transport = new MeshTransport({
     signaling,
     roster,
