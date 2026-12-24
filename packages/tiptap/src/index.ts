@@ -2,18 +2,12 @@
 // for Tiptap 3, on any `DocEngine` with a binding (ADR 0013).
 import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
-import type { EditorState } from '@tiptap/pm/state'
-import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { CapabilityError, requireCapability } from '@dovetail-ts/crdt'
-import type {
-  DocHandle,
-  EngineCapabilities,
-  JsonValue,
-  SharedMap,
-  Version,
-} from '@dovetail-ts/crdt'
+import { requireCapability } from '@dovetail-ts/crdt'
+import type { DocHandle, EngineCapabilities, Version } from '@dovetail-ts/crdt'
 import type { DovetailUser, EditorBinding } from './binding'
+import { marksKey, marksPlugin } from './marks'
+import { createThreads } from './threads'
+import { createVersions, RESTORE } from './versions'
 
 export type { DovetailUser, EditorBinding } from './binding'
 
@@ -111,40 +105,8 @@ export interface Dovetail {
   }
 }
 
-type StoredThread = {
-  id: string
-  anchor: { from: JsonValue; to: JsonValue }
-  /** True when a user removed the thread. */
-  deleted?: boolean
-} & Omit<Thread, 'id' | 'from' | 'to' | 'comments'>
-
-const RESTORE = 'dovetail:restore'
-const comments = new PluginKey<DecorationSet | null>('dovetailComments')
 // shortcut: one `edited` event a minute at most; make it an option when a feed needs other rates.
 const EDITED_INTERVAL = 60_000
-
-/** The entries of a shared map with a text in each of `fields`. Peers write the map, so skip others. */
-function recordEntries<T>(map: SharedMap, fields: readonly string[]): [string, T][] {
-  return map
-    .entries()
-    .filter(
-      ([, value]) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        fields.every(field => typeof value[field] === 'string'),
-    )
-    .map(([key, value]) => [key, value as unknown as T])
-}
-
-const threadRecords = (threads: SharedMap): StoredThread[] =>
-  recordEntries<StoredThread>(threads, ['id', 'by', 'createdAt']).map(([, thread]) => thread)
-
-const commentEntries = (comments: SharedMap) =>
-  recordEntries<ThreadComment>(comments, ['id', 'threadId', 'body', 'by', 'createdAt'])
-
-const byTime = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
-  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
 
 /** Makes the Dovetail features for one editor. */
 export function createDovetail(options: DovetailOptions): Dovetail {
@@ -168,128 +130,15 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     if (!editor || editor.isDestroyed) throw new Error('Add dovetail.extension to an editor first.')
     return editor
   }
-  function maps() {
-    requireCapability(engine, 'commentAnchors')
-    return { threads: handle.map('dovetail:threads'), comments: handle.map('dovetail:comments') }
-  }
-  function versions() {
-    requireCapability(engine, 'history')
-    if (!handle.versions) throw new CapabilityError(engine.name, 'history')
-    return handle.versions
-  }
-
-  function listAt(state: EditorState): Thread[] {
-    const { threads, comments } = maps()
-    const grouped = new Map<string, ThreadComment[]>()
-    for (const [, comment] of commentEntries(comments)) {
-      grouped.set(comment.threadId, [...(grouped.get(comment.threadId) ?? []), comment])
-    }
-    return threadRecords(threads)
-      .filter(thread => typeof thread.anchor === 'object' && thread.anchor !== null)
-      .filter(thread => thread.deleted !== true)
-      .map(({ anchor, deleted: _deleted, ...thread }) => ({
-        ...thread,
-        from: binding.resolve(state, anchor.from),
-        to: binding.resolve(state, anchor.to),
-        comments: (grouped.get(thread.id) ?? []).sort(byTime),
-      }))
-      .sort(byTime)
-  }
-
-  function comment(threadId: string, body: string): ThreadComment {
-    const value: ThreadComment = { id: newId(), threadId, body, by: user.id, createdAt: at() }
-    maps().comments.set(`${threadId}/${value.id}`, { ...value })
-    emit('commented', { threadId, commentId: value.id })
-    return value
-  }
-
-  /** The stored thread `threadId`. A removed thread is not in the document. */
-  function storedThread(threadId: string): StoredThread {
-    const stored = threadRecords(maps().threads).find(t => t.id === threadId)
-    if (!stored || stored.deleted === true) {
-      throw new Error(`No thread "${threadId}" in this document.`)
-    }
-    return stored
-  }
-
-  function setResolved(threadId: string, resolved: boolean): void {
-    maps().threads.set(threadId, { ...storedThread(threadId), resolved })
-  }
-
-  /** The key and the record of the comment `commentId`. Each comment has its own key. */
-  function storedComment(commentId: string): [string, ThreadComment] {
-    const found = commentEntries(maps().comments).find(([, stored]) => stored.id === commentId)
-    if (!found) throw new Error(`No comment "${commentId}" in this document.`)
-    return found
-  }
-
-  /** Writes the key of one comment only, so a change of another comment at the same time stays. */
-  function rewrite(key: string, value: ThreadComment): ThreadComment {
-    maps().comments.set(key, { ...value })
-    return value
-  }
-
-  function edit(commentId: string, body: string): ThreadComment {
-    const [key, stored] = storedComment(commentId)
-    if (stored.deleted === true) throw new Error(`The comment "${commentId}" is removed.`)
-    const value = rewrite(key, { ...stored, body, editedAt: at() })
-    emit('comment-edited', { threadId: value.threadId, commentId })
-    return value
-  }
-
-  /** Empties the body and sets `deleted`. False when the comment is removed already. */
-  function erase(key: string, stored: ThreadComment): boolean {
-    if (stored.deleted === true) return false
-    rewrite(key, { ...stored, body: '', deleted: true })
-    return true
-  }
-
-  function remove(commentId: string): void {
-    const [key, stored] = storedComment(commentId)
-    if (erase(key, stored)) emit('comment-removed', { threadId: stored.threadId, commentId })
-  }
-
-  function removeThread(threadId: string): void {
-    const { threads, comments } = maps()
-    const stored = storedThread(threadId)
-    for (const [key, value] of commentEntries(comments)) {
-      if (value.threadId === threadId) erase(key, value)
-    }
-    threads.set(threadId, { ...stored, deleted: true })
-    emit('thread-removed', { threadId })
-  }
-
-  function subscribeMaps(listener: () => void): () => void {
-    const { threads, comments } = maps()
-    const stops = [threads.onChange(listener), comments.onChange(listener)]
-    return () => stops.forEach(stop => stop())
-  }
-
-  function preview(id: string): JSONContent {
-    const version = versions().open(id)
-    try {
-      return binding.content(version, field, attached().schema)
-    } finally {
-      version.destroy()
-    }
-  }
-
-  /** The marks of the open threads, at the anchors of `state`. */
-  const drawMarks = (state: EditorState) =>
-    DecorationSet.create(
-      state.doc,
-      listAt(state).flatMap(({ id, from, to, resolved }) =>
-        !resolved && from !== null && to !== null && from < to
-          ? [
-              Decoration.inline(from, to, {
-                class: 'dovetail-comment',
-                'data-thread-id': id,
-                'data-test-dovetail-comment': '',
-              }),
-            ]
-          : [],
-      ),
-    )
+  const { threads, listAt } = createThreads({
+    handle,
+    binding,
+    user,
+    newId,
+    at,
+    emit,
+    attached,
+  })
 
   /**
    * Draws the threads again, one time for all the calls before it. It waits for the end of the
@@ -303,7 +152,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     queueMicrotask(() => {
       queued = false
       const view = editor?.isDestroyed === false ? editor.view : null
-      view?.dispatch(view.state.tr.setMeta(comments, true))
+      view?.dispatch(view.state.tr.setMeta(marksKey, true))
     })
   }
 
@@ -318,25 +167,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
 
     addProseMirrorPlugins() {
       if (!capabilities.commentAnchors) return []
-      return [
-        new Plugin({
-          key: comments,
-          // The engine gets a local edit after the editor draws it, so the anchors are not on their
-          // text yet. The marks thus follow the edit itself, and `onTransaction` draws them again
-          // when the engine has the edit. Null: take the marks from the anchors.
-          state: {
-            init: () => null,
-            apply(tr, marks: DecorationSet | null, old) {
-              if (binding.isRemote(tr) || tr.getMeta(comments)) return null
-              return tr.docChanged ? (marks ?? drawMarks(old)).map(tr.mapping, tr.doc) : marks
-            },
-          },
-          props: {
-            // shortcut: resolves each anchor on each render; cache the set for many threads.
-            decorations: state => comments.getState(state) ?? drawMarks(state),
-          },
-        }),
-      ]
+      return [marksPlugin(binding, listAt)]
     },
 
     onBeforeCreate() {
@@ -344,7 +175,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
       editor = this.editor
       if (!capabilities.commentAnchors) return
       // A thread change of a peer has no editor transaction, so draw the threads again.
-      stopRefresh = subscribeMaps(redraw)
+      stopRefresh = threads.subscribe(redraw)
     },
 
     onDestroy() {
@@ -354,7 +185,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
 
     onTransaction({ transaction }) {
       if (!transaction.docChanged || binding.isRemote(transaction)) return
-      if (editor && comments.getState(editor.state)?.find().length) redraw()
+      if (editor && marksKey.getState(editor.state)?.find().length) redraw()
       if (transaction.getMeta(RESTORE)) return
       if (now() - lastEdited < EDITED_INTERVAL) return
       lastEdited = now()
@@ -369,48 +200,8 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     undo: () => capabilities.undo && attached().commands.undo(),
     redo: () => capabilities.undo && attached().commands.redo(),
 
-    threads: {
-      list: () => listAt(attached().state),
+    threads,
 
-      create(body) {
-        const { state } = attached()
-        const { threads } = maps()
-        const { from, to } = state.selection
-        if (from === to) throw new Error('Select the text of the thread first.')
-        const thread = { id: newId(), resolved: false, by: user.id, createdAt: at() }
-        const anchor = { from: binding.anchor(state, from), to: binding.anchor(state, to) }
-        threads.set(thread.id, { ...thread, anchor })
-        return { ...thread, from, to, comments: [comment(thread.id, body)] }
-      },
-
-      reply: (threadId, body) => comment(storedThread(threadId).id, body),
-      edit,
-      remove,
-      removeThread,
-      resolve: threadId => setResolved(threadId, true),
-      reopen: threadId => setResolved(threadId, false),
-      subscribe: subscribeMaps,
-    },
-
-    versions: {
-      list: () => versions().list(),
-      create: name => versions().create({ name, by: user.id }),
-      preview,
-
-      restore(id) {
-        const content = preview(id)
-        attached()
-          .chain()
-          .command(({ tr }) => {
-            tr.setMeta(RESTORE, true)
-            return true
-          })
-          .setContent(content)
-          .run()
-        emit('restored', { versionId: id })
-      },
-
-      subscribe: listener => versions().onChange(listener),
-    },
+    versions: createVersions({ handle, binding, user, field, emit, attached }),
   }
 }

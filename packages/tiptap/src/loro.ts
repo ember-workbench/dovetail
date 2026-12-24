@@ -234,19 +234,19 @@ function absolutePositionToCursor(
   const id = containerOf(mapping, resolved.node(resolved.depth))
   if (!id) return undefined
   const children = (doc.getMap(id) as unknown as LoroNode).get(CHILDREN_KEY)
-  if (children.length === 0) return children.getCursor(0)
-  let index = resolved.parentOffset
-  for (let childIndex = 0; index >= 0 && childIndex < children.length;) {
-    const child = children.get(childIndex)
-    childIndex += 1
+  return children.length === 0
+    ? children.getCursor(0)
+    : cursorInTexts(children, resolved.parentOffset)
+}
+
+/** The cursor at `offset` in the texts of a block. An embed (an image or a rule) takes one position. */
+function cursorInTexts(children: LoroList, offset: number): Cursor | undefined {
+  let index = offset
+  for (const child of children.toArray()) {
     if (child instanceof LoroText) {
       if (index <= child.length) return child.getCursor(index)
       index -= child.length
-      continue
-    }
-    // An embed (an image or a rule) takes one position.
-    if (index === 0 && childIndex < children.length) index += 1
-    index -= 1
+    } else if (index > 0) index -= 1
   }
   return undefined
 }
