@@ -19,11 +19,11 @@ export interface GuideEntry extends Doc {
 // Vite finds the pages at build time. Each one loads on the first search, not with the guide.
 const PAGES = import.meta.glob<string>('./templates/**/*.md', { query: '?raw', import: 'default' })
 
-/** Markdown to plain text: no emphasis, code ticks or link targets. */
+/** Markdown to plain text: no emphasis, code ticks or link targets. A name keeps its `_`. */
 const plain = (md: string) =>
   md
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[`*_]/g, '')
+    .replace(/[`*]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
 
