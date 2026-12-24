@@ -149,11 +149,18 @@ export class SyncClient {
    * once, before the first write.
    */
   async start(): Promise<void> {
+    // The answers that come from the leader tab during the read apply after the writes of it.
+    let early: TabMessage[] | undefined = []
+    this.#channel?.addEventListener('message', event => {
+      const message = event.data as TabMessage
+      if (early) early.push(message)
+      else this.#onTabMessage(message)
+    })
     for (const write of await this.#queue.writes())
       this.ledger.apply(write.id, write.op, write.base)
-    this.#channel?.addEventListener('message', event =>
-      this.#onTabMessage(event.data as TabMessage),
-    )
+    const waiting = early
+    early = undefined
+    for (const message of waiting) this.#onTabMessage(message)
     this.#stops.push(
       this.connection.onStateChange(() => {
         void this.#refresh()

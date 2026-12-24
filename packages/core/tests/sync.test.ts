@@ -721,6 +721,34 @@ describe('SyncClient in two tabs', () => {
     expect(b.client.state.errors.map(e => e.id)).toEqual([id])
   })
 
+  it('takes an answer that comes while a new tab reads the queue', async () => {
+    const o = origin({ onWrite: () => 'none' })
+    const a = await o.tab()
+    await settle(o.clock)
+    await a.client.write('note:1', edit('1', 'A'))
+    await settle(o.clock)
+    const queue = new WriteQueue(await openDovetailDB())
+    const read = queue.writes.bind(queue)
+    let first = true
+    queue.writes = async () => {
+      const writes = await read()
+      if (first) {
+        first = false
+        // The leader gets the ack after this tab read the queue.
+        const [write] = o.server.sent('write')
+        o.server.push({ type: 'ack', ref: write?.id ?? '' })
+        await settle(o.clock)
+      }
+      return writes
+    }
+    const b = await o.tab({ queue })
+    open = o.tabs
+    await settle(o.clock)
+    expect(a.client.state.queued).toBe(0)
+    expect(b.client.ledger.pending).toBe(0)
+    expect(b.sink.title('1')).toBe('A')
+  })
+
   it('makes the follower the leader when the leader tab closes', async () => {
     const o = origin()
     const a = await o.tab()
