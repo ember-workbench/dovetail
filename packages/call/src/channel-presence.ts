@@ -99,8 +99,8 @@ export class ChannelPresence {
   readonly #server = new Map<string, JsonObject>()
   /** The last channel states of each session, with their text, newest last. */
   readonly #history = new Map<string, { text: string; state: JsonObject }[]>()
-  /** The last sequence number from each peer. */
-  readonly #seq = new Map<string, number>()
+  /** The last sequence number on each channel. A peer that loads its page again starts at 1. */
+  readonly #seq = new WeakMap<DataChannelLike, number>()
   #nextSeq = 0
   #applying = false
   #stops: (() => void)[]
@@ -134,7 +134,7 @@ export class ChannelPresence {
         if (this.#stops.length > 0) this.#send(channel)
       })
       channel.addEventListener('message', ({ data }) => {
-        if (this.#stops.length > 0) this.#receive(peer, data)
+        if (this.#stops.length > 0) this.#receive(peer, channel, data)
       })
       if (channel.readyState === 'open') this.#send(channel)
     }
@@ -158,8 +158,8 @@ export class ChannelPresence {
     }
   }
 
-  #receive(peer: string, data: unknown): void {
-    const state = this.#read(peer, data)
+  #receive(peer: string, channel: DataChannelLike, data: unknown): void {
+    const state = this.#read(channel, data)
     const session = this.#options.transport.peers.find(p => p.peer === peer)?.session
     const known = session === undefined ? undefined : this.#server.get(session)
     if (!state || session === undefined || !known) {
@@ -176,9 +176,9 @@ export class ChannelPresence {
   }
 
   /** The state of a channel message, or undefined when the message is not valid. */
-  #read(peer: string, data: unknown): JsonObject | undefined {
+  #read(channel: DataChannelLike, data: unknown): JsonObject | undefined {
     const frame = this.#parse(data)
-    if (!frame || frame.seq <= (this.#seq.get(peer) ?? 0)) return undefined
+    if (!frame || frame.seq <= (this.#seq.get(channel) ?? 0)) return undefined
     // The checks of the protocol for an awareness state: a JSON object, with the depth limit.
     const parsed = parseMessage(
       { type: 'awareness', room: 'channel', state: frame.state },
@@ -186,7 +186,7 @@ export class ChannelPresence {
     )
     if (!parsed.ok || parsed.message.type !== 'awareness' || parsed.message.state === null)
       return undefined
-    this.#seq.set(peer, frame.seq)
+    this.#seq.set(channel, frame.seq)
     return parsed.message.state
   }
 
