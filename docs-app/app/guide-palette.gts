@@ -36,35 +36,52 @@ const slug = (heading: string) =>
     .replace(/[^\p{L}\p{N} _-]/gu, '')
     .replace(/ /g, '-')
 
+/** The lines of a page that are not in a code block. */
+function proseLines(markdown: string): string[] {
+  let fenced = false
+  return markdown.split('\n').filter(line => {
+    const fence = line.startsWith('```')
+    if (fence) fenced = !fenced
+    return !fence && !fenced
+  })
+}
+
+/**
+ * Gives each heading of one page its anchor. A page can repeat a heading: MiniSearch needs unique
+ * ids, and GitHub adds -1, -2.
+ */
+function anchors(): (title: string) => string {
+  const seen = new Map<string, number>()
+  return title => {
+    const base = slug(title)
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    return count ? `${base}-${count}` : base
+  }
+}
+
 /** The entries of one page: `path` is relative to app/templates (`search/postgres.md`). */
 export function entriesOf(path: string, markdown: string): GuideEntry[] {
   const url = `/${path}`
   const entries: GuideEntry[] = []
-  let fenced = false
   let body: string[] = []
-  const seen = new Map<string, number>()
+  const anchorOf = anchors()
   const flush = () => {
     const last = entries.at(-1)
     if (last) last.text = plain(body.join(' ')).slice(0, 300)
     body = []
   }
-  for (const line of markdown.split('\n')) {
-    if (line.startsWith('```')) fenced = !fenced
-    const heading = fenced ? null : /^(#{1,3}) (.+)$/.exec(line)
+  for (const line of proseLines(markdown)) {
+    const heading = /^(#{1,3}) (.+)$/.exec(line)
     if (!heading) {
-      if (!fenced && !line.startsWith('```')) body.push(line)
+      body.push(line)
       continue
     }
     flush()
     const title = plain(heading[2]!)
-    const page = entries[0]?.page ?? title
-    const h1 = heading[1] === '#'
-    // A page can repeat a heading: MiniSearch needs unique ids, and GitHub adds -1, -2.
-    const base = slug(title)
-    const count = seen.get(base) ?? 0
-    seen.set(base, count + 1)
-    const anchor = count ? `${base}-${count}` : base
-    entries.push({ id: h1 ? url : `${url}#${anchor}`, title, page, text: '' })
+    const anchor = anchorOf(title)
+    const id = heading[1] === '#' ? url : `${url}#${anchor}`
+    entries.push({ id, title, page: entries[0]?.page ?? title, text: '' })
   }
   flush()
   return entries
