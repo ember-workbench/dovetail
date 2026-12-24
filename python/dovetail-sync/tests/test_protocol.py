@@ -88,6 +88,155 @@ def test_refuses_text_that_is_not_json_and_json_that_is_not_an_object():
     assert failure(b'{"type":"ping","id":"p"}').code == "invalid-message"
 
 
+REF = {"type": "note", "id": "1"}
+
+
+def upsert(resource, **document):
+    op = {"op": "upsert", "document": {"data": resource, **document}}
+    return {"type": "feed", "room": "a", "cursor": "c1", "ops": [op]}
+
+
+def attribute(value):
+    return upsert({**REF, "attributes": {"x": value}})
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        attribute([1, 1.5, True, None, "text", {"y": []}]),
+        upsert(None),
+        upsert({**REF, "relationships": {"a": {"data": [REF, REF]}, "b": {"data": None}, "c": {}}}),
+        upsert([REF], included=[REF], meta={"x": 1}),
+        {"type": "ack", "ref": "r", "cursor": "c1", "document": {"data": REF}},
+        {
+            "type": "reject",
+            "ref": "r",
+            "status": 422,
+            "errors": [{"title": "t", "source": {"pointer": "/x"}}],
+        },
+        {"type": "error", "code": "internal", "message": "m", "ref": "r"},
+        {"type": "welcome", "version": 1, "session": "s", "user": {"id": "u1"}},
+        {"type": "pong", "ref": "p"},
+        {"type": "doc-sync", "room": "a", "doc": "d", "step": 2, "update": "AAEC"},
+    ],
+)
+def test_accepts_a_server_message_with_each_optional_field(message):
+    assert protocol.parse(message, sender="server").error is None
+
+
+@pytest.mark.parametrize(
+    ("message", "path", "text"),
+    [
+        (attribute(float("inf")), "ops[0].document.data.attributes.x", "must be a finite number"),
+        (attribute({"y": [object()]}), "ops[0].document.data.attributes.x.y[0]", "must be a JSON value"),
+        (attribute("\ud800"), "ops[0].document.data.attributes.x", "must be valid UTF-8"),
+        (upsert({**REF, "relationships": []}), "ops[0].document.data.relationships", "must be an object"),
+        (
+            upsert({**REF, "relationships": {"a": {"data": [REF, {"type": "note"}]}}}),
+            "ops[0].document.data.relationships.a.data[1].id",
+            "must be a string",
+        ),
+        (
+            upsert({**REF, "relationships": {"a": {"data": "x"}}}),
+            "ops[0].document.data.relationships.a.data",
+            "must be an object",
+        ),
+        (
+            upsert({**REF, "relationships": {"a": {"meta": float("nan")}}}),
+            "ops[0].document.data.relationships.a.meta",
+            "must be a finite number",
+        ),
+        (upsert({**REF, "links": 1}), "ops[0].document.data.links", "must be an object"),
+        (upsert({**REF, "meta": 1}), "ops[0].document.data.meta", "must be an object"),
+        (upsert(REF, included={}), "ops[0].document.included", "must be an array"),
+        (upsert(REF, included=[1]), "ops[0].document.included[0]", "must be an object"),
+        (upsert(REF, meta=1), "ops[0].document.meta", "must be an object"),
+        (
+            {"type": "feed", "room": "a", "cursor": "c", "ops": [{"op": "upsert", "document": {}}]},
+            "ops[0].document.data",
+            "is required",
+        ),
+        (
+            {"type": "feed", "room": "a", "cursor": "c", "ops": [{"op": "add"}]},
+            "ops[0].op",
+            "must be 'upsert' or 'delete'",
+        ),
+        ({"type": "reject", "ref": "r", "status": 500, "errors": []}, "status", "must be a 4xx status"),
+        ({"type": "reject", "ref": "r", "status": 399, "errors": []}, "status", "must be a 4xx status"),
+        (
+            {"type": "reject", "ref": "r", "status": 422, "errors": [{"title": 1}]},
+            "errors[0].title",
+            "must be a string",
+        ),
+        (
+            {"type": "reject", "ref": "r", "status": 422, "errors": [{"source": {"pointer": 1}}]},
+            "errors[0].source.pointer",
+            "must be a string",
+        ),
+        ({"type": "error", "code": "other", "message": "m"}, "code", "is not a known code"),
+        (
+            {"type": "welcome", "version": 1, "session": "s", "user": {"id": ""}},
+            "user.id",
+            "must not be empty",
+        ),
+        ({"type": "doc-sync", "room": "a", "doc": "d", "step": 1}, "stateVector", "must be a string"),
+        ({"type": "doc-sync", "room": "a", "doc": "d", "step": 2}, "update", "must be a string"),
+        ({"type": "awareness", "room": "a", "state": []}, "state", "must be an object"),
+        ({"type": "other"}, "type", "is not a server message type"),
+    ],
+)
+def test_names_the_field_and_the_reason_of_each_check(message, path, text):
+    error = failure(message, sender="server")
+    assert (error.code, error.path, error.message) == ("invalid-message", path, f"{path} {text}")
+
+
+@pytest.mark.parametrize("key", ["type", "relationships", "attributes", "verb", "createdAt", "readAt"])
+def test_a_notification_of_the_server_needs_each_field(key):
+    def notification():
+        return {
+            "type": "notification",
+            "id": "n1",
+            "attributes": {"verb": "v", "createdAt": "2026-12-03T10:00:00Z", "readAt": None},
+            "relationships": {"actor": {"data": REF}, "target": {"data": REF}},
+        }
+
+    full, cut = notification(), notification()
+    assert protocol.parse(upsert(full)).ok
+    where = cut if key in cut else cut["attributes"]
+    del where[key]
+    # A time that can be null can also be missing.
+    assert protocol.parse(upsert(cut)).ok is (key == "readAt")
+
+
+@pytest.mark.parametrize("key", ["actor", "target"])
+def test_a_notification_needs_its_actor_and_its_target_also_when_it_is_partial(key):
+    data = {
+        "type": "notification",
+        "id": "n1",
+        "attributes": {},
+        "relationships": {"actor": {"data": REF}, "target": {"data": REF}},
+    }
+    message = write("user:u1", data)
+    assert protocol.parse(message).ok
+    del data["relationships"][key]
+    assert failure(message).path == f"op.document.data.relationships.{key}"
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ('{"type":"ping","id":"' + "\\\\" * 3 + '[[["}', None),
+        ('{"type":"ping","id":"\\"[[["}', None),
+        ("[" * 41 + "]" * 41, "too-large"),
+        ("[" * 40 + "]" * 40, "invalid-message"),
+        ('{"type":"ping","id":"' + "[" * 60 + '"}', None),
+    ],
+)
+def test_counts_the_nesting_outside_the_strings_only(text, code):
+    error = protocol.parse(text).error
+    assert (error.code if error else None) == code
+
+
 def test_applies_the_limits_with_the_code_too_large():
     assert failure("x" * 40, limits={"max_message_bytes": 10}).code == "too-large"
     # The limit is in bytes: 4 characters of 3 bytes each are over 10 bytes.

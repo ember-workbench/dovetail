@@ -279,6 +279,21 @@ class TestSse:
         client, _, _ = await stream(make())
         assert (await client.next())["body"] == b": ping\n\n"
 
+    async def test_joins_the_parts_of_a_post_and_drops_one_that_the_client_stops(self, make):
+        app = make()
+        client, connection, _ = await stream(app)
+        scope = http("POST", "/sse", {"Dovetail-Connection": connection})
+        stopped = Client(app, scope)
+        stopped.give({"type": "http.request", "body": HELLO.encode(), "more_body": True})
+        stopped.give({"type": "http.disconnect"})
+        await stopped.done()
+        assert stopped.outgoing.empty()
+        parts = Client(app, scope)
+        parts.give({"type": "http.request", "body": HELLO[:9].encode(), "more_body": True})
+        parts.give({"type": "http.request", "body": HELLO[9:].encode()})
+        assert await parts.next() == {"type": "http.response.start", "status": 202, "headers": []}
+        assert (await event(client))["type"] == "welcome"
+
     async def test_answers_a_post_that_is_not_utf_8_with_an_error_on_the_stream(self, make):
         app = make()
         client, connection, _ = await stream(app)
@@ -436,6 +451,56 @@ class TestRoutes:
         assert (await request(app, "GET", "/other"))[0] == 404
         assert (await request(app, "GET", "/ws"))[0] == 426
         assert (await request(app, "DELETE", "/sse"))[0] == 404
+
+    @pytest.mark.parametrize("fallback", [False, True])
+    @pytest.mark.parametrize(
+        ("kind", "method", "path", "answer"),
+        [
+            ("http", "GET", "/d/ws", 426),
+            ("http", "GET", "/d/ws/", 426),
+            ("http", "DELETE", "/d/sse", 404),
+            ("http", "PUT", "/d/notifications", 404),
+            ("http", "GET", "/d/notifications/read-all", 404),
+            ("http", "GET", "/d/notifications/", 401),
+            ("http", "POST", "/d/notifications/read-all", 401),
+            ("http", "GET", "/d/other", "fallback"),
+            ("http", "GET", "/d", "fallback"),
+            ("http", "GET", "/other", "fallback"),
+            ("http", "GET", "/d/socket.io/", "fallback"),
+            ("websocket", None, "/d/sse", "fallback"),
+            ("websocket", None, "/ws", "fallback"),
+        ],
+    )
+    async def test_routes_each_path(self, make, kind, method, path, answer, fallback):
+        seen = []
+
+        async def other(scope, receive, send):
+            seen.append(scope["path"])
+
+        app = make(path="/d", fallback=other if fallback else None)
+        if kind == "http":
+            client = Client(app, http(method, path))
+        else:
+            client = Client(app, {"type": "websocket", "path": path, "headers": []})
+            client.give({"type": "websocket.connect"})
+        await client.done()
+        if answer == "fallback" and fallback:
+            assert seen == [path]
+            return
+        first = await client.next()
+        assert seen == []
+        if kind == "websocket":
+            assert first == {"type": "websocket.close", "code": 1008}
+        else:
+            assert first["status"] == (404 if answer == "fallback" else answer)
+
+    async def test_gives_the_socket_io_paths_to_the_socket_io_app(self, make):
+        app = make(path="/d", socketio={"cors_allowed_origins": []})
+        for path in ("/d/socket.io", "/d/socket.io/"):
+            client = Client(app, {**http("GET", path, query=b"EIO=4&transport=polling"), "server": ("h", 80)})
+            client.give({"type": "http.request", "body": b"", "more_body": False})
+            assert (await client.next())["status"] == 200
+        assert (await request(app, "GET", "/d/socket.iox"))[0] == 404
 
     async def test_refuses_a_websocket_on_another_path(self, make):
         client = Client(make(), {"type": "websocket", "path": "/other", "headers": []})
