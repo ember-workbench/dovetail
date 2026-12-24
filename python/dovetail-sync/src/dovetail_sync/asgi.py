@@ -212,7 +212,10 @@ class Hub:
         async def sweep() -> None:
             while True:
                 await asyncio.sleep(SWEEP_EVERY)
-                await self.server.sweep_awareness()
+                try:
+                    await self.server.sweep_awareness()
+                except Exception as error:
+                    await self.server._report(error)
 
         self._sweeper = asyncio.ensure_future(sweep())
 

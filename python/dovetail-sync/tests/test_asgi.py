@@ -449,3 +449,19 @@ class TestRoutes:
         assert (await frame(b))["state"] == {"x": 1}
         now[0] += 31
         assert (await frame(b))["state"] is None
+
+    async def test_sweeps_again_after_a_sweep_that_failed(self, make, monkeypatch):
+        monkeypatch.setattr(asgi, "SWEEP_EVERY", 0.01)
+        errors, sweeps = [], []
+        server = Server(on_error=errors.append)
+
+        async def sweep_awareness():
+            sweeps.append(1)
+            if len(sweeps) == 1:
+                raise RuntimeError("the broker is down")
+
+        monkeypatch.setattr(server, "sweep_awareness", sweep_awareness)
+        await socket(make(server))
+        await asyncio.sleep(0.1)
+        assert [str(error) for error in errors] == ["the broker is down"]
+        assert len(sweeps) > 1
