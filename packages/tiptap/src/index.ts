@@ -6,7 +6,13 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { CapabilityError, requireCapability } from '@dovetail-ts/crdt'
-import type { DocHandle, EngineCapabilities, JsonValue, Version } from '@dovetail-ts/crdt'
+import type {
+  DocHandle,
+  EngineCapabilities,
+  JsonValue,
+  SharedMap,
+  Version,
+} from '@dovetail-ts/crdt'
 import type { DovetailUser, EditorBinding } from './binding'
 
 export type { DovetailUser, EditorBinding } from './binding'
@@ -116,17 +122,25 @@ const comments = new PluginKey<DecorationSet>('dovetailComments')
 // shortcut: one `edited` event a minute at most; make it an option when a feed needs other rates.
 const EDITED_INTERVAL = 60_000
 
-/** Entries of a shared map whose value has an `id`. Peers write the map, so skip other values. */
-function recordEntries<T>(entries: [string, JsonValue][]): [string, T][] {
-  return entries
-    .filter(([, value]) => typeof value === 'object' && value !== null && 'id' in value)
+/** The entries of a shared map with a text in each of `fields`. Peers write the map, so skip others. */
+function recordEntries<T>(map: SharedMap, fields: readonly string[]): [string, T][] {
+  return map
+    .entries()
+    .filter(
+      ([, value]) =>
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        fields.every(field => typeof value[field] === 'string'),
+    )
     .map(([key, value]) => [key, value as unknown as T])
 }
 
-/** Values of a shared map that have an `id`. */
-function records<T>(entries: [string, JsonValue][]): T[] {
-  return recordEntries<T>(entries).map(([, value]) => value)
-}
+const threadRecords = (threads: SharedMap): StoredThread[] =>
+  recordEntries<StoredThread>(threads, ['id', 'by', 'createdAt']).map(([, thread]) => thread)
+
+const commentEntries = (comments: SharedMap) =>
+  recordEntries<ThreadComment>(comments, ['id', 'threadId', 'body', 'by', 'createdAt'])
 
 const byTime = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
@@ -166,10 +180,10 @@ export function createDovetail(options: DovetailOptions): Dovetail {
   function listAt(state: EditorState): Thread[] {
     const { threads, comments } = maps()
     const grouped = new Map<string, ThreadComment[]>()
-    for (const comment of records<ThreadComment>(comments.entries())) {
+    for (const [, comment] of commentEntries(comments)) {
       grouped.set(comment.threadId, [...(grouped.get(comment.threadId) ?? []), comment])
     }
-    return records<StoredThread>(threads.entries())
+    return threadRecords(threads)
       .filter(thread => typeof thread.anchor === 'object' && thread.anchor !== null)
       .filter(thread => thread.deleted !== true)
       .map(({ anchor, deleted: _deleted, ...thread }) => ({
@@ -190,7 +204,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
 
   /** The stored thread `threadId`. A removed thread is not in the document. */
   function storedThread(threadId: string): StoredThread {
-    const stored = records<StoredThread>(maps().threads.entries()).find(t => t.id === threadId)
+    const stored = threadRecords(maps().threads).find(t => t.id === threadId)
     if (!stored || stored.deleted === true) {
       throw new Error(`No thread "${threadId}" in this document.`)
     }
@@ -203,9 +217,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
 
   /** The key and the record of the comment `commentId`. Each comment has its own key. */
   function storedComment(commentId: string): [string, ThreadComment] {
-    const found = recordEntries<ThreadComment>(maps().comments.entries()).find(
-      ([, stored]) => stored.id === commentId,
-    )
+    const found = commentEntries(maps().comments).find(([, stored]) => stored.id === commentId)
     if (!found) throw new Error(`No comment "${commentId}" in this document.`)
     return found
   }
@@ -239,7 +251,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
   function removeThread(threadId: string): void {
     const { threads, comments } = maps()
     const stored = storedThread(threadId)
-    for (const [key, value] of recordEntries<ThreadComment>(comments.entries())) {
+    for (const [key, value] of commentEntries(comments)) {
       if (value.threadId === threadId) erase(key, value)
     }
     threads.set(threadId, { ...stored, deleted: true })

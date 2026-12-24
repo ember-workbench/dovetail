@@ -8,7 +8,7 @@ import { TiptapEditorHarness } from '@dovetail-ts/test-support'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { CapabilityError } from '@dovetail-ts/crdt'
-import type { DocEngine, DocHandle } from '@dovetail-ts/crdt'
+import type { DocEngine, DocHandle, JsonValue } from '@dovetail-ts/crdt'
 import { yjsEngine } from '@dovetail-ts/crdt-yjs'
 import type { YjsDocHandle } from '@dovetail-ts/crdt-yjs'
 import { createDovetail } from '../src/index.ts'
@@ -450,6 +450,67 @@ describe('capabilities', () => {
       name: 'yjs',
       capabilities: {
         tiptap: true,
+/** Records that a peer with other code can write in the shared maps. */
+const BAD_THREADS: Record<string, JsonValue> = {
+  't-1': { id: 't-1', anchor: { from: null, to: null } },
+  't-2': { id: 't-2', by: 'u9', createdAt: 5, anchor: { from: null, to: null } },
+  't-3': { id: 't-3', by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', anchor: null },
+  't-4': { id: 4, by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', anchor: {} },
+}
+
+describe('records of a peer with other code', () => {
+  it('skips a thread or a comment without its fields, and the editor still works', async () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    a.editor.commands.setTextSelection({ from: 1, to: 4 })
+    const thread = a.dovetail.threads.create('Look')
+    for (const [key, value] of Object.entries(BAD_THREADS))
+      a.handle.map('dovetail:threads').set(key, value)
+    const comment = { threadId: thread.id, by: 'u9', createdAt: '2026-12-03T10:00:00.000Z' }
+    const comments = a.handle.map('dovetail:comments')
+    comments.set('c-1', { ...comment, id: 'c-1' })
+    comments.set('c-2', { ...comment, id: 'c-2', body: 'Hi', createdAt: null })
+    comments.set('c-3', 'text')
+    await Promise.resolve()
+
+    expect(b.dovetail.threads.list()).toEqual([thread])
+    b.editor.commands.insertContentAt(b.editor.state.doc.content.size - 1, '!')
+    expect(a.editor.getText()).toBe('Fix this word please!')
+    await Promise.resolve()
+    await b.screen.comments.should.eql(['Fix'])
+  })
+
+  it('gives null for an anchor that it cannot read', async () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('Text')
+    const thread = { by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', resolved: false }
+    const anchors: JsonValue[] = [null, 'x', 7, {}, [], [1, 2, 3], { type: 5 }, { item: 'x' }]
+    for (const [i, from] of anchors.entries())
+      a.handle
+        .map('dovetail:threads')
+        .set(`t-${i}`, { ...thread, id: `t-${i}`, anchor: { from, to: from } })
+    await Promise.resolve()
+    expect(b.dovetail.threads.list().map(({ from, to }) => [from, to])).toEqual(
+      anchors.map(() => [null, null]),
+    )
+    await b.screen.comments.should.eql([])
+  })
+
+  it('refuses a reply to a thread that is not in the document', async () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('Some text')
+    a.editor.commands.setTextSelection({ from: 1, to: 5 })
+    const { id } = a.dovetail.threads.create('Look')
+    a.dovetail.threads.removeThread(id)
+    for (const gone of [id, 'nope'])
+      expect(() => b.dovetail.threads.reply(gone, 'Late')).toThrow(
+        `No thread "${gone}" in this document.`,
+      )
+    expect(a.handle.map('dovetail:comments').entries()).toHaveLength(1)
+    expect(b.events).toEqual([])
+  })
+})
+
         cursors: false,
         undo: false,
         history: false,

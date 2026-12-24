@@ -173,7 +173,12 @@ export const loroBinding: EditorBinding = {
     const sync = syncState(state)
     if (!sync || !Array.isArray(anchor)) return null
     const bytes = Uint8Array.from(anchor.filter((byte): byte is number => typeof byte === 'number'))
-    return cursorToAbsolutePosition(Cursor.decode(bytes), sync.doc, sync.mapping)
+    try {
+      return cursorToAbsolutePosition(Cursor.decode(bytes), sync.doc, sync.mapping)
+    } catch {
+      // A peer wrote the anchor, so the bytes can be no cursor.
+      return null
+    }
   },
 
   content(handle, field, schema) {
