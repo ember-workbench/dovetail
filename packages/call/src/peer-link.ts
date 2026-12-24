@@ -260,12 +260,11 @@ export class PeerLink {
   }
 
   async #receiveDescription(description: DescriptionInit): Promise<void> {
+    const { signalingState } = this.connection
     // The other side answers an offer that it got two times two times.
-    if (description.type === 'answer' && this.connection.signalingState !== 'have-local-offer')
-      return
+    if (description.type === 'answer' && signalingState !== 'have-local-offer') return
     const collision =
-      description.type === 'offer' &&
-      (this.#makingOffer || this.connection.signalingState !== 'stable')
+      description.type === 'offer' && (this.#makingOffer || signalingState !== 'stable')
     this.#ignoreOffer = !this.polite && collision
     if (this.#ignoreOffer) {
       this.ignored++
@@ -274,13 +273,16 @@ export class PeerLink {
     const first = this.connection.remoteDescription === null
     // On the polite side, an offer in `have-local-offer` rolls back the local offer first.
     await this.connection.setRemoteDescription(description)
-    if (description.type === 'offer') {
-      await this.connection.setLocalDescription()
-      this.#sendDescription()
-      // The first answer of the polite side: an offer of its own sends its tracks for sure.
-      if (this.polite && first && this.#published.size > 0) void this.#offer()
-    }
+    if (description.type === 'offer') await this.#answer(first)
     this.#options.onChange()
+  }
+
+  /** Answers the offer that the connection has now. `first` is true for the first offer. */
+  async #answer(first: boolean): Promise<void> {
+    await this.connection.setLocalDescription()
+    this.#sendDescription()
+    // The first answer of the polite side: an offer of its own sends its tracks for sure.
+    if (this.polite && first && this.#published.size > 0) void this.#offer()
   }
 
   async #receiveCandidate(candidate: CandidateInit | null): Promise<void> {

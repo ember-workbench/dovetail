@@ -90,6 +90,9 @@ interface Entry {
 const browserPeerConnection: PeerConnectionFactory = config => new RTCPeerConnection(config)
 const browserStream: StreamFactory = () => new MediaStream()
 
+/** The states that take the signals of the other peers. */
+const IN_CALL: readonly TransportState[] = ['joining', 'joined', 'full']
+
 /** A call transport with one peer connection to each other peer. */
 export class MeshTransport implements CallTransport {
   readonly maxPeers: number
@@ -183,7 +186,7 @@ export class MeshTransport implements CallTransport {
     if (this.#state === 'idle' || this.#state === 'left') return
     const { signaling, roster } = this.#options
     // The signals can go again after a time when they did not arrive.
-    let opened = signaling.ready && !this.#ready
+    const back = signaling.ready && !this.#ready
     this.#ready = signaling.ready
     if (signaling.unavailable !== undefined) {
       this.#state = 'unavailable'
@@ -192,11 +195,7 @@ export class MeshTransport implements CallTransport {
       return
     }
     const entries = roster.entries
-    const wasFull = this.#state === 'full'
-    this.#state =
-      entries.length + 1 > this.maxPeers ? 'full' : signaling.ready ? 'joined' : 'joining'
-    // A full mesh did not take each offer of this client. Now it has a place.
-    if (wasFull && this.#state === 'joined') opened = true
+    const opened = this.#fill(entries.length + 1) || back
     this.#scheduleLeaves(new Set(entries.map(entry => entry.peer)))
     this.#syncPresent(entries, signaling.ready, opened)
     this.#emit()
@@ -242,6 +241,17 @@ export class MeshTransport implements CallTransport {
     for (const message of sent) if (offers || !message['description']) this.#post(session, message)
   }
 
+  /**
+   * Sets the state for a call of `people`. True when the mesh is no longer full: a full mesh did
+   * not take each offer of this client.
+   */
+  #fill(people: number): boolean {
+    const wasFull = this.#state === 'full'
+    const path = this.ready ? 'joined' : 'joining'
+    this.#state = people > this.maxPeers ? 'full' : path
+    return wasFull && this.#state === 'joined'
+  }
+
   /** Starts the leave timer of each link whose peer is not in the roster. */
   #scheduleLeaves(present: ReadonlySet<string>): void {
     for (const [peer, entry] of this.#links) {
@@ -255,14 +265,20 @@ export class MeshTransport implements CallTransport {
 
   /** A signal of another peer. It can come before the roster shows the peer. */
   #signal(from: string, data: JsonObject): void {
-    if (this.#state !== 'joining' && this.#state !== 'joined' && this.#state !== 'full') return
-    const { call, from: peer, to } = data
-    if (call !== this.#options.call || to !== this.#options.peer || typeof peer !== 'string') return
-    if (peer === '' || peer === this.#options.peer) return
+    if (!IN_CALL.includes(this.#state)) return
+    const peer = this.#sender(data)
+    if (peer === undefined) return
     let entry = this.#links.get(peer)
     if (entry) entry.session = from
     else entry = this.#add(peer, from)
     void entry?.link.receive(data)
+  }
+
+  /** The peer that sent a signal to this client in this call, or undefined for another signal. */
+  #sender({ call, from, to }: JsonObject): string | undefined {
+    const { call: own, peer } = this.#options
+    if (call !== own || to !== peer) return undefined
+    return typeof from === 'string' && from !== '' && from !== peer ? from : undefined
   }
 
   #add(peer: string, session: string): Entry | undefined {

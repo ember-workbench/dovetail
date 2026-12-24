@@ -80,6 +80,15 @@ const isObject = (value: JsonValue | undefined): value is JsonObject =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** The value of a JSON text, or undefined when the text is wrong. */
+function readJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 /** The number of channel states of each session that the stale check keeps. */
 const HISTORY = 16
 
@@ -194,12 +203,7 @@ export class ChannelPresence {
   #parse(data: unknown): { seq: number; state: unknown } | undefined {
     if (typeof data !== 'string') return undefined
     if (this.#encoder.encode(data).length > (this.#options.maxBytes ?? 65_536)) return undefined
-    let value: unknown
-    try {
-      value = JSON.parse(data)
-    } catch {
-      return undefined
-    }
+    const value = readJson(data)
     if (!isRecord(value)) return undefined
     const { t, seq, state } = value
     if (t !== 'awareness' || typeof seq !== 'number' || !Number.isInteger(seq)) return undefined
@@ -231,12 +235,13 @@ export class ChannelPresence {
     this.#server.set(session, state)
     const history = this.#history.get(session)
     if (!history || history.length === 0) return
-    const text = stable(state)
-    let index = -1
-    history.forEach((entry, i) => {
-      if (entry.text === text) index = i
-    })
-    const newest = history[history.length - 1]
+    this.#compare(session, stable(state), history)
+  }
+
+  /** Compares the text of a server state with the channel states of the session. */
+  #compare(session: string, text: string, history: { text: string; state: JsonObject }[]): void {
+    const index = history.map(entry => entry.text).lastIndexOf(text)
+    const newest = history.at(-1)
     if (index === -1) {
       // A state that the channel never gave: the server is the authority.
       this.#history.delete(session)

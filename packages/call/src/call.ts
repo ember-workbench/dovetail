@@ -58,6 +58,15 @@ export interface CallOptions {
   onLeave?(): void
 }
 
+/** `broken`: the signal path or a link lost its connection. `up`: the path and each link work. */
+function health({ ready, peers }: CallTransport): { broken: boolean; up: boolean } {
+  const states = peers.map(peer => peer.state)
+  return {
+    broken: !ready || states.some(s => s === 'disconnected' || s === 'failed'),
+    up: ready && states.every(s => s === 'connected' || s === 'closed'),
+  }
+}
+
 /**
  * The object that an app uses for one call. The app gives the local tracks (from
  * `getUserMedia` or `getDisplayMedia`), and reads the remote tracks and the state.
@@ -164,17 +173,14 @@ export class Call {
 
   /** Moves the statechart from the state of the transport and its links. */
   #update(): void {
-    const transport = this.transport
-    if (transport.state === 'unavailable' && this.machine.can.unavailable) {
+    if (this.transport.state === 'unavailable' && this.machine.can.unavailable) {
       this.#stop?.()
-      transport.leave()
-      this.machine.unavailable(transport.error ?? 'calls are not available')
+      this.transport.leave()
+      this.machine.unavailable(this.transport.error ?? 'calls are not available')
       this.#options.onLeave?.()
       return
     }
-    const states = transport.peers.map(peer => peer.state)
-    const broken = !transport.ready || states.some(s => s === 'disconnected' || s === 'failed')
-    const up = transport.ready && states.every(s => s === 'connected' || s === 'closed')
+    const { broken, up } = health(this.transport)
     if (this.machine.matches(S.Connected) && broken) this.machine.lost()
     else if (this.machine.can.connected && up) this.machine.connected()
     this.#emit()
