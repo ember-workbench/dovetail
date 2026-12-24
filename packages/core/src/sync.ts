@@ -269,6 +269,8 @@ export class SyncClient {
       // A host fetch can take long, so `stop()` ends the wait, as in the drain loop.
       const result = await Promise.race([reload(room), this.#halt.then(() => undefined)])
       if (!result || this.#stopped || this.#rooms.get(room) !== entry) return
+      // A later reset started a new reload, which has newer records.
+      if (entry.buffer !== buffer) return
       const loaded = new Set<string>()
       for (const document of result.documents) {
         const op: StoreOp = { op: 'upsert', document }

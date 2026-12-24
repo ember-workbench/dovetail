@@ -597,6 +597,28 @@ describe('SyncClient', () => {
     expect(sink.title('1')).toBe('Newer')
   })
 
+  it('drops the answer of a reload when a later reset started a new one', async () => {
+    const finish: ((title: string) => void)[] = []
+    const { server, clock, sink } = await resetSetup(
+      () =>
+        new Promise(resolve =>
+          finish.push(title =>
+            resolve({ documents: [{ data: { type: 'note', id: '1', attributes: { title } } }] }),
+          ),
+        ),
+    )
+    for (let i = 0; i < 2; i++) {
+      server.peer.close(1011, 'restart')
+      await settle(clock, 1000)
+    }
+    expect(finish).toHaveLength(2)
+    finish[1]?.('Second')
+    await settle(clock)
+    finish[0]?.('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Second')
+  })
+
   it('does not wait in stop() for a reload that does not end', async () => {
     let finish: () => void = () => {}
     const { server, clock, client, sink } = await resetSetup(
