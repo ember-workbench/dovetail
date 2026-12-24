@@ -116,7 +116,7 @@ export interface NotifyApprovalsOptions {
   notify: Notify
   /** The users who can approve a change in `environment`. Benchdog has no list of users. */
   approvers(environment: string): readonly string[] | Promise<readonly string[]>
-  /** Gets each error of `notify`. The approval stays. Default `console.error`. */
+  /** Gets each error of `notify` and `approvers`. The approval stays. Default `console.error`. */
   onError?(error: unknown): void
 }
 
@@ -131,12 +131,28 @@ function wrap<T extends object>(inner: T, overrides: Partial<T>): T {
   })
 }
 
+/** Who gets a notification, and where the errors go. */
+interface Delivery {
+  notify: Notify
+  onError(error: unknown): void
+}
+
+/**
+ * Sends `payload` to each user of `usersOf`. The store has the change already, so an error of
+ * `usersOf` or `notify` goes to `onError` and does not reject the write.
+ */
 async function send(
-  notify: Notify,
-  users: readonly string[],
+  { notify, onError }: Delivery,
+  usersOf: () => readonly string[] | Promise<readonly string[]>,
   payload: BenchdogNotification,
-  onError: (error: unknown) => void,
 ): Promise<void> {
+  let users: readonly string[]
+  try {
+    users = await usersOf()
+  } catch (error) {
+    onError(error)
+    return
+  }
   for (const user of users) {
     try {
       await notify(user, payload)
@@ -160,38 +176,27 @@ export function notifyApprovals<S extends ApprovalStoreLike>(
   return wrap<ApprovalStoreLike>(store, {
     async create(approval) {
       await store.create(approval)
-      const users = (await approvers(approval.environment)).filter(
-        user => user !== approval.requestedBy,
-      )
-      await send(
-        notify,
-        users,
-        {
-          verb: 'benchdog.approval-requested',
-          actor: { type: 'user', id: approval.requestedBy },
-          target: target(approval),
-          attributes: { environment: approval.environment, body: approval.reason },
-        },
-        onError,
-      )
+      const others = async () =>
+        (await approvers(approval.environment)).filter(user => user !== approval.requestedBy)
+      await send({ notify, onError }, others, {
+        verb: 'benchdog.approval-requested',
+        actor: { type: 'user', id: approval.requestedBy },
+        target: target(approval),
+        attributes: { environment: approval.environment, body: approval.reason },
+      })
     },
     async decide(environment, id, next) {
       const decided = await store.decide(environment, id, next)
       if (!decided) return decided
-      await send(
-        notify,
-        [decided.requestedBy],
-        {
-          verb: `benchdog.approval-${decided.state}`,
-          actor: { type: 'user', id: decided.decidedBy ?? 'benchdog' },
-          target: target(decided),
-          attributes: {
-            environment,
-            ...(decided.decisionReason ? { body: decided.decisionReason } : {}),
-          },
+      await send({ notify, onError }, () => [decided.requestedBy], {
+        verb: `benchdog.approval-${decided.state}`,
+        actor: { type: 'user', id: decided.decidedBy ?? 'benchdog' },
+        target: target(decided),
+        attributes: {
+          environment,
+          ...(decided.decisionReason ? { body: decided.decisionReason } : {}),
         },
-        onError,
-      )
+      })
       return decided
     },
   }) as S
@@ -215,7 +220,7 @@ export interface NotifySchedulesOptions {
   notify: Notify
   /** The users to tell about an applied scheduled change of `flag`. */
   recipients(environment: string, flag: string): readonly string[] | Promise<readonly string[]>
-  /** Gets each error of `notify`. The change stays. Default `console.error`. */
+  /** Gets each error of `notify` and `recipients`. The change stays. Default `console.error`. */
   onError?(error: unknown): void
 }
 
@@ -231,18 +236,14 @@ export function notifySchedules<S extends FlagStoreLike>(
   return wrap<FlagStoreLike>(store, {
     async write(environment, change, audit) {
       const entry = await store.write(environment, change, audit)
-      if (entry.action === 'schedule.apply' && entry.flag !== undefined) {
-        await send(
-          notify,
-          await recipients(environment, entry.flag),
-          {
-            verb: 'benchdog.schedule-applied',
-            actor: { type: 'user', id: entry.actor.id },
-            target: { type: 'benchdog-flag', id: entry.flag },
-            attributes: { environment, ...(entry.reason ? { body: entry.reason } : {}) },
-          },
-          onError,
-        )
+      const { flag } = entry
+      if (entry.action === 'schedule.apply' && flag !== undefined) {
+        await send({ notify, onError }, () => recipients(environment, flag), {
+          verb: 'benchdog.schedule-applied',
+          actor: { type: 'user', id: entry.actor.id },
+          target: { type: 'benchdog-flag', id: flag },
+          attributes: { environment, ...(entry.reason ? { body: entry.reason } : {}) },
+        })
       }
       return entry
     },
