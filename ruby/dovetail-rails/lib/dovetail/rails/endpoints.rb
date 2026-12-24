@@ -156,7 +156,7 @@ module Dovetail
         def close_silent
           limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) - (limits[:hello_timeout_ms] / 1000.0)
           silent = @lock.synchronize { @connections.select { |c| c.opened_at < limit && c.session&.version.nil? } }
-          silent.each { |connection| connection.session.close(1008, "no hello") }
+          silent.each(&:close_silent)
         end
       end
     end

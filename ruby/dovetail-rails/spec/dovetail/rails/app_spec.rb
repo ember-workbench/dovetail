@@ -118,6 +118,28 @@ RSpec.describe Dovetail::Rails::App do
       expect(socket.next_close).to eq([1008, "no hello"])
     end
 
+    it "does not wait for a slow authenticate hook on the reactor, and keeps a hello that arrived in time" do
+      configure(hello_timeout_ms: 50) do |config|
+        config.on_warning = ->(_message) {}
+        config.authenticate = lambda do |token|
+          sleep 2.5 if token == "slow"
+          { "id" => token }
+        end
+      end
+      slow = socket
+      quick = socket
+      slow.send(HELLO.merge("token" => "slow"))
+      quick.send(HELLO.merge("token" => "quick"))
+      expect(quick.next_frame).to include("type" => "welcome")
+      # The check for silent sockets ran by now. The reactor must still read the other socket.
+      sleep 1.5
+      asked = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      quick.send("type" => "ping", "id" => "p1")
+      expect(quick.next_frame).to include("type" => "pong")
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - asked).to be < 0.5
+      expect(slow.next_frame).to include("type" => "welcome")
+    end
+
     it "pings each socket, and ends a socket that does not answer" do
       configure(ping_ms: 100)
       alive = socket

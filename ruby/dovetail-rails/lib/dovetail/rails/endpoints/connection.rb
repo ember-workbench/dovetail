@@ -71,6 +71,12 @@ module Dovetail
 
         # Ends the connection: the session closes after the frames that wait, and the socket
         # closes after the bytes that wait (or at once, when the socket is dead).
+        # Ends a session with no `hello`. It runs after the frames that wait, so a hello that a slow
+        # hook checks still counts, and the reactor does not wait for the hook.
+        def close_silent
+          run_in_order { @session.close(1008, "no hello") if @session.version.nil? }
+        end
+
         def finish(_code, _reason, clean: true)
           return if @ended
 
