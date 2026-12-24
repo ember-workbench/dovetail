@@ -33,6 +33,13 @@ describe('groupActivity', () => {
     ])
   })
 
+  it('counts each target one time in the text', () => {
+    const one = groupActivity([edit('ana', 1, 'a'), edit('ana', 2, 'a'), edit('ana', 3, 'a')])
+    expect(describeGroup(one[0]!)).toBe('ana edited note a')
+    const two = groupActivity([edit('ana', 1, 'a'), edit('ana', 2, 'b'), edit('ana', 3, 'a')])
+    expect(describeGroup(two[0]!)).toBe('ana edited 2 notes')
+  })
+
   it('takes a window in milliseconds', () => {
     expect(groupActivity([edit('ana', 1), edit('ana', 30)], { window: 3_600_000 })).toHaveLength(1)
   })
