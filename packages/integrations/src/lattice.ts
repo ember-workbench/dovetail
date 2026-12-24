@@ -10,6 +10,18 @@ import type {
   StoreOp,
 } from '@dovetail-ts/protocol'
 
+import { resourcesOf } from './resources'
+
+export { boardMove, mapSource } from './lattice-map'
+export type {
+  BoardMoveOptions,
+  MapDataSource,
+  MapSourceOptions,
+  MutateResultLike,
+  RowOpLike,
+  SharedMapLike,
+} from './lattice-map'
+
 // Live rows.
 
 /**
@@ -70,10 +82,7 @@ export function liveRows<Row, S extends LatticeDataSource<Row>>(
       loaded.delete(op.ref.id)
       return { v: 1, remove: [op.ref.id] }
     }
-    const data = op.document.data
-    const resources = (Array.isArray(data) ? data : data ? [data] : []).filter(
-      resource => resource.type === type,
-    )
+    const resources = resourcesOf(op.document).filter(resource => resource.type === type)
     if (resources.length === 0) return undefined
     const tx: LatticeTransaction<Row> = { v: 1 }
     for (const resource of resources) {
@@ -121,255 +130,6 @@ export function liveRows<Row, S extends LatticeDataSource<Row>>(
   }
 }
 
-// Rows on a shared map.
-
-/** A shared map of a Dovetail document (`SharedMap` of `@dovetail-ts/crdt`, or `TrackedSharedMap`). */
-export interface SharedMapLike {
-  get(key: string): JsonValue | undefined
-  set(key: string, value: JsonValue, origin?: unknown): void
-  delete(key: string, origin?: unknown): void
-  entries(): [string, JsonValue][]
-  onChange(listener: (keys: string[], origin: unknown) => void): () => void
-}
-
-/** A write of `DataSource.mutate` of `@ember-lattice/data` (`RowOp`). */
-export type RowOpLike<Row> =
-  | { type: 'add'; row: Row }
-  | { type: 'update'; id: string; changes: Partial<Row> }
-  | { type: 'remove'; id: string }
-
-/** The answer of `DataSource.mutate` (`MutateResult`): one result for each op, in order. */
-export interface MutateResultLike<Row> {
-  results: (
-    { status: 'ok'; id: string; row?: Row } | { status: 'error'; id: string; message: string }
-  )[]
-  transaction: LatticeTransaction<Row>
-}
-
-export interface MapSourceOptions<Row> {
-  /**
-   * The row of an entry, or undefined when the value is not a row. A value from a peer is not
-   * trusted, so check each field. The row has the key of the entry as its `id`.
-   */
-  rowOf(id: string, value: JsonValue): Row | undefined
-  /** The value of a row in the map, with no `id`: the key of the entry is the id. */
-  valueOf(row: Row): JsonValue
-  /**
-   * The order of `rows()` and `getRows`. When two rows are equal, the id gives the order.
-   * Default: the id order.
-   */
-  compare?(a: Row, b: Row): number
-  /** The origin of each write back, for example the undo scope of the person. */
-  origin?: unknown
-}
-
-/** A Lattice `DataSource` on a shared map, with the rows for a list, a board or a timeline. */
-export interface MapDataSource<Row extends { id: string }> {
-  readonly capabilities: {
-    readonly sort: false
-    readonly filter: false
-    readonly group: false
-    readonly aggregate: false
-    readonly pivot: false
-    readonly tree: false
-    readonly count: true
-    readonly transactions: true
-    readonly push: true
-  }
-  getRowId(row: Row): string
-  /** All the rows, or the rows of an offset range. The row model sorts and filters them. */
-  getRows(request: RowsRequestLike, signal: AbortSignal): Promise<{ rows: Row[]; count: number }>
-  subscribe(onChange: (tx: LatticeTransaction<Row>) => void): () => void
-  mutate(ops: RowOpLike<Row>[]): Promise<MutateResultLike<Row>>
-  /**
-   * The rows now, in order: the `@items` of a board, a list or a timeline. Over a
-   * `TrackedSharedMap`, a template that reads them renders again at each change.
-   */
-  rows(): Row[]
-  /** Merges `changes` into the row in the map now. Rejects when the row is not there. */
-  update(id: string, changes: Partial<Row>): Promise<Row>
-}
-
-const abortError = () => new DOMException('The request was aborted.', 'AbortError')
-
-/**
- * A Lattice data source on the entries of a shared map: each entry is one row, and its key is the
- * row id. Each change of the map (here or from a peer) goes to the subscribers as a transaction,
- * and each edit goes back into the map as an update of the document. Each entry is one value
- * (the last write wins), so two people who change two fields of one row at the same time keep only
- * one of the two changes.
- */
-export function mapSource<Row extends { id: string }>(
-  map: SharedMapLike,
-  options: MapSourceOptions<Row>,
-): MapDataSource<Row> {
-  const { rowOf, valueOf, compare, origin } = options
-  const read = (id: string): Row | undefined => {
-    const value = map.get(id)
-    return value === undefined ? undefined : rowOf(id, value)
-  }
-  const rows = (): Row[] => {
-    const all: Row[] = []
-    for (const [id, value] of map.entries()) {
-      const row = rowOf(id, value)
-      if (row) all.push(row)
-    }
-    const byId = (a: Row, b: Row) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-    return all.sort(compare ? (a, b) => compare(a, b) || byId(a, b) : byId)
-  }
-  /**
-   * Writes a row that `rowOf` reads back, and gives that row. Gives undefined, with no write, for a
-   * row that is not valid: a cell edit can give a value of the wrong type, and the map must not
-   * get a value that hides the row from each peer.
-   */
-  const write = (row: Row): Row | undefined => {
-    const value = valueOf(row)
-    const valid = rowOf(row.id, value)
-    if (valid) map.set(row.id, value, origin)
-    return valid
-  }
-  const mutate = (ops: RowOpLike<Row>[]): MutateResultLike<Row> => {
-    const results: MutateResultLike<Row>['results'] = []
-    const error = (id: string, message: string) => ({ status: 'error' as const, id, message })
-    // For each id that an op wrote: was there a row before the batch?
-    const before = new Map<string, boolean>()
-    const touch = (id: string, existed: boolean) => {
-      if (!before.has(id)) before.set(id, existed)
-    }
-    for (const op of ops) {
-      if (op.type === 'add') {
-        const { id } = op.row
-        if (read(id)) {
-          results.push(error(id, `a row with the id ${id} exists`))
-          continue
-        }
-        const row = write(op.row)
-        if (row) touch(id, false)
-        results.push(
-          row ? { status: 'ok', id, row } : error(id, `the row with the id ${id} is not valid`),
-        )
-        continue
-      }
-      // The value of the map now, so an update merges only its changes into the edits of peers.
-      const row = read(op.id)
-      if (!row) {
-        results.push(error(op.id, `no row with the id ${op.id}`))
-        continue
-      }
-      if (op.type === 'remove') {
-        touch(op.id, true)
-        map.delete(op.id, origin)
-        results.push({ status: 'ok', id: op.id })
-        continue
-      }
-      const next = write({ ...row, ...op.changes, id: op.id })
-      if (next) touch(op.id, true)
-      results.push(
-        next
-          ? { status: 'ok', id: op.id, row: next }
-          : error(op.id, `the row with the id ${op.id} is not valid`),
-      )
-    }
-    // One entry for each id, from the map after the batch: Lattice applies a remove first, then an
-    // update, then an add, so two ops on one id in the same list give a wrong grid.
-    const transaction: LatticeTransaction<Row> = { v: 1 }
-    for (const [id, existed] of before) {
-      const row = read(id)
-      if (row) (transaction[existed ? 'update' : 'add'] ??= []).push(row)
-      else if (existed) (transaction.remove ??= []).push(id)
-    }
-    return { results, transaction }
-  }
-  return {
-    capabilities: {
-      sort: false,
-      filter: false,
-      group: false,
-      aggregate: false,
-      pivot: false,
-      tree: false,
-      count: true,
-      transactions: true,
-      push: true,
-    },
-    getRowId: row => row.id,
-    rows,
-    getRows(request, signal) {
-      if (signal.aborted) return Promise.reject(abortError())
-      const all = rows()
-      // shortcut: a cursor range gets all the rows; read it when a cursor row model uses the source.
-      const range = request.range
-      const page =
-        range && 'start' in range && typeof range.start === 'number'
-          ? all.slice(range.start, 'end' in range ? range.end : undefined)
-          : all
-      return Promise.resolve({ rows: page, count: all.length })
-    },
-    subscribe(onChange) {
-      // The ids that this subscriber has, so a change is an add, an update or a remove.
-      const known = new Set(rows().map(row => row.id))
-      return map.onChange(keys => {
-        const tx: LatticeTransaction<Row> = { v: 1 }
-        for (const id of keys) {
-          const row = read(id)
-          if (row) (tx[known.has(id) ? 'update' : 'add'] ??= []).push(row)
-          else if (known.has(id)) (tx.remove ??= []).push(id)
-          if (row) known.add(id)
-          else known.delete(id)
-        }
-        if (tx.add || tx.update || tx.remove) onChange(tx)
-      })
-    },
-    mutate: ops => Promise.resolve(mutate(ops)),
-    async update(id, changes) {
-      const [result] = mutate([{ type: 'update', id, changes }]).results
-      if (result?.status !== 'ok') throw new Error(result?.message ?? `no row with the id ${id}`)
-      return result.row as Row
-    },
-  }
-}
-
-type KeysOf<Row, V> = { [K in keyof Row]: Row[K] extends V ? K : never }[keyof Row]
-
-export interface BoardMoveOptions<Row> {
-  /** The field of a row that is its lane key. */
-  lane: KeysOf<Row, JsonValue>
-  /** The number field of a row that orders the cards of a lane. Give `compare` on it too. */
-  rank: KeysOf<Row, number>
-}
-
-/**
- * The `@onMove` of a `LatticeBoard` on a map source: it writes the new lane and a new rank of the
- * card into the map. The promise rejects when the write fails, so the board returns the card to
- * its old place.
- */
-export function boardMove<Row extends { id: string }>(
-  source: Pick<MapDataSource<Row>, 'rows' | 'update'>,
-  options: BoardMoveOptions<Row>,
-): (item: Row, toLane: JsonValue, toIndex: number, fromLane: JsonValue) => Promise<void> {
-  const { lane, rank } = options
-  return async (item, toLane, toIndex) => {
-    // `toIndex` is the place after the move, so the card leaves its old place first.
-    const cards = source
-      .rows()
-      .filter(row => row[lane] === toLane && row.id !== item.id)
-      .sort((a, b) => (a[rank] as number) - (b[rank] as number))
-    const before = cards[toIndex - 1]?.[rank] as number | undefined
-    const after = cards[toIndex]?.[rank] as number | undefined
-    // shortcut: a number rank halves the gap, so after about 50 moves to one place the gap is too
-    // small; change to a string rank (fractional index) when a lane gets that many.
-    const next =
-      before !== undefined && after !== undefined
-        ? (before + after) / 2
-        : before !== undefined
-          ? before + 1
-          : after !== undefined
-            ? after - 1
-            : 0
-    await source.update(item.id, { [lane]: toLane, [rank]: next } as Partial<Row>)
-  }
-}
-
 // Presence on cells.
 
 /** A cell of a grid (a row id and a column id), or of a sheet (with `sheet`). */
@@ -384,9 +144,12 @@ export function cellKey(cell: LatticeCell): string {
   return `${cell.sheet ?? ''}\u0000${cell.row}\u0000${cell.col}`
 }
 
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** The `cell` field of a presence state. Remote states are not trusted, so it checks each one. */
 function readCell(value: JsonValue | undefined): LatticeCell | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  if (!isObject(value)) return undefined
   const { sheet, row, col } = value
   if (typeof row !== 'string' || typeof col !== 'string') return undefined
   if (sheet !== undefined && typeof sheet !== 'string') return undefined
@@ -403,7 +166,9 @@ export function cellPresence(peers: readonly PresencePeer[]): Map<string, Presen
     const cell = readCell(peer.extra['cell'])
     if (!cell) continue
     const key = cellKey(cell)
-    cells.set(key, [...(cells.get(key) ?? []), peer])
+    const others = cells.get(key)
+    if (others) others.push(peer)
+    else cells.set(key, [peer])
   }
   return cells
 }
@@ -562,7 +327,7 @@ export interface LatticeServerBridge<W extends WriteLike> {
  * A presence message has no client id: the Lattice server uses the client of the connection.
  */
 function belongsTo(message: JsonValue | undefined, room: string): boolean {
-  if (typeof message !== 'object' || message === null || Array.isArray(message)) return false
+  if (!isObject(message)) return false
   const { docId, clientId } = message
   const parsed = parseLatticeRoom(room)
   if (!parsed || docId !== parsed.docId) return false
