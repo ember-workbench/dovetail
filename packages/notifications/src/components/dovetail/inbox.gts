@@ -114,6 +114,7 @@ export default class Inbox extends Component<InboxSignature> {
 
   markRead = (item: NotificationItem, event: Event): void => {
     if (this.tab === 'unread') this.#keepFocus(event)
+    else this.#focusLastAction(event)
     void this.inbox.markRead(item.id)
   }
 
@@ -137,6 +138,12 @@ export default class Inbox extends Component<InboxSignature> {
     const target =
       next?.querySelector('button') ?? section.querySelector('[role="tab"][aria-selected="true"]')
     if (target instanceof HTMLElement) target.focus()
+  }
+
+  /** The row stays, but its "Mark as read" button goes: the focus goes to the last button. */
+  #focusLastAction(event: Event): void {
+    const row = (event.currentTarget as HTMLElement).closest('li')
+    row?.querySelector<HTMLElement>('button:last-of-type')?.focus()
   }
 
   <template>
