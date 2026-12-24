@@ -216,7 +216,8 @@ export const loroBinding: EditorBinding = {
 }
 
 // The two functions below come from `loro-prosemirror` 0.4.4 (`src/cursor/common.ts`, MIT
-// license). The package does not export them.
+// license). The package does not export them. One change: a block can have more than one text, as
+// with a line break, so a position after the first text is in a later one.
 
 function containerOf(mapping: LoroNodeMapping, node: Node): ContainerID | undefined {
   for (const [id, value] of mapping) if (value === node) return id
@@ -238,7 +239,11 @@ function absolutePositionToCursor(
   for (let childIndex = 0; index >= 0 && childIndex < children.length;) {
     const child = children.get(childIndex)
     childIndex += 1
-    if (child instanceof LoroText) return child.getCursor(index)
+    if (child instanceof LoroText) {
+      if (index <= child.length) return child.getCursor(index)
+      index -= child.length
+      continue
+    }
     // An embed (an image or a rule) takes one position.
     if (index === 0 && childIndex < children.length) index += 1
     index -= 1

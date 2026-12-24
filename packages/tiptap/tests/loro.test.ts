@@ -383,6 +383,17 @@ describe('comment threads', () => {
 })
 
 describe('comment marks', () => {
+  it('mark the text after a line break', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.setContent('<p>one<br>two three</p>')
+    const from = positionOf(a.editor, 'two')
+    a.editor.commands.setTextSelection({ from, to: from + 3 })
+    a.dovetail.threads.create('Two?')
+    await tick()
+    await a.screen.comments.should.eql(['two'])
+    await b.screen.comments.should.eql(['two'])
+  })
+
   it('stay on their text while this user types before it, in it and after it', async () => {
     const [a, b] = await twoPanes()
     a.editor.commands.insertContent('Fix this word please')
@@ -627,6 +638,133 @@ describe('activity events', () => {
 })
 
 describe('the binding', () => {
+  /** What `resolve` gives for the anchor of each position, or 'none' when there is no anchor. */
+  function resolved(editor: Editor, anchors: (JsonValue | undefined)[]): unknown[] {
+    return anchors.map(anchor =>
+      anchor === undefined ? 'none' : loroBinding.resolve(editor.state, anchor),
+    )
+  }
+  function anchorsOf(editor: Editor): (JsonValue | undefined)[] {
+    return Array.from({ length: editor.state.doc.content.size + 1 }, (_, pos) => {
+      try {
+        return loroBinding.anchor(editor.state, pos)
+      } catch {
+        return undefined
+      }
+    })
+  }
+
+  it('finds each position of a text in blocks, lists, marks and empty blocks', async () => {
+    const a = await pane(loroEngine().create(), ANN)
+    a.editor.commands.setContent(
+      '<h2>Hi</h2><p></p><ul><li><p>a<strong>b</strong></p><ul><li><p>c</p></li></ul></li></ul><hr><p>x<br>y</p>',
+    )
+    await tick()
+    const anchors = anchorsOf(a.editor)
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        1,
+        2,
+        3,
+        "none",
+        5,
+        "none",
+        "none",
+        "none",
+        9,
+        10,
+        11,
+        "none",
+        "none",
+        "none",
+        15,
+        16,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        23,
+        24,
+        25,
+        26,
+        "none",
+      ]
+    `)
+
+    a.editor.commands.insertContentAt(0, '<p>New</p>')
+    await tick()
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        6,
+        7,
+        8,
+        "none",
+        10,
+        "none",
+        "none",
+        "none",
+        14,
+        15,
+        16,
+        "none",
+        "none",
+        "none",
+        20,
+        21,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        28,
+        29,
+        30,
+        31,
+        "none",
+      ]
+    `)
+
+    a.editor.commands.setContent('<p>Gone</p>')
+    await tick()
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        7,
+        8,
+        9,
+        "none",
+        7,
+        "none",
+        "none",
+        "none",
+        9,
+        10,
+        11,
+        "none",
+        "none",
+        "none",
+        15,
+        16,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        7,
+        8,
+        9,
+        10,
+        "none",
+      ]
+    `)
+  })
+
   it('refuses a document of another engine', async () => {
     const { yjsEngine } = await import('@dovetail-ts/crdt-yjs')
     const handle = yjsEngine().create()

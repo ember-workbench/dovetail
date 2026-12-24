@@ -2,7 +2,7 @@
 '@dovetail-ts/tiptap': patch
 ---
 
-Five fixes in the comment threads and the Loro carets:
+Six fixes in the comment threads and the Loro binding:
 
 - The mark of a comment stays on its text while the user types. It was wrong until the next
   transaction.
@@ -11,3 +11,4 @@ Five fixes in the comment threads and the Loro carets:
 - `threads.reply` throws for a thread that is removed or is not in the document, as `resolve` does.
 - With Loro, the editor shows the carets of the peers that were there before it.
 - With Loro, cursor bytes of a peer that are not valid no longer stop the editor.
+- With Loro, a comment on text after a line break marks that text. Its anchor was at the line break.
