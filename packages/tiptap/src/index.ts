@@ -82,6 +82,7 @@ export interface Dovetail {
     list(): Thread[]
     /** Starts a thread on the selection of the editor. */
     create(body: string): Thread
+    /** Adds a comment to a thread. Throws when the thread is removed or is not in the document. */
     reply(threadId: string, body: string): ThreadComment
     /** Changes the body of a comment, and sets `editedAt`. The app checks the author. */
     edit(commentId: string, body: string): ThreadComment
@@ -368,7 +369,7 @@ export function createDovetail(options: DovetailOptions): Dovetail {
         return { ...thread, from, to, comments: [comment(thread.id, body)] }
       },
 
-      reply: (threadId, body) => comment(threadId, body),
+      reply: (threadId, body) => comment(storedThread(threadId).id, body),
       edit,
       remove,
       removeThread,
