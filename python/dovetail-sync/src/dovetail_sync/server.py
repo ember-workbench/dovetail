@@ -7,138 +7,44 @@ function.
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import datetime
-import inspect
 import re
 import time
 import uuid
 import warnings
-from collections.abc import Awaitable, Callable, Iterable
-from typing import Any, Protocol
+from collections.abc import Callable
+from typing import Any
 
 from . import protocol
-from .stores import MemoryDocPersistence, MemoryFeedLog, MemoryNotificationStore, TooLarge
+from .awareness import AwarenessStates
+from .docs import DocStore
+from .messages import error_message, has_notification, reject_message
+from .session import LocalFanout, Message, Refusal, Session, Sink, call
+from .stores import MemoryFeedLog, MemoryNotificationStore
 
-Message = dict[str, Any]
 CURSOR = re.compile(r"\Ac\d+\Z", re.ASCII)
 
+#: The method of the server for each message of a client.
+HANDLERS = {
+    "hello": "_hello",
+    "ping": "_ping",
+    "join": "_join",
+    "leave": "_leave_room",
+    "write": "_write",
+    "doc-update": "_doc_update",
+    "doc-sync": "_doc_sync",
+    "awareness": "_new_awareness",
+}
 DEFAULT_LIMITS: dict[str, int] = {**protocol.DEFAULT_LIMITS, "max_rooms": 100}
 
 
-async def call(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Calls a hook or a store method that is a plain function or a coroutine function."""
-    result = function(*args, **kwargs)
-    return await result if inspect.isawaitable(result) else result
-
-
-class Sink(Protocol):
-    """The wire of one session. Its two methods do not block: a sink keeps the frames that wait."""
-
-    def send_text(self, text: str) -> None: ...
-
-    def close(self, code: int, reason: str) -> None: ...
-
-
-class Refusal(Exception):
-    """A refusal that goes to the client as an ``error`` message."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-class LocalFanout:
-    """The members of each room in this process.
-
-    A Django app with more than one process uses the fanout of ``dovetail_django``, so that a
-    broadcast reaches the members in each process.
-    """
-
-    def __init__(self) -> None:
-        self._rooms: dict[str, dict[str, Session]] = {}
-
-    async def join(self, session: Session, room: str, ready: Callable[[], Awaitable[None]]) -> None:
-        """Adds the session to the room, then calls ``ready``.
-
-        Another fanout can call ``ready`` later, when the session gets the broadcasts of the room.
-        The server sends the ack of the join in ``ready``.
-        """
-        self._rooms.setdefault(room, {})[session.id] = session
-        await ready()
-
-    async def leave(self, session: Session, room: str) -> None:
-        members = self._rooms.get(room)
-        if not members:
-            return
-        members.pop(session.id, None)
-        if not members:
-            del self._rooms[room]
-
-    def __len__(self) -> int:
-        """The rooms with members."""
-        return len(self._rooms)
-
-    async def deliver(self, room: str, message: Message, exclude: str | None = None) -> None:
-        """Sends a message to each member of the room, but not to the session ``exclude``."""
-        for member in list(self._rooms.get(room, {}).values()):
-            if member.id != exclude:
-                member.send_message(message)
-
-
-class Session:
-    """The server end of one connection."""
-
-    def __init__(self, server: Server, sink: Sink) -> None:
-        self._server = server
-        self.sink = sink
-        self.id = f"s-{uuid.uuid4()}"
-        self.rooms: set[str] = set()
-        self.user: Any = None
-        self.version: int | None = None
-        self._lock = asyncio.Lock()
-        self._open = True
-
-    @property
-    def is_open(self) -> bool:
-        return self._open
-
-    async def receive(self, text: Any) -> None:
-        """Gives one frame from the wire. The frames of one session run one at a time."""
-        async with self._lock:
-            if self._open:
-                await self._server.handle(self, text)
-
-    async def closed(self) -> None:
-        """Tells the session that the wire closed.
-
-        It waits for the frame in work, so a join that waits for a hook cannot add the closed
-        session to a room after the leave.
-        """
-        async with self._lock:
-            await self._end()
-
-    def send_message(self, message: Message) -> None:
-        if self._open:
-            self.sink.send_text(protocol.encode(message))
-
-    async def close(self, code: int, reason: str) -> None:
-        """Closes the wire and ends the session. The server calls it in the work of a frame."""
-        self.sink.close(code, reason)
-        await self._end()
-
-    async def close_without_hello(self, code: int = 1008, reason: str = "no hello") -> None:
-        """Closes a session that sent no ``hello`` yet. A transport calls it after its timeout."""
-        async with self._lock:
-            if self._open and self.version is None:
-                await self.close(code, reason)
-
-    async def _end(self) -> None:
-        if not self._open:
-            return
-        self._open = False
-        await self._server.drop(self)
+def _warn_open(on_warning: Callable[[str], Any] | None) -> None:
+    text = "dovetail: the server has no authorize hook, so each user can join and write each room."
+    if on_warning:
+        on_warning(text)
+    else:
+        # The line that makes the server.
+        warnings.warn(text, stacklevel=3)
 
 
 class Server:
@@ -155,6 +61,7 @@ class Server:
         await session.receive(frame)
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the server
     def __init__(
         self,
         *,
@@ -177,14 +84,12 @@ class Server:
         on_warning: Callable[[str], Any] | None = None,
     ) -> None:
         if authenticate and not authorize:
-            text = "dovetail: the server has no authorize hook, so each user can join and write each room."
-            (on_warning or (lambda message: warnings.warn(message, stacklevel=3)))(text)
+            _warn_open(on_warning)
         self._authenticate = authenticate
         self._allow_anonymous = allow_anonymous
         self._authorize = authorize
         self._handle_write = handle_write
-        self._docs = docs if docs is not None else MemoryDocPersistence()
-        self._merge_updates = merge_updates
+        self._docs = DocStore(docs, merge=merge_updates, validate=validate_update, report=self._report)
         self.notifications = notifications if notifications is not None else MemoryNotificationStore()
         self.limits = {**DEFAULT_LIMITS, **(limits or {})}
         self._awareness_timeout = awareness_timeout
@@ -193,9 +98,8 @@ class Server:
         self._feed_log = feed_log if feed_log is not None else MemoryFeedLog()
         self._on_error = on_error
         self._on_session_end = on_session_end
-        self._validate_update = validate_update
         self._authorize_awareness = authorize_awareness
-        self._awareness: dict[str, dict[str, tuple[dict[str, Any], float]]] = {}
+        self._awareness = AwarenessStates()
         self._sessions = 0
 
     def connect(self, sink: Sink) -> Session:
@@ -226,7 +130,7 @@ class Server:
 
     async def publish(self, room: str, document: dict[str, Any]) -> str:
         """Sends a JSON:API document to the store feed of a room. Gives the cursor after it."""
-        if not protocol.is_user_room(room) and _has_notification(document):
+        if not protocol.is_user_room(room) and has_notification(document):
             raise ValueError("dovetail: a notification goes only to a per-user room")
         return await self._feed(room, [{"op": "upsert", "document": document}])
 
@@ -234,6 +138,7 @@ class Server:
         """Sends the delete of one record to the store feed of a room. Gives the cursor after it."""
         return await self._feed(room, [{"op": "delete", "ref": ref}])
 
+    # skillsaw-exempt CQ-PARAM: a public method, and the parameters are the fields of a notification
     async def notify(
         self,
         user_id: Any,
@@ -282,13 +187,7 @@ class Server:
     async def sweep_awareness(self) -> None:
         """Removes each awareness state that is older than the timeout. Call it from time to time."""
         limit = self._clock() - self._awareness_timeout
-        stale = [
-            (room, session_id)
-            for room, states in self._awareness.items()
-            for session_id, (_, at) in states.items()
-            if at < limit
-        ]
-        for room, session_id in stale:
+        for room, session_id in self._awareness.older_than(limit):
             await self._clear_awareness(session_id, room)
 
     @property
@@ -303,17 +202,15 @@ class Server:
             limits = {key: self.limits[key] for key in protocol.DEFAULT_LIMITS}
             result = protocol.parse(text, sender="client", limits=limits)
             if result.error:
-                session.send_message(
-                    {"type": "error", "code": result.error.code, "message": result.error.message[:200]}
-                )
+                session.send_message(error_message({}, result.error.code, result.error.message[:200]))
                 return
             message = result.message or {}
             await self._dispatch(session, message)
         except Refusal as refusal:
-            session.send_message(_error(message, refusal.code, str(refusal)))
+            session.send_message(error_message(message, refusal.code, str(refusal)))
         except Exception as error:
             await self._report(error)
-            session.send_message(_error(message, "internal", "Internal error."))
+            session.send_message(error_message(message, "internal", "Internal error."))
 
     async def drop(self, session: Session) -> None:
         """Ends a session: it leaves each room. A session calls it."""
@@ -380,33 +277,34 @@ class Server:
 
     async def _dispatch(self, session: Session, message: Message) -> None:
         kind = message["type"]
-        if kind == "hello":
-            return await self._hello(session, message)
-        if session.version is None:
+        if kind != "hello" and session.version is None:
             raise Refusal("invalid-message", "Send hello first.")
-        if kind == "ping":
-            session.send_message({"type": "pong", "ref": message["id"]})
-        elif kind == "join":
-            await self._join(session, message)
-        elif kind == "leave":
-            await self._leave(session, message["room"])
-            session.send_message({"type": "ack", "ref": message["id"]})
-        elif kind == "write":
-            await self._write(session, message)
-        elif kind == "doc-update":
-            await self._store_update(session, message["room"], message["doc"], message["update"])
-        elif kind == "doc-sync":
-            if message["step"] == 2:
-                await self._store_update(session, message["room"], message["doc"], message["update"])
-            else:
-                self._joined(session, message["room"])
-                await self._sync(session, message["room"], message["doc"])
-        elif kind == "awareness":
-            self._joined(session, message["room"])
-            state = message.get("state")
-            if state is not None:
-                state = await self._check_awareness(session, message["room"], state)
-            await self._set_awareness(session, message["room"], state)
+        await getattr(self, HANDLERS[kind])(session, message)
+
+    async def _ping(self, session: Session, message: Message) -> None:
+        session.send_message({"type": "pong", "ref": message["id"]})
+
+    async def _leave_room(self, session: Session, message: Message) -> None:
+        await self._leave(session, message["room"])
+        session.send_message({"type": "ack", "ref": message["id"]})
+
+    async def _doc_update(self, session: Session, message: Message) -> None:
+        await self._store_update(session, message["room"], message["doc"], message["update"])
+
+    async def _doc_sync(self, session: Session, message: Message) -> None:
+        if message["step"] == 2:
+            await self._doc_update(session, message)
+            return
+        self._joined(session, message["room"])
+        await self._sync(session, message["room"], message["doc"])
+
+    async def _new_awareness(self, session: Session, message: Message) -> None:
+        room = message["room"]
+        self._joined(session, room)
+        state = message.get("state")
+        if state is not None:
+            state = await self._check_awareness(session, room, state)
+        await self._set_awareness(session, room, state)
 
     async def _hello(self, session: Session, message: Message) -> None:
         if session.version is not None:
@@ -414,22 +312,16 @@ class Server:
         version = protocol.negotiate_version(message["versions"])
         if version is None:
             versions = ", ".join(str(v) for v in protocol.SUPPORTED_VERSIONS)
-            session.send_message(
-                {
-                    "type": "error",
-                    "code": "unsupported-version",
-                    "message": f"This server speaks the versions {versions}.",
-                }
-            )
-            return await session.close(1002, "unsupported version")
+            text = f"This server speaks the versions {versions}."
+            session.send_message(error_message({}, "unsupported-version", text))
+            await session.close(1002, "unsupported version")
+            return
         if self._authenticate:
-            user = await self.authenticate(message.get("token"))
-            if user is None:
-                session.send_message(
-                    {"type": "error", "code": "unauthorized", "message": "The token is not valid."}
-                )
-                return await session.close(1008, "unauthorized")
-            session.user = user
+            session.user = await self.authenticate(message.get("token"))
+            if session.user is None:
+                session.send_message(error_message({}, "unauthorized", "The token is not valid."))
+                await session.close(1008, "unauthorized")
+                return
         session.version = version
         welcome: Message = {"type": "welcome", "version": version, "session": session.id}
         if session.user is not None:
@@ -464,16 +356,23 @@ class Server:
             "ref": message["id"],
             "cursor": await call(self._feed_log.cursor, room),
         }
-        since = message.get("since")
-        entries = None
-        if since is not None and CURSOR.match(since):
-            entries = await call(self._feed_log.since, room, int(since[1:]))
+        entries: list[tuple[int, dict[str, Any]]] | None = []
+        if "since" in message:
+            entries = await self._entries_after(room, message["since"])
         # The log cannot give each op after ``since``: the client must load the room again.
-        if since is not None and entries is None:
+        if entries is None:
             ack["reset"] = True
         session.send_message(ack)
-        if not entries:
-            return
+        if entries:
+            self._replay(session, room, entries)
+
+    async def _entries_after(self, room: str, since: str) -> list[tuple[int, dict[str, Any]]] | None:
+        if not CURSOR.match(since):
+            return None
+        return await call(self._feed_log.since, room, int(since[1:]))
+
+    def _replay(self, session: Session, room: str, entries: list[tuple[int, dict[str, Any]]]) -> None:
+        """Sends the ops that a client missed, in messages of ``max_ops``."""
         size = self.limits["max_ops"]
         for start in range(0, len(entries), size):
             chunk = entries[start : start + size]
@@ -496,26 +395,18 @@ class Server:
             await self._report(error)
 
     async def _write(self, session: Session, message: Message) -> None:
-        room = message["room"]
+        room, op = message["room"], message["op"]
         await self._writable(session, room)
         if protocol.is_user_room(room):
-            return await self._notification_write(session, message)
-        op = message["op"]
-        if op["op"] == "upsert" and _has_notification(op["document"]):
-            return _reject(session, message, 403, "A notification goes only to a per-user room.")
-        result: dict[str, Any] = {"ok": True}
-        if self._handle_write:
-            write = {"user": session.user, "session": session.id, "id": message["id"], "room": room, "op": op}
-            result = (await call(self._handle_write, write)) or {"ok": True}
+            await self._notification_write(session, message)
+            return
+        if op["op"] == "upsert" and has_notification(op["document"]):
+            session.send_message(reject_message(message, 403, "A notification goes only to a per-user room."))
+            return
+        result = await self._run_write(session, message)
         if not result.get("ok"):
-            session.send_message(
-                {
-                    "type": "reject",
-                    "ref": message["id"],
-                    "status": result.get("status"),
-                    "errors": result.get("errors"),
-                }
-            )
+            answer = {key: result.get(key) for key in ("status", "errors")}
+            session.send_message({"type": "reject", "ref": message["id"], **answer})
             return
         document = result.get("document")
         fed = {"op": "upsert", "document": document} if document else op
@@ -528,66 +419,56 @@ class Server:
             ack["document"] = document
         session.send_message(ack)
 
+    async def _run_write(self, session: Session, message: Message) -> dict[str, Any]:
+        """The answer of ``handle_write``. No hook, and a hook with no answer, take the write."""
+        if not self._handle_write:
+            return {"ok": True}
+        write = {"user": session.user, "session": session.id}
+        write |= {key: message[key] for key in ("id", "room", "op")}
+        return (await call(self._handle_write, write)) or {"ok": True}
+
     async def _notification_write(self, session: Session, message: Message) -> None:
         """A write to the own per-user room changes the read, seen and archived times only."""
         op = message["op"]
         data = op["document"]["data"] if op["op"] == "upsert" else None
         if not isinstance(data, dict) or data.get("type") != protocol.NOTIFICATION_TYPE:
-            return _reject(session, message, 422, "A per-user room takes only notification upserts.")
-        user_id = user_id_of(session.user)
-        # A time goes from null to a value only once. So a queued write with old values does not
-        # undo a newer change (for example, a mark read with ``archivedAt: null`` after an archive).
-        stored = await call(self.notifications.get, user_id, data["id"])
-        if not stored:
-            return _reject(session, message, 404, "Not found")
-        changes = {
-            key: value
-            for key, value in (data.get("attributes") or {}).items()
-            if key in ("readAt", "seenAt", "archivedAt")
-            and isinstance(value, str)
-            and stored["attributes"].get(key) is None
-        }
-        changed = await call(self.notifications.update, user_id, data["id"], changes)
+            session.send_message(
+                reject_message(message, 422, "A per-user room takes only notification upserts.")
+            )
+            return
+        changed = await self._set_times(user_id_of(session.user), data)
         if not changed:
-            return _reject(session, message, 404, "Not found")
+            session.send_message(reject_message(message, 404, "Not found"))
+            return
         document = {"data": changed}
         cursor = await self._feed(
             message["room"], [{"op": "upsert", "document": document}], exclude=session.id
         )
         session.send_message({"type": "ack", "ref": message["id"], "cursor": cursor, "document": document})
 
+    async def _set_times(self, user_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Sets the times of a notification that have no value yet. None when it does not exist."""
+        stored = await call(self.notifications.get, user_id, data["id"])
+        if not stored:
+            return None
+        # A time goes from null to a value only once. So a queued write with old values does not
+        # undo a newer change (for example, a mark read with ``archivedAt: null`` after an archive).
+        attributes = data.get("attributes") or {}
+        changes = {
+            key: attributes[key]
+            for key in ("readAt", "seenAt", "archivedAt")
+            if isinstance(attributes.get(key), str) and stored["attributes"].get(key) is None
+        }
+        return await call(self.notifications.update, user_id, data["id"], changes)
+
     async def _store_update(self, session: Session, room: str, doc: str, update: str) -> None:
         await self._writable(session, room)
-        if self._validate_update and not await self._valid_update(session, room, doc, update):
-            raise Refusal("invalid-message", "The update is not valid.")
-        try:
-            await call(self._docs.append, room, doc, update)
-        except TooLarge as error:
-            raise Refusal("too-large", str(error)) from error
+        await self._docs.append(session, room, doc, update)
         relay = {"type": "doc-update", "room": room, "doc": doc, "update": update, "origin": session.id}
         await self._fanout.deliver(room, relay, session.id)
 
-    async def _valid_update(self, session: Session, room: str, doc: str, update: str) -> bool:
-        context = {"user": session.user, "session": session.id, "room": room, "doc": doc}
-        try:
-            return (await call(self._validate_update, base64.b64decode(update), context)) is True  # type: ignore[arg-type]
-        except Exception as error:
-            await self._report(error)
-            return False
-
     async def _sync(self, session: Session, room: str, doc: str) -> None:
-        updates: Iterable[str] = await call(self._docs.load, room, doc)
-        updates = list(updates)
-        if not updates:
-            updates = [""]
-        elif len(updates) > 1 and self._merge_updates:
-            try:
-                merged = await call(self._merge_updates, [base64.b64decode(update) for update in updates])
-                updates = [base64.b64encode(merged).decode("ascii")]
-            except Exception as error:
-                # One bad stored update must not make the doc unloadable: send them one by one.
-                await self._report(error)
-        for update in updates:
+        for update in await self._docs.load(room, doc):
             session.send_message({"type": "doc-sync", "room": room, "doc": doc, "step": 2, "update": update})
 
     async def _check_awareness(self, session: Session, room: str, state: dict[str, Any]) -> dict[str, Any]:
@@ -604,19 +485,17 @@ class Server:
 
     async def _set_awareness(self, session: Session, room: str, state: dict[str, Any] | None) -> None:
         if state is None:
-            return await self._clear_awareness(session.id, room)
-        self._awareness.setdefault(room, {})[session.id] = (state, self._clock())
-        relay = {"type": "awareness", "room": room, "clientId": session.id, "state": state}
-        await self._fanout.deliver(room, relay, session.id)
+            await self._clear_awareness(session.id, room)
+            return
+        self._awareness.set(room, session.id, state, self._clock())
+        await self._relay_awareness(session.id, room, state)
 
     async def _clear_awareness(self, session_id: str, room: str) -> None:
-        states = self._awareness.get(room)
-        if not states or session_id not in states:
-            return
-        del states[session_id]
-        if not states:
-            del self._awareness[room]
-        relay = {"type": "awareness", "room": room, "clientId": session_id, "state": None}
+        if self._awareness.remove(room, session_id):
+            await self._relay_awareness(session_id, room, None)
+
+    async def _relay_awareness(self, session_id: str, room: str, state: dict[str, Any] | None) -> None:
+        relay = {"type": "awareness", "room": room, "clientId": session_id, "state": state}
         await self._fanout.deliver(room, relay, session_id)
 
 
@@ -625,29 +504,3 @@ def user_id_of(user: Any) -> str:
     if isinstance(user, dict):
         return str(user["id"])
     return str(user.id)
-
-
-def _has_notification(document: dict[str, Any]) -> bool:
-    """True when the document has a notification resource, in ``data`` or in ``included``."""
-    resources: list[Any] = []
-    for part in (document.get("data"), document.get("included")):
-        resources.extend(part if isinstance(part, list) else [part])
-    return any(isinstance(r, dict) and r.get("type") == protocol.NOTIFICATION_TYPE for r in resources)
-
-
-def _error(message: Message, code: str, text: str) -> Message:
-    error: Message = {"type": "error", "code": code, "message": text}
-    if "id" in message:
-        error["ref"] = message["id"]
-    return error
-
-
-def _reject(session: Session, message: Message, status: int, title: str) -> None:
-    session.send_message(
-        {
-            "type": "reject",
-            "ref": message["id"],
-            "status": status,
-            "errors": [{"status": str(status), "title": title}],
-        }
-    )

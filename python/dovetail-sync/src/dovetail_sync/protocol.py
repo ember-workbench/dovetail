@@ -43,6 +43,8 @@ DATE_TIME_RANGES = ((1, 12), (1, 31), (0, 24), (0, 59), (0, 59), (0, 23), (0, 59
 # The nesting that the JSON text can have above ``max_depth``: the fields that ``json`` checks are
 # at most 7 levels below the root (feed, ops, op, document, included, resource, relationships).
 WRAPPER_DEPTH = 8
+# A string of a JSON text (also one with no end), or a bracket outside the strings.
+STRING_OR_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?\Z)|[\[{\]}]', re.DOTALL)
 USER_ROOM_PREFIX = "user:"
 
 
@@ -141,21 +143,12 @@ def _utf16_length(text: str) -> int:
 def _nesting(text: str) -> int:
     """The deepest nesting of arrays and objects in a JSON text."""
     depth = deepest = 0
-    in_string = escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
-        elif char in "[{":
+    for match in STRING_OR_BRACKET.finditer(text):
+        token = match.group()
+        if token in "[{":
             depth += 1
             deepest = max(deepest, depth)
-        elif char in "]}":
+        elif token in "]}":
             depth -= 1
     return deepest
 

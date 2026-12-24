@@ -243,6 +243,7 @@ class DovetailASGI:
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the app
     def __init__(
         self,
         server: Server,

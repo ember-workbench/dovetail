@@ -227,6 +227,8 @@ def test_a_notification_needs_its_actor_and_its_target_also_when_it_is_partial(k
     [
         ('{"type":"ping","id":"' + "\\\\" * 3 + '[[["}', None),
         ('{"type":"ping","id":"\\"[[["}', None),
+        ("[]" * 60, "invalid-message"),
+        ('"' + "[" * 60 + "\\", "invalid-message"),
         ("[" * 41 + "]" * 41, "too-large"),
         ("[" * 40 + "]" * 40, "invalid-message"),
         ('{"type":"ping","id":"' + "[" * 60 + '"}', None),
