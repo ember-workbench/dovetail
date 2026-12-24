@@ -268,6 +268,14 @@ RSpec.describe Dovetail::Rails::App do
       expect(JSON.parse(response.body)).to eq({ "meta" => { "updated" => 1 } })
     end
 
+    it "answers a POST with bytes that are not UTF-8 with an error on the stream" do
+      client = stream
+      expect(client.post(HELLO)).to eq(202)
+      client.next_frame
+      expect(client.post("{\"type\":\"ping\",\"id\":\"\xff\"}".b)).to eq(202)
+      expect(client.next_frame).to include("type" => "error", "code" => "invalid-message")
+    end
+
     it "answers 404 to another path" do
       expect(Net::HTTP.get_response(web.uri("/other")).code).to eq("404")
       expect(Net::HTTP.get_response(web.uri("/notifications-more")).code).to eq("404")

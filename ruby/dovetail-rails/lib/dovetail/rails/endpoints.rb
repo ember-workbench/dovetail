@@ -86,6 +86,9 @@ module Dovetail
         # Gives the frame of a `POST /sse` to its stream. Answers the HTTP status.
         def post(id, auth, text)
           if shared?
+            # The pubsub carries JSON, which must be UTF-8. An empty frame gets the same error from
+            # the session as a frame that is not valid.
+            text = "" unless text.valid_encoding?
             # Each frame goes through the pubsub, also for a stream of this process. Thus a frame
             # does not go before a frame that the client sent earlier to another process.
             pubsub.broadcast(SSE_FRAMES, JSON.generate("connection" => id, "auth" => auth, "text" => text))
