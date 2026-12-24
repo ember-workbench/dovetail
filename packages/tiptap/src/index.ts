@@ -119,7 +119,7 @@ type StoredThread = {
 } & Omit<Thread, 'id' | 'from' | 'to' | 'comments'>
 
 const RESTORE = 'dovetail:restore'
-const comments = new PluginKey<DecorationSet>('dovetailComments')
+const comments = new PluginKey<DecorationSet | null>('dovetailComments')
 // shortcut: one `edited` event a minute at most; make it an option when a feed needs other rates.
 const EDITED_INTERVAL = 60_000
 
@@ -274,6 +274,39 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     }
   }
 
+  /** The marks of the open threads, at the anchors of `state`. */
+  const drawMarks = (state: EditorState) =>
+    DecorationSet.create(
+      state.doc,
+      listAt(state).flatMap(({ id, from, to, resolved }) =>
+        !resolved && from !== null && to !== null && from < to
+          ? [
+              Decoration.inline(from, to, {
+                class: 'dovetail-comment',
+                'data-thread-id': id,
+                'data-test-dovetail-comment': '',
+              }),
+            ]
+          : [],
+      ),
+    )
+
+  /**
+   * Draws the threads again, one time for all the calls before it. It waits for the end of the
+   * change of the document: a dispatch before the binding renders the remote content writes the
+   * old editor content back into the document.
+   */
+  let queued = false
+  function redraw(): void {
+    if (queued) return
+    queued = true
+    queueMicrotask(() => {
+      queued = false
+      const view = editor?.isDestroyed === false ? editor.view : null
+      view?.dispatch(view.state.tr.setMeta(comments, true))
+    })
+  }
+
   let stopRefresh = () => {}
 
   const extension = Extension.create({
@@ -288,23 +321,19 @@ export function createDovetail(options: DovetailOptions): Dovetail {
       return [
         new Plugin({
           key: comments,
+          // The engine gets a local edit after the editor draws it, so the anchors are not on their
+          // text yet. The marks thus follow the edit itself, and `onTransaction` draws them again
+          // when the engine has the edit. Null: take the marks from the anchors.
+          state: {
+            init: () => null,
+            apply(tr, marks: DecorationSet | null, old) {
+              if (binding.isRemote(tr) || tr.getMeta(comments)) return null
+              return tr.docChanged ? (marks ?? drawMarks(old)).map(tr.mapping, tr.doc) : marks
+            },
+          },
           props: {
             // shortcut: resolves each anchor on each render; cache the set for many threads.
-            decorations: state =>
-              DecorationSet.create(
-                state.doc,
-                listAt(state).flatMap(({ id, from, to, resolved }) =>
-                  !resolved && from !== null && to !== null && from < to
-                    ? [
-                        Decoration.inline(from, to, {
-                          class: 'dovetail-comment',
-                          'data-thread-id': id,
-                          'data-test-dovetail-comment': '',
-                        }),
-                      ]
-                    : [],
-                ),
-              ),
+            decorations: state => comments.getState(state) ?? drawMarks(state),
           },
         }),
       ]
@@ -314,19 +343,8 @@ export function createDovetail(options: DovetailOptions): Dovetail {
       // `create` comes after a timeout, so take the editor before it.
       editor = this.editor
       if (!capabilities.commentAnchors) return
-      // A thread change of a peer has no editor transaction, so draw the threads again. Do it
-      // after the Yjs transaction: a dispatch before the binding renders the remote content
-      // writes the old editor content back into the document.
-      let queued = false
-      stopRefresh = subscribeMaps(() => {
-        if (queued) return
-        queued = true
-        queueMicrotask(() => {
-          queued = false
-          const view = editor?.isDestroyed === false ? editor.view : null
-          view?.dispatch(view.state.tr.setMeta(comments, true))
-        })
-      })
+      // A thread change of a peer has no editor transaction, so draw the threads again.
+      stopRefresh = subscribeMaps(redraw)
     },
 
     onDestroy() {
@@ -335,13 +353,9 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     },
 
     onTransaction({ transaction }) {
-      if (
-        !transaction.docChanged ||
-        binding.isRemote(transaction) ||
-        transaction.getMeta(RESTORE)
-      ) {
-        return
-      }
+      if (!transaction.docChanged || binding.isRemote(transaction)) return
+      if (editor && comments.getState(editor.state)?.find().length) redraw()
+      if (transaction.getMeta(RESTORE)) return
       if (now() - lastEdited < EDITED_INTERVAL) return
       lastEdited = now()
       emit('edited')

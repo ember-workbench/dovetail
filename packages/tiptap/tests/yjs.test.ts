@@ -298,6 +298,44 @@ describe('comment threads', () => {
   })
 })
 
+describe('comment marks', () => {
+  it('stay on their text while this user types before it, in it and after it', async () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    a.dovetail.threads.create('Which word?')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    a.editor.commands.insertContentAt(1, 'A')
+    await a.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(1, 'B')
+    await a.screen.comments.should.eql(['word'])
+    await b.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(positionOf(a.editor, 'rd'), 'o')
+    await a.screen.comments.should.eql(['woord'])
+    await b.screen.comments.should.eql(['woord'])
+    // The mark and the anchor agree on text that goes in at the two ends of the word.
+    for (const [next, text] of [
+      ['woord', 'swoord'],
+      [' please', 'swoord'],
+    ] as const) {
+      a.editor.commands.insertContentAt(positionOf(a.editor, next), 's')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await a.screen.comments.should.eql([text])
+      const [thread] = a.dovetail.threads.list()
+      expect(a.editor.state.doc.textBetween(thread!.from!, thread!.to!)).toBe(text)
+    }
+    // Two edits in one transaction, then an edit of a peer.
+    a.editor.chain().insertContentAt(1, 'C').insertContentAt(1, 'D').run()
+    await a.screen.comments.should.eql(['swoord'])
+    b.editor.commands.insertContentAt(1, 'E')
+    await a.screen.comments.should.eql(['swoord'])
+    await b.screen.comments.should.eql(['swoord'])
+    expect(a.editor.getText()).toBe(b.editor.getText())
+  })
+})
+
 describe('comment edit and remove', () => {
   /** A thread of Ann on "word", with a reply of Bob one second later. */
   function discussion(a: Pane, b: Pane) {
@@ -412,44 +450,6 @@ describe('comment edit and remove', () => {
   })
 })
 
-describe('activity events', () => {
-  it('reports local edits once per interval, comments and restores, but not remote edits', () => {
-    const [a, b] = twoPanes()
-    a.editor.commands.insertContent('One')
-    a.editor.commands.insertContent(' two')
-    const version = a.dovetail.versions.create()
-    a.editor.commands.setTextSelection({ from: 1, to: 4 })
-    const thread = a.dovetail.threads.create('Note')
-    a.dovetail.versions.restore(version.id)
-
-    expect(a.events).toEqual([
-      { verb: 'edited', actor: 'u1', createdAt: '2026-12-03T10:00:00.000Z' },
-      {
-        verb: 'commented',
-        actor: 'u1',
-        createdAt: '2026-12-03T10:00:00.000Z',
-        threadId: thread.id,
-        commentId: thread.comments[0]?.id,
-      },
-      {
-        verb: 'restored',
-        actor: 'u1',
-        createdAt: '2026-12-03T10:00:00.000Z',
-        versionId: version.id,
-      },
-    ])
-    expect(b.events).toEqual([])
-  })
-})
-
-describe('capabilities', () => {
-  /** An engine with Tiptap and cursors only, on the Yjs documents. */
-  function limitedEngine(): DocEngine {
-    const yjs = yjsEngine()
-    const engine: DocEngine = {
-      name: 'yjs',
-      capabilities: {
-        tiptap: true,
 /** Records that a peer with other code can write in the shared maps. */
 const BAD_THREADS: Record<string, JsonValue> = {
   't-1': { id: 't-1', anchor: { from: null, to: null } },
@@ -511,6 +511,44 @@ describe('records of a peer with other code', () => {
   })
 })
 
+describe('activity events', () => {
+  it('reports local edits once per interval, comments and restores, but not remote edits', () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('One')
+    a.editor.commands.insertContent(' two')
+    const version = a.dovetail.versions.create()
+    a.editor.commands.setTextSelection({ from: 1, to: 4 })
+    const thread = a.dovetail.threads.create('Note')
+    a.dovetail.versions.restore(version.id)
+
+    expect(a.events).toEqual([
+      { verb: 'edited', actor: 'u1', createdAt: '2026-12-03T10:00:00.000Z' },
+      {
+        verb: 'commented',
+        actor: 'u1',
+        createdAt: '2026-12-03T10:00:00.000Z',
+        threadId: thread.id,
+        commentId: thread.comments[0]?.id,
+      },
+      {
+        verb: 'restored',
+        actor: 'u1',
+        createdAt: '2026-12-03T10:00:00.000Z',
+        versionId: version.id,
+      },
+    ])
+    expect(b.events).toEqual([])
+  })
+})
+
+describe('capabilities', () => {
+  /** An engine with Tiptap and cursors only, on the Yjs documents. */
+  function limitedEngine(): DocEngine {
+    const yjs = yjsEngine()
+    const engine: DocEngine = {
+      name: 'yjs',
+      capabilities: {
+        tiptap: true,
         cursors: false,
         undo: false,
         history: false,

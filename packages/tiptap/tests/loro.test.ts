@@ -382,6 +382,44 @@ describe('comment edit and remove', () => {
     ])
     expect(() => b.dovetail.threads.edit(first.id, 'Back')).toThrow(
       `The comment "${first.id}" is removed.`,
+describe('comment marks', () => {
+  it('stay on their text while this user types before it, in it and after it', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    a.dovetail.threads.create('Which word?')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    a.editor.commands.insertContentAt(1, 'A')
+    await a.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(1, 'B')
+    await a.screen.comments.should.eql(['word'])
+    await b.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(positionOf(a.editor, 'rd'), 'o')
+    await a.screen.comments.should.eql(['woord'])
+    await b.screen.comments.should.eql(['woord'])
+    // The mark and the anchor agree on text that goes in at the two ends of the word.
+    for (const [next, text] of [
+      ['woord', 'woord'],
+      [' please', 'woords'],
+    ] as const) {
+      a.editor.commands.insertContentAt(positionOf(a.editor, next), 's')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await a.screen.comments.should.eql([text])
+      const [thread] = a.dovetail.threads.list()
+      expect(a.editor.state.doc.textBetween(thread!.from!, thread!.to!)).toBe(text)
+    }
+    // Two edits in one transaction, then an edit of a peer.
+    a.editor.chain().insertContentAt(1, 'C').insertContentAt(1, 'D').run()
+    await a.screen.comments.should.eql(['woords'])
+    b.editor.commands.insertContentAt(1, 'E')
+    await a.screen.comments.should.eql(['woords'])
+    await b.screen.comments.should.eql(['woords'])
+    expect(a.editor.getText()).toBe(b.editor.getText())
+  })
+})
+
     )
   })
 
