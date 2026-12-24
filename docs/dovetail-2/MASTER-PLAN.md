@@ -38,7 +38,7 @@ Each decision unblocks some items. Joe Gaudet makes all of them.
 | #   | Decision                                                                                      | Unblocks                         | By               |
 | --- | --------------------------------------------------------------------------------------------- | -------------------------------- | ---------------- |
 | G1  | Accept the Automerge reload of patch 0003, find the cause, or drop records on Automerge       | D3, I3 on Automerge              | Before D3 merges |
-| G2  | ADR 0033: sheets use a CRDT, not the op log (Sheets DEC-1)                                    | D5, then all Sheets items        | 2026-12-14       |
+| G2  | ADR 0043: sheets use a CRDT, not the op log (Sheets DEC-1)                                    | D5, then all Sheets items        | 2026-12-14       |
 | G3  | The name and scope of Inlay. Inlay owns the board binding (recommended).                      | I1                               | Before I1        |
 | G4  | Create `joegaudet/inlay`. Check that `inlay` is free on npm and GitHub.                       | I1                               | Before I1        |
 | G5  | New npm dependencies (see §8)                                                                 | D6, D8, D13, D18, I3, I8         | Before each item |
@@ -67,7 +67,7 @@ The patches move as follows:
 | Patch                         | Goes to                                                                                                   |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 0001 `SharedList` and `sheet` | Dovetail D1, as it is                                                                                     |
-| 0002 Types PRD and ADR 0032   | It splits. The PRD, the mock-ups and the record ADR go to Inlay I2. Dovetail keeps a short ADR 0032 (D2). |
+| 0002 Types PRD and ADR 0042   | It splits. The PRD, the mock-ups and the record ADR go to Inlay I2. Dovetail keeps a short ADR 0042 (D2). |
 | 0003 Automerge reload         | Dovetail D3, as it is (G1)                                                                                |
 | 0004 records, rank, tree rule | Inlay I3 (the code and the tests)                                                                         |
 
@@ -80,10 +80,10 @@ implement. Each item has a changeset. The packages are in the fixed group `@dove
 | #   | Item                                                                                                                                                             | Source                    | Pts | Depends on                      | Blockers                                                  | Done when                                                                                          |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --- | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | D1  | `SharedList`, `ListDelta`, capability `sheet` (Yjs; Loro and Automerge throw `CapabilityError`)                                                                  | Sheets WI-1, patch 0001   | 5   | —                               | —                                                         | **Written.** 107 tests in the clean run; the gate on Node 24 is not run yet                        |
-| D2  | ADR 0032 (short): the document kinds live in Inlay; Dovetail keeps the engine features                                                                           | G3                        | 1   | —                               | G3                                                        | ADR, a row in `docs/plan.md`                                                                       |
+| D2  | ADR 0042 (short): the document kinds live in Inlay; Dovetail keeps the engine features                                                                           | G3                        | 1   | —                               | G3                                                        | ADR, a row in `docs/plan.md`                                                                       |
 | D3  | crdt-automerge: load again after a merged update                                                                                                                 | Patch 0003                | 1   | —                               | G1                                                        | **Written.** I3's convergence test passes on Automerge                                             |
 | D4  | The `code` capability and `DocHandle.text(name)` (`Y.Text` on Yjs; `CapabilityError` on Loro and Automerge)                                                      | Engine part of Types WI-5 | 3   | D1                              | —                                                         | A text block in the engine suite: concurrent inserts merge (Types FR-4)                            |
-| D5  | ADR 0033: sheets on a CRDT                                                                                                                                       | Sheets DEC-1              | 1   | —                               | G2                                                        | ADR, a row in `docs/plan.md`; ADR 0010 stays for the op-log bridge                                 |
+| D5  | ADR 0043: sheets on a CRDT                                                                                                                                       | Sheets DEC-1              | 1   | —                               | G2                                                        | ADR, a row in `docs/plan.md`; ADR 0010 stays for the op-log bridge                                 |
 | D6  | `@dovetail-ts/sheet`: `SheetDoc`, the schema, the FR-4 read rules, the convergence test (10 clients, 100 runs)                                                   | Sheets WI-2               | 8   | D1, D5                          | G5 (fast-check), G6 (root tsconfig)                       | Sheets FR-1, FR-3 and FR-4 tests; `docs/sheet-schema.md`                                           |
 | D7  | `dovetail-django`: the full server                                                                                                                               | Sheets WI-12              | 13  | —                               | G6 (Python tree, CI), G9                                  | The conformance suite passes against Django (FR-15)                                                |
 | D8  | `YjsSheetCollab` for the Lattice sheet: the real `SheetCollab` (`apply`, `onRemote`, `undo` and `redo` as `Promise<SheetWireOp[]>`, `setPresence`, `setEditing`) | Sheets WI-3               | 8   | D6                              | G5 (`@ember-lattice/*` 1.1.1), Sheets FW-1 spike (3 days) | The 10,000-formula benchmark passes (NFR-3)                                                        |
@@ -185,7 +185,7 @@ The I1 scaffold has these parts:
 | Milestone                | Contents                        | Gate                                                       |
 | ------------------------ | ------------------------------- | ---------------------------------------------------------- |
 | M0 Start                 | Phase 0, and decisions G1 to G4 | `pnpm gate` passes on the base branch with D1 and D3       |
-| M1 Engine 2.0            | D1 to D5                        | Engine suite on 3 engines; ADRs 0032 and 0033              |
+| M1 Engine 2.0            | D1 to D5                        | Engine suite on 3 engines; ADRs 0042 and 0043              |
 | M2 Inlay core            | I1 to I5                        | Inlay gate; conformance on 3 engines                       |
 | M3 Sheets in the client  | D6 and D8 to D12                | Sheets NFR-1, NFR-2, NFR-3 and NFR-5                       |
 | M4 Sheets on the servers | D7 and D13 to D18               | Conformance on Node, Rails and Django, and over Socket.IO  |
@@ -256,7 +256,7 @@ Written and tested in the cloud session:
 | Patch | Contents                                          |
 | ----- | ------------------------------------------------- |
 | 0001  | D1                                                |
-| 0002  | Types PRD and ADR 0032. It splits into I2 and D2. |
+| 0002  | Types PRD and ADR 0042. It splits into I2 and D2. |
 | 0003  | D3                                                |
 | 0004  | I3 code                                           |
 

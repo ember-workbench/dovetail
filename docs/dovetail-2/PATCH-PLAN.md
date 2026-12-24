@@ -27,10 +27,10 @@ refuse a row that is not valid, and one transaction entry for each id"). That br
 | #    | Patch                                                                              | PRD item            | State                                                   |
 | ---- | ---------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------- |
 | 0001 | DocEngine 2.0: `SharedList` and the `sheet` capability                             | Sheets WI-1         | **Written, verified**                                   |
-| 0002 | PRD "Co-edited Document Types", its 6 mock-ups, ADR 0032, a line in `docs/plan.md` | Types DEC-3, DEC-4  | **Written, verified**                                   |
+| 0002 | PRD "Co-edited Document Types", its 6 mock-ups, ADR 0042, a line in `docs/plan.md` | Types DEC-3, DEC-4  | **Written, verified**                                   |
 | 0003 | crdt-automerge: load the document again after a merged update                      | Found by Types WI-1 | **Written, verified.** Needs Joe's decision (see below) |
 | 0004 | Records, a string rank and the tree read rule                                      | Types WI-1          | **Written, verified**                                   |
-| 0005 | ADR 0033: sheets use a CRDT, not the op log (for sheets, in place of ADR 0010)     | Sheets DEC-1        | Needs Joe's decision                                    |
+| 0005 | ADR 0043: sheets use a CRDT, not the op log (for sheets, in place of ADR 0010)     | Sheets DEC-1        | Needs Joe's decision                                    |
 | 0006 | Kind registry (`createDoc`, `openDoc`), selection and view presence                | Types WI-2          | Can start now                                           |
 | 0007 | `boardMove` with a string rank                                                     | Types WI-3          | Can start now                                           |
 | 0008 | `@dovetail-ts/sheet`: `SheetDoc`, the FR-4 rules, the convergence test             | Sheets WI-2         | Blocked: A1, A2                                         |
@@ -75,8 +75,8 @@ a remote row insert or delete into a Lattice op.
   6 decisions and 4 future-work items.
 - `ui/` of the PRD: 6 mock-ups made with `skillsaw design mockup`. `design check` gives `ok` for
   each one.
-- `docs/adr/0032-record-documents.md`: Dovetail Markdown ADR format, status proposed.
-- A row for 0032 in the ADR table of `docs/plan.md`.
+- `docs/adr/0042-record-documents.md`: Dovetail Markdown ADR format, status proposed.
+- A row for 0042 in the ADR table of `docs/plan.md`.
 
 **0003 (crdt-automerge).** The Types WI-1 convergence test found a bug. With
 `@automerge/automerge` 3.5.0, after some merges of concurrent writes to one map key, the document
@@ -135,8 +135,7 @@ Tests in `packages/crdt/tests/`:
 
 ## Corrections to the earlier plan
 
-- **ADR numbers.** The board branch has ADR 0029–0031, so the Sheets DEC-1 ADR is 0033, not 0029.
-  0032 is the Types ADR.
+- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. Thus 0042 is the Types ADR, and the Sheets DEC-1 ADR is 0043.
 - **Lattice is on npm.** `@ember-lattice/*` is published (the sheet package is 1.1.1).
   ADR 0010 says that it is not. Sheets WI-3 does not need Lattice source copied in. It needs the
   dependency approved (A2).
@@ -184,7 +183,7 @@ Tests in `packages/crdt/tests/`:
 
 | Question                                               | Owner, date                           | Blocks                  |
 | ------------------------------------------------------ | ------------------------------------- | ----------------------- |
-| Write ADR 0033 for Sheets DEC-1                        | Joe Gaudet, 2026-12-14                | 0005, then 0008         |
+| Write ADR 0043 for Sheets DEC-1                        | Joe Gaudet, 2026-12-14                | 0005, then 0008         |
 | Accept the Automerge load of 0003?                     | Joe Gaudet, before merge of 0003      | 0003, 0004 on Automerge |
 | Does Rails get Socket.IO in 2.0? (Sheets FW-2)         | Joe Gaudet, 2026-12-14                | Scope of 0020           |
 | PDF: embed a Unicode font, or state the WinAnsi limit? | Joe Gaudet, 2026-12-14                | 0015                    |
@@ -228,7 +227,7 @@ Tests in `packages/crdt/tests/`:
 
 **Sheets patches:** the same scope as in the earlier plan, with the changes below.
 
-- 0005 is ADR 0033.
+- 0005 is ADR 0043.
 - 0008 also writes `kind: 'sheet'` with the 0006 registry.
 - 0010 uses the real `SheetCollab` shape.
 - In 0030, the release covers both PRDs: `2.0.0-beta.n` on `next`, then `2.0.0` on `latest`.

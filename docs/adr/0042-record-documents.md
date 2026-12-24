@@ -1,4 +1,4 @@
-# 0032: Document kinds on records with a string rank
+# 0042: Document kinds on records with a string rank
 
 Status: proposed (2026-12-07)
 

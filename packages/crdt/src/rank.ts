@@ -1,5 +1,5 @@
 // A rank is a string that gives the order of records (a fractional index). A new rank between
-// two ranks always exists, so a move never runs out of space (ADR 0032).
+// two ranks always exists, so a move never runs out of space (ADR 0042).
 
 /** The digits of a rank, in the order of their character codes. */
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'

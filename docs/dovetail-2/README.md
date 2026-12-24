@@ -25,7 +25,7 @@ patches as commits, plus this folder and the Sheets PRD.
 | Commit                                                        | Plan item        | State                                                                                                               |
 | ------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
 | DocEngine 2.0: `SharedList` and the `sheet` capability        | D1 (Sheets WI-1) | Done. Gate on Node 24 not run yet.                                                                                  |
-| PRD and ADR 0032: co-edited document types on records         | I2 and D2        | The PRD moves to Inlay. ADR 0032 becomes the short ADR "The document kinds live in Inlay" (D2).                     |
+| PRD and ADR 0042: co-edited document types on records         | I2 and D2        | The PRD moves to Inlay. ADR 0042 becomes the short ADR "The document kinds live in Inlay" (D2).                     |
 | crdt-automerge: load the document again after a merged update | D3 and I0        | Accepted (G1). It needs its own regression test in Dovetail (I0).                                                   |
 | Records, a string rank and the tree read rule                 | I3               | The code and tests move to `@inlay-ts/core` and `@inlay-ts/conformance`. Remove them from Dovetail when I3 is done. |
 

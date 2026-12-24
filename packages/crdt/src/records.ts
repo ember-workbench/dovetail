@@ -1,5 +1,5 @@
 // Records: JSON objects by id in one shared map, with a rank for the order and a parent for trees
-// (ADR 0032). The model uses only SharedMap, so it works on each engine.
+// (ADR 0042). The model uses only SharedMap, so it works on each engine.
 import { compareRanks, rankBetween } from './rank'
 import type { DocHandle, JsonObject, JsonValue, SharedMap } from './engine'
 
@@ -130,7 +130,7 @@ export class Records {
     return { rank: rankBetween(before, siblings[next]?.rank), parent }
   }
 
-  /** The parent that a client shows for each record (the read rule of ADR 0032). */
+  /** The parent that a client shows for each record (the read rule of ADR 0042). */
   private parents(): Map<string, string | null> {
     const records = this.all()
     const live = new Set(records.map(record => record.id))

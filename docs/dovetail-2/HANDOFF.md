@@ -35,7 +35,7 @@ All durable files are in `/home/user/dovetail-sheets-plan/`.
 | File                    | What it is                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `dovetail-2.0-plan.zip` | The deliverable that was sent to the user                                                                                                        |
-| `dovetail-2.0-plan/`    | The unzipped contents: `README.md`, `PLAN.md`, `patches/0001–0004`, and `preview/` (the PRD page, its mock-ups, ADR 0032, and the Mermaid asset) |
+| `dovetail-2.0-plan/`    | The unzipped contents: `README.md`, `PLAN.md`, `patches/0001–0004`, and `preview/` (the PRD page, its mock-ups, ADR 0042, and the Mermaid asset) |
 | `PLAN.md`               | The same plan as in the zip: 30 patches for both PRDs                                                                                            |
 | `patches/0001-…patch`   | The first Sheets patch, from before. The same diff is in the zip                                                                                 |
 | `knowledge-base/`       | A copy of the uploaded zip                                                                                                                       |
@@ -62,7 +62,7 @@ apply to `main`.
 | #    | Patch                                                                                                                           | State                          |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | 0001 | DocEngine 2.0: `SharedList`, `ListDelta`, the `sheet` capability (Yjs only), major changeset                                    | Done                           |
-| 0002 | The PRD "Co-edited Document Types" with 6 mock-ups, ADR 0032 (`docs/adr/0032-record-documents.md`), and a row in `docs/plan.md` | Done                           |
+| 0002 | The PRD "Co-edited Document Types" with 6 mock-ups, ADR 0042 (`docs/adr/0042-record-documents.md`), and a row in `docs/plan.md` | Done                           |
 | 0003 | crdt-automerge: after each merged update, run `A.load(A.save(doc), { actor })`                                                  | Done. **Needs Joe's decision** |
 | 0004 | `@dovetail-ts/crdt`: `rankBetween`, `compareRanks` and `records()`, with the tree read rule                                     | Done                           |
 
@@ -73,7 +73,7 @@ These checks were run with Node 22.23.5:
 - `tsc --build` and `tsc -p tsconfig.tools.json` were clean.
 - ESLint and Prettier were clean.
 - `git am` applied all four patches to a clean `a6fade0` with no warning.
-- `skillsaw prd check`, `design check` (all 6 mock-ups) and `prose check` (ADR 0032) all passed.
+- `skillsaw prd check`, `design check` (all 6 mock-ups) and `prose check` (ADR 0042) all passed.
 
 These checks were **not run**:
 
@@ -99,8 +99,7 @@ These checks were **not run**:
     `a04c797`.
   - Its `undo()` and `redo()` return `Promise<SheetWireOp[]>`.
   - Rules and validations are local only.
-- **ADR numbers.** The board branch has ADR 0029–0031. ADR 0032 is the document types. The Sheets
-  DEC-1 ADR is 0033.
+- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. Thus 0042 is the Types ADR, and the Sheets DEC-1 ADR is 0043.
 - **Spline** (`8629787`): "It is not released yet." This blocks the whiteboard (Types WI-6).
 - **Meridian Draw** (`a02acc4`, `packages/draw/src/draw.gts:25`): "A new array replaces all
   features." Types WI-10 is an upstream change to add, update and remove features by id.
@@ -114,7 +113,7 @@ These checks were **not run**:
   The session could not reach w3.org, so the PRD cites no WCAG page.
 
 - **ADR format.** `skillsaw adr new` ignores Dovetail's Markdown ADRs and numbers from 0001. For
-  that reason ADR 0032 is Dovetail Markdown, with a link under _Related_, and there is no
+  that reason ADR 0042 is Dovetail Markdown, with a link under _Related_, and there is no
   `p.adr` link.
 - **Name clash.** Lattice already has a package named `marquetry`, so do not use that name. Nobody
   has checked npm or the full list of `joegaudet` repos for `inlay`.
@@ -122,7 +121,7 @@ These checks were **not run**:
 ## Open decisions (all for Joe Gaudet)
 
 1. Accept the Automerge reload in patch 0003?
-2. Write ADR 0033 (Sheets DEC-1: a CRDT, not the op log). The PRD date is 2026-12-14.
+2. Write ADR 0043 (Sheets DEC-1: a CRDT, not the op log). The PRD date is 2026-12-14.
 3. Approve these dependencies:
    - fast-check
    - `@ember-lattice/*`
@@ -158,7 +157,7 @@ These checks were **not run**:
 - the `code` capability and `DocHandle.text`;
 - Sheets.
 
-ADR 0032 changes to a short ADR: "The document kinds live in Inlay."
+ADR 0042 changes to a short ADR: "The document kinds live in Inlay."
 
 **Inlay gets the rest:**
 
