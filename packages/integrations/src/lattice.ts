@@ -65,7 +65,11 @@ export function liveRows<Row, S extends LatticeDataSource<Row>>(
   // count per block when a grid loads very many rows.
   const loaded = new Set<string>()
   const transaction = (op: StoreOp): LatticeTransaction<Row> | undefined => {
-    if (op.op === 'delete') return op.ref.type === type ? { v: 1, remove: [op.ref.id] } : undefined
+    if (op.op === 'delete') {
+      if (op.ref.type !== type) return undefined
+      loaded.delete(op.ref.id)
+      return { v: 1, remove: [op.ref.id] }
+    }
     const data = op.document.data
     const resources = (Array.isArray(data) ? data : data ? [data] : []).filter(
       resource => resource.type === type,
@@ -79,6 +83,25 @@ export function liveRows<Row, S extends LatticeDataSource<Row>>(
     }
     return tx
   }
+  // One feed for all subscribers: `loaded` is the same for each, so each op is read one time.
+  const subscribers = new Set<{ onChange(tx: LatticeTransaction<Row>): void }>()
+  let stop = () => {}
+  const follow = () => {
+    const stopFeed = connection.onFeed(room, message => {
+      // After the other feed listeners, so `rowOf` reads the record that the store has now.
+      queueMicrotask(() => {
+        for (const op of message.ops) {
+          const tx = transaction(op)
+          if (tx) for (const { onChange } of [...subscribers]) onChange(tx)
+        }
+      })
+    })
+    const release = connection.retain(room)
+    return () => {
+      stopFeed()
+      release()
+    }
+  }
   return {
     ...source,
     capabilities: { ...source.capabilities, push: true },
@@ -88,19 +111,11 @@ export function liveRows<Row, S extends LatticeDataSource<Row>>(
       return response
     },
     subscribe(onChange: (tx: LatticeTransaction<Row>) => void) {
-      const stopFeed = connection.onFeed(room, message => {
-        // After the other feed listeners, so `rowOf` reads the record that the store has now.
-        queueMicrotask(() => {
-          for (const op of message.ops) {
-            const tx = transaction(op)
-            if (tx) onChange(tx)
-          }
-        })
-      })
-      const release = connection.retain(room)
+      const subscriber = { onChange }
+      subscribers.add(subscriber)
+      if (subscribers.size === 1) stop = follow()
       return () => {
-        stopFeed()
-        release()
+        if (subscribers.delete(subscriber) && subscribers.size === 0) stop()
       }
     },
   }

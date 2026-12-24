@@ -76,6 +76,67 @@ describe('live rows', () => {
   })
 })
 
+describe('live rows of a record that comes back, and of two grids', () => {
+  async function live() {
+    const w = (current = world())
+    const connection = w.connection()
+    connection.connect()
+    const rows = liveRows(source([{ id: '1', title: 'Plan' }]), {
+      connection,
+      room: 'notes',
+      type: 'note',
+      rowOf: resource => ({ id: resource.id, title: String(resource.attributes?.['title']) }),
+    })
+    await rows.getRows(request, new AbortController().signal)
+    const publish = (id: string, title: string) =>
+      w.server.publish('notes', { data: { type: 'note', id, attributes: { title } } })
+    const listen = () => {
+      const txs: LatticeTransaction<Row>[] = []
+      return { txs, stop: rows.subscribe((tx: LatticeTransaction<Row>) => txs.push(tx)) }
+    }
+    const ready = async () => {
+      await until(() => connection.isOpen)
+      await connection.ping()
+    }
+    return { w, connection, publish, listen, ready }
+  }
+
+  it('adds a row again after its delete', async () => {
+    const { w, publish, listen, ready } = await live()
+    const { txs } = listen()
+    await ready()
+    w.server.remove('notes', { type: 'note', id: '1' })
+    publish('1', 'Back')
+    publish('1', 'Back again')
+    await until(() => txs.length === 3)
+    expect(txs).toEqual([
+      { v: 1, remove: ['1'] },
+      { v: 1, add: [{ id: '1', title: 'Back' }] },
+      { v: 1, update: [{ id: '1', title: 'Back again' }] },
+    ])
+  })
+
+  it('gives the same transactions to each subscriber, until it stops', async () => {
+    const { connection, publish, listen, ready } = await live()
+    const one = listen()
+    const two = listen()
+    await ready()
+    publish('2', 'New')
+    await until(() => one.txs.length === 1 && two.txs.length === 1)
+    expect(one.txs).toEqual([{ v: 1, add: [{ id: '2', title: 'New' }] }])
+    expect(two.txs).toEqual(one.txs)
+    one.stop()
+    one.stop()
+    expect(connection.rooms).toEqual(['notes'])
+    publish('2', 'Newer')
+    await until(() => two.txs.length === 2)
+    expect(two.txs[1]).toEqual({ v: 1, update: [{ id: '2', title: 'Newer' }] })
+    expect(one.txs).toHaveLength(1)
+    two.stop()
+    expect(connection.rooms).toEqual([])
+  })
+})
+
 describe('live rows and the store', () => {
   it('reads the row after each feed listener ran, also the store push of a later listener', async () => {
     const w = (current = world())
