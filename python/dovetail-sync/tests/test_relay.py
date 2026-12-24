@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from dovetail_sync.relay import RelayClient, RelayError, sign_token, verify_token
+from dovetail_sync.relay import RelayClient, RelayError, _encode, _signature, sign_token, verify_token
 
 
 def test_a_signed_token_gives_its_user():
@@ -35,6 +35,15 @@ def test_a_token_ends_after_its_time():
 @pytest.mark.parametrize("token", ["", ".", "a.b", "é.é", "e30.e30", "a.b.c", "x" * 5000])
 def test_text_that_is_not_a_token_is_not_valid(token):
     assert verify_token(token, "s3cret") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["not json", "[1]", "{}", '{"exp":"9"}', '{"user":{"id":"7"}}', '{"exp":99999999999,"user":"7"}', "\xff"],
+)
+def test_a_signed_payload_that_is_not_the_claims_of_a_user_is_not_valid(text):
+    payload = _encode(text.encode("latin-1"))
+    assert verify_token(f"{payload}.{_signature(payload, 's3cret')}", "s3cret") is None
 
 
 def test_a_user_needs_an_id():

@@ -20,7 +20,7 @@ from .awareness import AwarenessStates
 from .docs import DocStore
 from .messages import error_message, has_notification, reject_message
 from .session import LocalFanout, Message, Refusal, Session, Sink, call
-from .stores import MemoryFeedLog, MemoryNotificationStore
+from .stores import MemoryDocPersistence, MemoryFeedLog, MemoryNotificationStore
 
 CURSOR = re.compile(r"\Ac\d+\Z", re.ASCII)
 
@@ -89,7 +89,10 @@ class Server:
         self._allow_anonymous = allow_anonymous
         self._authorize = authorize
         self._handle_write = handle_write
-        self._docs = DocStore(docs, merge=merge_updates, validate=validate_update, report=self._report)
+        self._docs = docs if docs is not None else MemoryDocPersistence()
+        self._doc_store = DocStore(
+            self._docs, merge=merge_updates, validate=validate_update, report=self._report
+        )
         self.notifications = notifications if notifications is not None else MemoryNotificationStore()
         self.limits = {**DEFAULT_LIMITS, **(limits or {})}
         self._awareness_timeout = awareness_timeout
@@ -463,12 +466,12 @@ class Server:
 
     async def _store_update(self, session: Session, room: str, doc: str, update: str) -> None:
         await self._writable(session, room)
-        await self._docs.append(session, room, doc, update)
+        await self._doc_store.append(session, room, doc, update)
         relay = {"type": "doc-update", "room": room, "doc": doc, "update": update, "origin": session.id}
         await self._fanout.deliver(room, relay, session.id)
 
     async def _sync(self, session: Session, room: str, doc: str) -> None:
-        for update in await self._docs.load(room, doc):
+        for update in await self._doc_store.load(room, doc):
             session.send_message({"type": "doc-sync", "room": room, "doc": doc, "step": 2, "update": update})
 
     async def _check_awareness(self, session: Session, room: str, state: dict[str, Any]) -> dict[str, Any]:

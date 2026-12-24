@@ -237,6 +237,10 @@ class TestSse:
         app = make(Server(limits={"max_message_bytes": 1000}))
         _, connection, _ = await stream(app)
         assert (await post(app, connection, "x" * 2000))[0] == 413
+        # The answer does not wait for the end of the body.
+        client = Client(app, http("POST", "/sse"))
+        client.give({"type": "http.request", "body": b"x" * 1001, "more_body": True})
+        assert (await client.next())["status"] == 413
 
     async def test_answers_503_to_a_new_stream_over_max_connections(self, make):
         app = make(limits={"max_connections": 1})
@@ -370,6 +374,15 @@ class TestSseWithABus:
             await post(app, connection, HELLO)
             assert (await event(client))["type"] == "welcome"
         assert len(bus.listeners) == 1
+
+    async def test_stops_listening_when_each_stream_ended_before_the_bus_was_ready(self, make):
+        bus = MemoryBus()
+        hub = make(bus=bus).hub
+        adding = asyncio.ensure_future(hub.add_stream("s", hub.open(), ""))
+        await asyncio.sleep(0)
+        hub.remove_stream("s")
+        await adding
+        assert bus.listeners == []
 
     async def test_listens_again_after_a_subscription_that_failed(self, make):
         class BrokenBus(MemoryBus):

@@ -236,6 +236,57 @@ class TestRoomsAndTheStoreFeed:
         await send(session, {"type": "join", "id": "j2", "room": "b"})
         assert wire.next()["type"] == "ack"
 
+    async def test_forgets_a_failed_join_also_when_the_leave_raises_and_keeps_a_joined_room(self):
+        class BrokenFanout(LocalFanout):
+            down = False
+
+            async def join(self, session, room, ready):
+                await super().join(session, room, ready)
+                if self.down:
+                    raise RuntimeError("the broker is down")
+
+            async def leave(self, session, room):
+                raise RuntimeError("the broker is down")
+
+        errors, fanout = [], BrokenFanout()
+        s = Server(fanout=fanout, on_error=errors.append)
+        session, wire, _ = await connect(s, room="a")
+        fanout.down = True
+        for room in ("a", "b"):
+            await send(session, {"type": "join", "id": "j", "room": room})
+            assert [wire.next()["type"], wire.next()["type"]] == ["ack", "error"]
+        assert session.rooms == {"a"}
+        assert len(errors) == 3
+
+    async def test_leaves_the_fanout_also_when_the_awareness_relay_raises(self):
+        class BrokenFanout(LocalFanout):
+            down = False
+
+            async def deliver(self, room, message, exclude=None):
+                if self.down:
+                    raise RuntimeError("the broker is down")
+
+        fanout = BrokenFanout()
+        s = Server(fanout=fanout)
+        session, _, _ = await connect(s, room="a")
+        await send(session, {"type": "awareness", "room": "a", "state": {"x": 1}})
+        fanout.down = True
+        await session.closed()
+        assert (len(fanout), s.awareness_rooms) == (0, 0)
+
+    async def test_acks_a_join_with_no_reset_when_no_op_came_after_since(self, server):
+        await server.publish("n", note("x")["document"])
+        session, wire, _ = await connect(server)
+        await send(session, {"type": "join", "id": "j", "room": "n", "since": "c1"})
+        assert wire.frames == [{"type": "ack", "ref": "j", "cursor": "c1"}]
+
+    async def test_takes_a_write_when_handle_write_gives_nothing(self):
+        session, wire, _ = await connect(
+            Server(handle_write=lambda write: None, feed_log=zero_log()), room="n"
+        )
+        await send(session, {"type": "write", "id": "w", "room": "n", "op": note("x")})
+        assert wire.next() == {"type": "ack", "ref": "w", "cursor": "c1"}
+
     async def test_leaves_a_room(self, server):
         a, wa, _ = await connect(server, room="n")
         await send(a, {"type": "leave", "id": "l", "room": "n"})
@@ -360,6 +411,15 @@ class TestDocs:
         await send(a, {"type": "doc-update", "room": "n", "doc": "d", "update": "AAEC"})
         assert wb.next()["update"] == "AAEC"
         assert seen == [(b"\x00\x01\x03", "n", "d"), (b"\x00\x01\x02", "n", "d")]
+
+    async def test_takes_only_true_from_validate_update_and_does_not_merge_one_update(self):
+        s = Server(validate_update=lambda update, context: 1, merge_updates=lambda updates: b"merged")
+        a, wa, _ = await connect(s, room="n")
+        await send(a, {"type": "doc-update", "room": "n", "doc": "d", "update": "AAED"})
+        assert wa.next()["code"] == "invalid-message"
+        s._docs.append("n", "d", "AAEC")
+        await send(a, {"type": "doc-sync", "room": "n", "doc": "d", "step": 1, "stateVector": ""})
+        assert wa.next()["update"] == "AAEC"
 
     async def test_refuses_an_update_when_validate_update_raises(self):
         errors = []

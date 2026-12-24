@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from .session import Refusal, Session, call
-from .stores import MemoryDocPersistence, TooLarge
+from .stores import TooLarge
 
 
 class DocStore:
@@ -21,7 +21,7 @@ class DocStore:
         validate: Callable[[bytes, dict[str, Any]], Any] | None,
         report: Callable[[Exception], Awaitable[None]],
     ) -> None:
-        self._docs = docs if docs is not None else MemoryDocPersistence()
+        self._docs = docs
         self._merge = merge
         self._validate = validate
         self._report = report
