@@ -268,14 +268,19 @@ export interface Listening {
   close(): Promise<void>
 }
 
-/** Serves the routes of `server` on Node. */
+/** Serves the routes of `server` on Node. Rejects when it cannot listen, as on a port in use. */
 export function listen<U extends User>(
   server: DovetailServer<U>,
   options: ListenOptions = {},
 ): Promise<Listening> {
   const path = options.path ?? '/'
   const { http, stop } = build(server, options)
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
+    const failed = (error: Error) => {
+      stop()
+      reject(error)
+    }
+    http.once('error', failed)
     http.listen(options.port ?? 3000, options.hostname, () => {
       const address = http.address()
       const port = typeof address === 'object' && address ? address.port : (options.port ?? 3000)
@@ -289,6 +294,7 @@ export function listen<U extends User>(
             stop()
             http.close(() => done())
             // An SSE stream stays open, so close each connection now.
+      http.off('error', failed)
             if ('closeAllConnections' in http) http.closeAllConnections()
           }),
       })

@@ -225,6 +225,14 @@ class LateBus implements ServerBus {
   }
 }
 
+describe('listen', () => {
+  it('rejects when the port is in use', async () => {
+    const { port } = await start()
+    const server = createDovetailServer()
+    await expect(listen(server, { port })).rejects.toThrow(/EADDRINUSE/)
+  })
+})
+
 describe('the SSE endpoint on two servers (ADR 0028)', () => {
   /** Two servers on one bus, each one on its own port. */
   async function twoServers(bus: ServerBus) {
