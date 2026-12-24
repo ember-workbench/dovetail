@@ -36,6 +36,8 @@ BASE64 = re.compile(r"\A(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]
 DATE_TIME = re.compile(
     r"\A\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))\Z", re.ASCII
 )
+# The hour 24 is only the end of a day: 24:00:00.
+AFTER_MIDNIGHT = re.compile(r"T24:(?!00:00(?:\.0+)?[Z+-])")
 # The range of each field of DATE_TIME, as ``Date.parse`` of JavaScript checks it.
 DATE_TIME_RANGES = ((1, 12), (1, 31), (0, 24), (0, 59), (0, 59), (0, 23), (0, 59))
 # The nesting that the JSON text can have above ``max_depth``: the fields that ``json`` checks are
@@ -105,7 +107,7 @@ def parse(value: Any, *, sender: str | None = None, limits: dict[str, int] | Non
 def is_date_time(text: str) -> bool:
     """True when the text is an ISO 8601 date-time with each field in range."""
     match = DATE_TIME.match(text)
-    if not match:
+    if not match or AFTER_MIDNIGHT.search(text):
         return False
     return all(
         value is None or low <= int(value) <= high

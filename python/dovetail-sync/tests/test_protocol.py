@@ -136,6 +136,21 @@ def test_checks_the_fields_of_a_notification_resource():
     assert protocol.parse(message).ok
 
 
+@pytest.mark.parametrize(
+    ("text", "valid"),
+    [
+        ("2026-12-03T23:59:59Z", True),
+        ("2026-12-03T24:00:00.000Z", True),
+        # ``Date.parse`` of JavaScript gives NaN for these: the hour 24 is only the end of a day.
+        ("2026-12-03T24:30:00Z", False),
+        ("2026-12-03T24:00:01Z", False),
+        ("2026-12-03T24:00:00.5Z", False),
+    ],
+)
+def test_the_hour_24_is_only_the_end_of_a_day(text, valid):
+    assert protocol.is_date_time(text) is valid
+
+
 def test_negotiates_the_highest_common_version():
     assert protocol.negotiate_version([1, 2], (1,)) == 1
     assert protocol.negotiate_version([9], (1,)) is None
