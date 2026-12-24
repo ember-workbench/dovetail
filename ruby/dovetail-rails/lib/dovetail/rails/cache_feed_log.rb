@@ -17,12 +17,11 @@ module Dovetail
       # Adds ops, and gives the cursor after them.
       def append(room, ops)
         start(room) if last(room).zero?
-        seq = 0
-        ops.each do |op|
-          seq = @cache.increment(key(room, "seq"), 1)
-          @cache.write(key(room, seq), op, expires_in: @expires_in)
-        end
-        "c#{seq}"
+        # Nil when the cache is down. The cursor "c" then gives a `reset` at the next join.
+        upto = @cache.increment(key(room, "seq"), ops.size) or return "c"
+        first = upto - ops.size + 1
+        @cache.write_multi(ops.each_with_index.to_h { |op, i| [key(room, first + i), op] }, expires_in: @expires_in)
+        "c#{upto}"
       end
 
       def cursor(room) = "c#{last(room)}"

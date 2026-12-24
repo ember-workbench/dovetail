@@ -77,6 +77,21 @@ RSpec.describe Dovetail::Rails::RecordNotificationStore, "with two changes at th
 end
 
 RSpec.describe Dovetail::Rails::CacheFeedLog do
+  it "uses the cache a fixed number of times for each append" do
+    cache = ActiveSupport::Cache::MemoryStore.new
+    log = described_class.new(cache, clock: -> { Time.at(0) })
+    log.append("r", [{}])
+    counts = [2, 50].map do |size|
+      calls = 0
+      ActiveSupport::Notifications.subscribed(->(*) { calls += 1 }, /cache_\w+\.active_support/) do
+        log.append("r", Array.new(size) { |i| { "n" => i } })
+      end
+      calls
+    end
+    expect(counts.first).to eq(counts.last)
+    expect(log.since("r", 51)).to eq(Array.new(2) { |i| [52 + i, { "n" => 48 + i }] })
+  end
+
   it "gives cursors in order and the ops after a cursor, also from a second log on the same cache" do
     cache = ActiveSupport::Cache::MemoryStore.new
     one = described_class.new(cache, clock: -> { Time.at(0) })
