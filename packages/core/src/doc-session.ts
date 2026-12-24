@@ -55,6 +55,9 @@ export class DocSession {
   #loaded = false
   /** The count of local updates. A clear waits until no update came during the ping. */
   #appended = 0
+  /** The local updates that the storage could not keep. They go again after the next join. */
+  #unsaved: Uint8Array[] = []
+  #destroyed = false
   #confirming = false
   #again = false
   /** The storage calls, in order. */
@@ -107,6 +110,7 @@ export class DocSession {
     }
     this.#loaded = true
     const stored = await this.#store(() => this.#storage.load(this.room, this.doc))
+    if (this.#destroyed) return
     for (const update of stored) this.handle.applyUpdate(update, REMOTE)
     const { connection, room } = this
     this.#stops.push(
@@ -138,6 +142,7 @@ export class DocSession {
   async destroy(): Promise<void> {
     this.#saveSnapshot()
     this.#live = false
+    this.#destroyed = true
     for (const stop of this.#stops.splice(0).reverse()) stop()
     this.#listeners.clear()
     await this.#chain
@@ -145,7 +150,9 @@ export class DocSession {
 
   #local(update: Uint8Array): void {
     this.#appended++
-    this.#store(() => this.#storage.append(this.room, this.doc, update))
+    this.#store(() => this.#storage.append(this.room, this.doc, update)).catch(() => {
+      this.#unsaved.push(update)
+    })
     this.#setSynced(false)
     if (!this.#live) return
     this.#send(update)
@@ -165,6 +172,7 @@ export class DocSession {
       })
     }
     await this.#confirm(async () => {
+      for (const update of this.#unsaved) this.#send(update)
       const stored = await this.#store(() => this.#storage.load(this.room, this.doc))
       for (const update of stored) this.#send(update)
     })
@@ -215,6 +223,7 @@ export class DocSession {
         if (count === this.#appended) {
           await this.#store(() => this.#storage.clear(this.room, this.doc))
           if (count === this.#appended) {
+            this.#unsaved = []
             this.#setSynced(true)
             this.#saveSnapshot()
           }

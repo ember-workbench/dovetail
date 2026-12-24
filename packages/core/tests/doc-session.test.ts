@@ -118,6 +118,44 @@ describe.each([
     expect(await storage.load('note:1', 'body')).toHaveLength(1)
   })
 
+  it('does not join the room when destroy() comes during start()', async () => {
+    const w = world(engine)
+    const a = await w.client()
+    await settle(w.clock)
+    const session = new DocSession({
+      connection: a.connection,
+      room: 'note:2',
+      doc: 'body',
+      handle: engine.create(),
+      storage: new MemoryDocStorage(),
+      clock: w.clock,
+    })
+    const started = session.start()
+    await session.destroy()
+    await started
+    await settle(w.clock)
+    expect(a.connection.holders('note:2')).toBe(0)
+    expect(a.connection.rooms).toEqual(['note:1'])
+  })
+
+  it('sends an offline edit that the storage could not keep', async () => {
+    const w = world(engine)
+    const storage = new MemoryDocStorage()
+    const a = await w.client(storage)
+    await settle(w.clock)
+    w.network.set('offline')
+    await settle(w.clock)
+    storage.append = () => Promise.reject(new Error('the disk is full'))
+    a.map.set('title', 'Offline')
+    await settle(w.clock)
+    w.network.set('online')
+    await settle(w.clock, 1000)
+    const b = await w.client()
+    await settle(w.clock)
+    expect(b.map.get('title')).toBe('Offline')
+    expect(a.session.synced).toBe(true)
+  })
+
   it('skips the empty step 2 of a document that the server does not have', async () => {
     const w = world(engine)
     const a = await w.client()
