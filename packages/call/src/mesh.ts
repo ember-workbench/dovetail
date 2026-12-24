@@ -183,7 +183,7 @@ export class MeshTransport implements CallTransport {
     if (this.#state === 'idle' || this.#state === 'left') return
     const { signaling, roster } = this.#options
     // The signals can go again after a time when they did not arrive.
-    const opened = signaling.ready && !this.#ready
+    let opened = signaling.ready && !this.#ready
     this.#ready = signaling.ready
     if (signaling.unavailable !== undefined) {
       this.#state = 'unavailable'
@@ -192,8 +192,11 @@ export class MeshTransport implements CallTransport {
       return
     }
     const entries = roster.entries
+    const wasFull = this.#state === 'full'
     this.#state =
       entries.length + 1 > this.maxPeers ? 'full' : signaling.ready ? 'joined' : 'joining'
+    // A full mesh did not take each offer of this client. Now it has a place.
+    if (wasFull && this.#state === 'joined') opened = true
     this.#scheduleLeaves(new Set(entries.map(entry => entry.peer)))
     this.#syncPresent(entries, signaling.ready, opened)
     this.#emit()
@@ -222,6 +225,10 @@ export class MeshTransport implements CallTransport {
 
   /** Makes the link of a new peer. In a full mesh, it takes the place of a peer that left. */
   #addPresent({ peer, session }: RosterEntry): void {
+    if (this.#links.size + 1 >= this.maxPeers) {
+      const gone = [...this.#links].find(([, entry]) => entry.leaving !== undefined)
+      if (gone) this.#remove(gone[0])
+    }
     this.#add(peer, session)
   }
 

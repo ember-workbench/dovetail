@@ -306,6 +306,26 @@ describe('a call on the mesh transport', () => {
     expect(e.full).toBe(true)
   })
 
+  it('connects a person who waited when another person leaves the full call', async () => {
+    const w = world()
+    const calls = ['a', 'b', 'c', 'd'].map(peer => w.add(peer))
+    for (const call of calls) call.join()
+    w.meet()
+    await settle(w.clock)
+    const e = w.add('e')
+    e.join()
+    w.meet()
+    await settle(w.clock)
+    calls[0]?.leave()
+    w.peers.delete('a')
+    w.meet()
+    await settle(w.clock)
+    for (const call of [...calls.slice(1), e]) {
+      expect(call.full).toBe(false)
+      expect(call.peers.map(p => p.state)).toEqual(['connected', 'connected', 'connected'])
+    }
+  })
+
   it('ends in left when the signal path cannot carry calls', async () => {
     const w = world()
     const a = w.add('a')
