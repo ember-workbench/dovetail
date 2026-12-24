@@ -138,7 +138,7 @@ with a `DocSession` of `@dovetail-ts/core`, or with a hosted adapter.
 - The anchor of a thread follows the edits of all users. `threads.list()` gives `from` and `to`,
   the positions of the anchor now. They are null when the editor cannot find the anchor.
 - `threads.reply(id, body)`, `threads.resolve(id)` and `threads.reopen(id)` change a thread.
-  Two replies at the same time both stay.
+  Two replies at the same time both stay. Each of the three throws when the thread is removed.
 - `threads.edit(commentId, body)` changes the body of a comment, and sets its `editedAt` date.
   It gives the changed comment. Each comment has its own key in the document, and an edit
   writes only that key. Thus a reply or an edit of another comment at the same time stays. When

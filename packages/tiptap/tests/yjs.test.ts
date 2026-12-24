@@ -396,6 +396,31 @@ describe('comment edit and remove', () => {
     )
   })
 
+  it('keeps the comments of the other threads when it removes a thread', () => {
+    const [a, b] = twoPanes()
+    const { thread } = discussion(a, b)
+    a.editor.commands.setTextSelection({ from: 1, to: 4 })
+    const other = a.dovetail.threads.create('Other')
+    a.dovetail.threads.removeThread(thread.id)
+    expect(b.dovetail.threads.list()).toEqual([other])
+  })
+
+  it('tells a subscriber about threads and comments, until it stops', () => {
+    const [a, b] = twoPanes()
+    let calls = 0
+    const stop = b.dovetail.threads.subscribe(() => calls++)
+    const { thread } = discussion(a, b)
+    const before = calls
+    a.dovetail.threads.reply(thread.id, 'One more')
+    expect(calls).toBe(before + 1)
+    a.dovetail.threads.resolve(thread.id)
+    expect(calls).toBe(before + 2)
+    stop()
+    a.dovetail.threads.reopen(thread.id)
+    a.dovetail.threads.reply(thread.id, 'Not heard')
+    expect(calls).toBe(before + 2)
+  })
+
   it('refuses a comment that is not in the document', () => {
     const [a] = twoPanes()
     expect(() => a.dovetail.threads.edit('nope', 'Body')).toThrow(
@@ -538,6 +563,31 @@ describe('activity events', () => {
       },
     ])
     expect(b.events).toEqual([])
+  })
+})
+
+describe('restores', () => {
+  it('are not an edit in the activity, and destroy the document of the preview', () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('One')
+    const { id } = a.dovetail.versions.create()
+    const destroyed: boolean[] = []
+    const { versions } = b.handle
+    const open = versions.open.bind(versions)
+    versions.open = name => {
+      const version = open(name)
+      const destroy = version.destroy.bind(version)
+      version.destroy = () => {
+        destroyed.push(true)
+        destroy()
+      }
+      return version
+    }
+    a.editor.commands.setContent('<p>Two</p>')
+    b.dovetail.versions.restore(id)
+    expect(b.events.map(event => event.verb)).toEqual(['restored'])
+    expect(destroyed).toEqual([true])
+    expect(a.editor.getText()).toBe('One')
   })
 })
 
