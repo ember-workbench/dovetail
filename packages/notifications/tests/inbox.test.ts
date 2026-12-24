@@ -409,4 +409,45 @@ describe('NotificationInbox', () => {
     expect(inbox.items).toHaveLength(2)
     expect(requests).toEqual(['/notifications?filter=unread&limit=1'])
   })
+
+  /** An inbox with the 2 newest of `count` notifications, and the requests that it sends. */
+  async function partInbox(count: number, fails: () => boolean = () => false) {
+    const ids: string[] = []
+    for (let i = 0; i < count; i++) ids.push((await w.notify('commented', `n${i}`)).id)
+    const requests: string[] = []
+    const { inbox } = await w.tab({
+      pageSize: 2,
+      fetch: (path, init) => {
+        requests.push(path)
+        return fails() ? Promise.resolve(new Response('', { status: 500 })) : w.fetch(path, init)
+      },
+    })
+    requests.length = 0
+    return { inbox, requests, ids }
+  }
+
+  it('sends one count request for the changes of one feed', async () => {
+    const { inbox, requests } = await partInbox(12)
+    expect(inbox.unread).toBe(12)
+    await w.server.markAllRead('u1')
+    await settle(w.clock)
+    expect(inbox.unread).toBe(0)
+    expect(requests).toEqual(['/notifications?filter=unread&limit=1'])
+  })
+
+  it('removes the error of a count request when its retry succeeds', async () => {
+    let fail = false
+    const { inbox, ids } = await partInbox(4, () => fail)
+    fail = true
+    await w.server.notifications.update('u1', ids[0]!, { readAt: '2026-12-03T10:00:00.000Z' })
+    const old = await w.server.notifications.get('u1', ids[0]!)
+    w.rawFeed('user:u1', [w.upsert({ data: old! })])
+    await settle(w.clock)
+    expect(inbox.state).toBe('error')
+    fail = false
+    await inbox.retry()
+    expect(inbox.unread).toBe(3)
+    expect(inbox.error).toBeUndefined()
+    expect(inbox.state).toBe('idle')
+  })
 })
