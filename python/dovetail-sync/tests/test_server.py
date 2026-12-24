@@ -499,6 +499,22 @@ class TestNotifications:
         _, wire, _ = await connect(server, "u1", "user:u1")
         made = await server.notify("u1", verb="commented", actor=ACTOR, target=TARGET, id="n1")
         feed = wire.next()
+    async def test_leaves_each_room_when_the_leave_of_one_room_raises(self):
+        class BrokenFanout(LocalFanout):
+            async def leave(self, session, room):
+                if room == "a":
+                    raise RuntimeError("the broker is down")
+                await super().leave(session, room)
+
+        errors, ended, fanout = [], [], BrokenFanout()
+        s = Server(fanout=fanout, on_error=errors.append, on_session_end=ended.append)
+        session, _, _ = await connect(s, room="a")
+        await send(session, {"type": "join", "id": "j2", "room": "b"})
+        await session.closed()
+        assert [str(error) for error in errors] == ["the broker is down"]
+        assert ended[0]["rooms"] == ["a", "b"]
+        assert len(fanout) == 1
+
         assert feed["room"] == "user:u1"
         assert feed["ops"] == [{"op": "upsert", "document": {"data": made}}]
         assert made["attributes"]["verb"] == "commented"

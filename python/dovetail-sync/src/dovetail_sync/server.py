@@ -320,7 +320,7 @@ class Server:
         self._sessions -= 1
         rooms = sorted(session.rooms)
         for room in rooms:
-            await self._leave(session, room)
+            await self._leave_safely(session, room)
         if not self._on_session_end:
             return
         try:
@@ -475,8 +475,10 @@ class Server:
             )
 
     async def _leave(self, session: Session, room: str) -> None:
-        await self._clear_awareness(session.id, room)
-        await self._fanout.leave(session, room)
+        try:
+            await self._clear_awareness(session.id, room)
+        finally:
+            await self._fanout.leave(session, room)
         session.rooms.discard(room)
 
     async def _write(self, session: Session, message: Message) -> None:
@@ -486,6 +488,13 @@ class Server:
             return await self._notification_write(session, message)
         op = message["op"]
         if op["op"] == "upsert" and _has_notification(op["document"]):
+    async def _leave_safely(self, session: Session, room: str) -> None:
+        """Leaves a room. An exception goes to ``on_error``, so the work after the leave runs."""
+        try:
+            await self._leave(session, room)
+        except Exception as error:
+            await self._report(error)
+
             return _reject(session, message, 403, "A notification goes only to a per-user room.")
         result: dict[str, Any] = {"ok": True}
         if self._handle_write:
