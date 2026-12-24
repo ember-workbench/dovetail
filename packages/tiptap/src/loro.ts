@@ -262,7 +262,7 @@ function cursorToAbsolutePosition(
   let node: LoroNode | undefined
   if (containerId.endsWith('List')) {
     const list = doc.getContainerById(containerId)
-    const parent = list instanceof LoroList ? list.parent() : undefined
+    const parent = list instanceof LoroList && !list.isDeleted() ? list.parent() : undefined
     if (!parent) return null
     target = parent.id
     node = parent.parent()?.parent() as LoroNode | undefined
@@ -271,6 +271,7 @@ function cursorToAbsolutePosition(
     const position = doc.getCursorPos(cursor)
     if (!position) return null
     const text = doc.getText(containerId)
+    if (text.isDeleted()) return null
     index += position.offset
     target = text.id
     node = text.parent()?.parent() as LoroNode | undefined
