@@ -553,7 +553,7 @@ RSpec.describe Dovetail::Server do
     it "refuses in a per-user room each write that is no upsert of one notification" do
       a, w, = client("u1", "user:u1")
       ref = { "type" => "notification", "id" => "n1" }
-      [{ "op" => "delete", "ref" => ref }, note.call("x"),
+      [{ "op" => "delete", "ref" => ref }, { "op" => "delete", "ref" => ref, "document" => { "data" => ref } }, note.call("x"),
        { "op" => "upsert", "document" => { "data" => [ref] } },
        { "op" => "upsert", "document" => { "data" => nil } }].each do |op|
         send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => op })

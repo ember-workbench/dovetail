@@ -98,6 +98,7 @@ RSpec.describe Dovetail::Protocol do
   accepted = [
     { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
     { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
+    { "type" => "ack", "ref" => "r", "reset" => false },
     reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
     { "type" => "error", "code" => "internal", "message" => "m" },
     { "type" => "pong", "ref" => "p" },
