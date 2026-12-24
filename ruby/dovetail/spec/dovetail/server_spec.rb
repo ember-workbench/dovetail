@@ -492,6 +492,116 @@ RSpec.describe Dovetail::Server do
     end
   end
 
+  describe "an error hook that raises" do
+    it "does not stop the answer to the client" do
+      raising = { on_error: ->(_e) { raise "the reporter is down" } }
+      wire = Wire.new
+      s = described_class.new(handle_write: ->(_w) { raise "boom" }, on_session_end: ->(_i) { raise "boom" }, **raising)
+      session = s.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1] })
+      send(session, { "type" => "join", "id" => "j", "room" => "n" })
+      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note.call("x") })
+      expect(wire.frames.last).to include("ref" => "w1", "code" => "internal")
+      expect { session.closed }.not_to raise_error
+      s = described_class.new(authenticate: ->(_t) { raise "boom" }, on_warning: ->(_m) {}, **raising)
+      expect(s.authenticate("t")).to be_nil
+    end
+  end
+
+  describe "the other answers" do
+    it "gives an exception of authenticate and of validate_update to on_error, and refuses" do
+      errors = []
+      s = described_class.new(authenticate: ->(token) { token == "x" ? raise("auth") : { id: 7 } }, on_warning: ->(_m) {},
+                              validate_update: ->(_bytes, _context) { raise "validate" }, on_error: ->(e) { errors << e.message })
+      expect(s.authenticate("x")).to be_nil
+      wire = Wire.new
+      session = s.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1], "token" => "t" })
+      expect(wire.next).to include("user" => { "id" => "7" })
+      send(session, { "type" => "join", "id" => "j", "room" => "n" })
+      send(session, { "type" => "doc-update", "room" => "n", "doc" => "d", "update" => "AAEC" })
+      expect(wire.frames.last).to include("code" => "invalid-message", "message" => "The update is not valid.")
+      expect(errors).to eq(%w[auth validate])
+    end
+
+    it "answers a ping, refuses a second hello, and acks a leave of a room that is not joined" do
+      a, w, = client
+      send(a, { "type" => "ping", "id" => "p1" })
+      expect(w.next).to eq("type" => "pong", "ref" => "p1")
+      send(a, { "type" => "hello", "versions" => [1], "token" => "guest" })
+      expect(w.next).to include("code" => "invalid-message", "message" => "Send hello once.")
+      send(a, { "type" => "leave", "id" => "l1", "room" => "n" })
+      expect(w.next).to eq("type" => "ack", "ref" => "l1")
+      expect(w.closed).to be_nil
+    end
+
+    it "sends no welcome and gives no user when it closes the wire at hello" do
+      wire = Wire.new
+      s = described_class.new(authenticate: ->(_t) {}, on_warning: ->(_m) {})
+      session = s.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1], "token" => "t" })
+      expect(wire.frames.map { |f| f["type"] }).to eq(%w[error])
+      expect([session.open?, session.version, session.user]).to eq([false, nil, nil])
+      send(session, { "type" => "ping", "id" => "p1" })
+      expect(wire.frames.size).to eq(1)
+      wire = Wire.new
+      s.connect(wire).then { |other| send(other, { "type" => "hello", "versions" => [9], "token" => "t" }) }
+      expect(wire.frames).to eq([{ "type" => "error", "code" => "unsupported-version", "message" => "This server speaks the versions 1." }])
+      expect(wire.closed).to eq([1002, "unsupported version"])
+    end
+
+    it "refuses in a per-user room each write that is no upsert of one notification" do
+      a, w, = client("u1", "user:u1")
+      ref = { "type" => "notification", "id" => "n1" }
+      [{ "op" => "delete", "ref" => ref }, note.call("x"),
+       { "op" => "upsert", "document" => { "data" => [ref] } },
+       { "op" => "upsert", "document" => { "data" => nil } }].each do |op|
+        send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => op })
+        expect(w.next).to include("type" => "reject", "ref" => "w1", "status" => 422)
+      end
+      send(a, { "type" => "write", "id" => "w2", "room" => "user:u1", "op" => { "op" => "upsert", "document" => { "data" => ref } } })
+      expect(w.next).to include("type" => "reject", "ref" => "w2", "status" => 404,
+                                "errors" => [{ "status" => "404", "title" => "Not found" }])
+    end
+
+    it "refuses a notification that goes away between the read and the write of the store" do
+      a, w, = client("u1", "user:u1")
+      server.notify("u1", verb: "v", actor: { "type" => "user", "id" => "u2" }, target: { "type" => "note", "id" => "1" }, id: "n1")
+      w.frames.clear
+      server.notifications.define_singleton_method(:update) { |*| nil }
+      data = { "type" => "notification", "id" => "n1" }
+      send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => { "op" => "upsert", "document" => { "data" => data } } })
+      expect(w.next).to include("type" => "reject", "status" => 404)
+      expect(server.mark_read("u1", "n1")).to be_nil
+      expect(w.frames).to be_empty
+    end
+
+    it "sends a long feed after since in parts of max_ops" do
+      s = described_class.new(limits: { max_ops: 2 }, feed_log: Dovetail::MemoryFeedLog.new(clock: -> { Time.at(0) }))
+      wire = Wire.new
+      session = s.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1] })
+      3.times { |i| s.publish("n", note.call("v#{i}")["document"]) }
+      wire.frames.clear
+      send(session, { "type" => "join", "id" => "j", "room" => "n", "since" => "c0" })
+      expect(wire.next).to eq("type" => "ack", "ref" => "j", "cursor" => "c3")
+      expect(wire.frames.map { |f| [f["cursor"], f["ops"].size] }).to eq([["c2", 2], ["c3", 1]])
+    end
+
+    it "keeps the awareness of a guest and of a state with no user as it is" do
+      a, = client("u1", "n")
+      _, wb, = client("u2", "n")
+      [{ "typing" => true }, { "user" => "ana" }].each do |state|
+        send(a, { "type" => "awareness", "room" => "n", "state" => state })
+        expect(wb.next["state"]).to eq(state)
+      end
+      send(a, { "type" => "awareness", "room" => "n", "state" => nil })
+      expect(wb.next).to include("clientId" => a.id, "state" => nil)
+      send(a, { "type" => "awareness", "room" => "n", "state" => nil })
+      expect(wb.frames).to be_empty
+    end
+  end
+
   describe "notifications" do
     payload = { verb: "commented", actor: { "type" => "user", "id" => "u1" }, target: { "type" => "note", "id" => "7" } }
 

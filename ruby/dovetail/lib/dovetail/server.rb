@@ -154,7 +154,7 @@ module Dovetail
 
       @authenticate&.call(blank ? nil : token)
     rescue StandardError => e
-      @on_error&.call(e)
+      report(e)
       nil
     end
 
@@ -225,7 +225,7 @@ module Dovetail
       rescue Refusal => e
         session.send_message(error(message, e.code, e.message))
       rescue StandardError => e
-        @on_error&.call(e)
+        report(e)
         session.send_message(error(message, "internal", "Internal error."))
       end
     end
@@ -237,11 +237,18 @@ module Dovetail
       begin
         @on_session_end&.call({ id: session.id, user: session.user, rooms: rooms })
       rescue StandardError => e
-        @on_error&.call(e)
+        report(e)
       end
     end
 
     private
+
+    # Gives an error to the host. The hook must not stop the answer to the client.
+    def report(error)
+      @on_error&.call(error)
+    rescue StandardError
+      nil
+    end
 
     def now = @clock.call.utc.iso8601(3)
 
@@ -457,7 +464,7 @@ module Dovetail
     def valid_update?(session, room, doc, update)
       @validate_update.call(update.unpack1("m"), { user: session.user, session: session.id, room: room, doc: doc }) == true
     rescue StandardError => e
-      @on_error&.call(e)
+      report(e)
       false
     end
 
@@ -470,7 +477,7 @@ module Dovetail
           updates = [[@merge_updates.call(updates.map { |u| u.unpack1("m") })].pack("m0")]
         rescue StandardError => e
           # One bad stored update must not make the doc unloadable: send them one by one.
-          @on_error&.call(e)
+          report(e)
         end
       end
       updates.each do |update|
