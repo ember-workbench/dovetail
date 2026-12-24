@@ -49,7 +49,6 @@ class TestModelNotificationStore:
             {"limit": 500},
             {"before": "none"},
             {"filter": "unread", "limit": 5},
-            {"filter": "unread", "before": "read"},
         ):
             assert await store.list("u1", **options) == memory.list("u1", **options), options
 

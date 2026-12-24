@@ -38,7 +38,8 @@ class ModelNotificationStore:
         limit = min(max(int(limit), 1), 100)
         rows = self._rows(user_id).filter(**FILTERS[filter])
         if before is not None:
-            anchor = await rows.filter(uid=before).order_by("pk").afirst()
+            # The cursor can be a notification that left the filter, as one that is now read.
+            anchor = await self._rows(user_id).filter(uid=before).order_by("pk").afirst()
             if anchor is None:
                 return {"data": [], "next": None}
             rows = rows.filter(pk__lt=anchor.pk)
