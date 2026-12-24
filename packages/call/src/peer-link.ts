@@ -255,6 +255,9 @@ export class PeerLink {
   }
 
   async #receiveDescription(description: DescriptionInit): Promise<void> {
+    // The other side answers an offer that it got two times two times.
+    if (description.type === 'answer' && this.connection.signalingState !== 'have-local-offer')
+      return
     const collision =
       description.type === 'offer' &&
       (this.#makingOffer || this.connection.signalingState !== 'stable')

@@ -190,6 +190,71 @@ describe('a call on the mesh transport', () => {
     expect(a.state).toBe(CallState.Connected)
   })
 
+  it('sends an offer again when the signal path was down at the first time', async () => {
+    const w = world()
+    const a = w.add('a')
+    const b = w.add('b')
+    a.join()
+    b.join()
+    w.meet()
+    await settle(w.clock)
+    const end = w.hub.ends.get('s-b')
+    end?.set({ ready: false })
+    w.rtc.made.forEach(pc => pc.fail())
+    w.hub.log.length = 0
+    await settle(w.clock)
+    expect(w.rtc.made.map(pc => pc.signalingState)).toContain('have-local-offer')
+    end?.set({ ready: true })
+    await settle(w.clock)
+    expect(w.rtc.made.map(pc => pc.signalingState)).toEqual(['stable', 'stable'])
+    expect(b.state).toBe(CallState.Connected)
+  })
+
+  it('sends an offer again when its peer comes back with a new session', async () => {
+    const w = world()
+    w.add('a').join()
+    const b = w.add('b')
+    const end = w.hub.ends.get('s-a')
+    w.hub.ends.delete('s-a')
+    // a lost its session, so the first offer of b does not arrive.
+    b.join()
+    w.peers.get('b')?.roster.set([{ peer: 'a', session: 's-a' }])
+    await settle(w.clock)
+    expect(b.peers.map(p => p.state)).toEqual(['connecting'])
+    if (end) w.hub.ends.set('s-a2', end)
+    w.peers.get('b')?.roster.set([{ peer: 'a', session: 's-a2' }])
+    await settle(w.clock)
+    expect(b.peers.map(p => p.state)).toEqual(['connected'])
+  })
+
+  it('sends the candidates again that went when the signal path was down', async () => {
+    const w = world()
+    w.add('a').join()
+    const b = w.add('b')
+    b.join()
+    const [endA, endB] = ['s-a', 's-b'].map(session => w.hub.ends.get(session))
+    // The path drops each candidate, as when it closes after the answer.
+    const deliver = w.hub.deliver.bind(w.hub)
+    w.hub.deliver = (from, to, data) => 'candidate' in data || deliver(from, to, data)
+    w.meet()
+    await settle(w.clock)
+    expect(b.peers.map(p => p.state)).toEqual(['connecting'])
+    w.hub.deliver = deliver
+    w.hub.log.length = 0
+    for (const ready of [false, true]) {
+      endA?.set({ ready })
+      endB?.set({ ready })
+    }
+    await settle(w.clock)
+    expect(b.peers.map(p => p.state)).toEqual(['connected'])
+    // The descriptions arrived before, so they do not go again.
+    expect(w.hub.log.filter(({ data }) => 'description' in data)).toEqual([])
+    // A connected link has no lost candidate.
+    w.hub.log.length = 0
+    for (const ready of [false, true]) endA?.set({ ready })
+    expect(w.hub.log).toEqual([])
+  })
+
   it('keeps the link of a peer that goes from the roster for a short time, as at a reconnect', async () => {
     const w = world({ leaveGrace: 5000 })
     const a = w.add('a')

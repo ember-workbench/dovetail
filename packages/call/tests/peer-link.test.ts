@@ -146,6 +146,25 @@ describe('PeerLink', () => {
     expect([a.state, b.state]).toEqual(['connected', 'connected'])
   })
 
+  it('takes the first of two answers to one offer, with no error', async () => {
+    const errors: unknown[] = []
+    const sent: JsonObject[] = []
+    const link = new PeerLink({
+      self: 'peer-b',
+      remote: 'peer-a',
+      connection: new FakePeerConnection({ iceServers: [] }),
+      send: message => sent.push(message),
+      onChange: () => {},
+      onError: error => errors.push(error),
+    })
+    await flush()
+    const sdp = JSON.stringify({ pc: 'x', tracks: [] })
+    await link.receive({ description: { type: 'answer', sdp } })
+    await link.receive({ description: { type: 'answer', sdp } })
+    expect(errors).toEqual([])
+    expect(link.connection.signalingState).toBe('stable')
+  })
+
   it('stops at close, and sends nothing more', async () => {
     const { a, sent } = pair()
     await flush()
