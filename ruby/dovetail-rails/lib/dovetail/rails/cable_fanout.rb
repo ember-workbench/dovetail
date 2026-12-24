@@ -35,14 +35,7 @@ module Dovetail
         # A second join of a room has its stream already.
         return ready.call if joined
 
-        # The frame of the join waits here, so the ack goes out before the next frame of the
-        # session runs, and after the subscription is live.
-        live = Concurrent::Event.new
-        pubsub.subscribe("dovetail:#{room}", handler, -> { live.set })
-        unless live.wait(SUBSCRIBE_TIMEOUT)
-          leave(session, room)
-          raise "dovetail: the pubsub adapter did not confirm the subscription to #{room}"
-        end
+        subscribe(session, room, handler)
         ready.call
       end
 
@@ -58,6 +51,20 @@ module Dovetail
       end
 
       private
+
+      # The frame of the join waits here, so the ack goes out before the next frame of the
+      # session runs, and after the subscription is live. After a failure, the next join of the
+      # room subscribes again.
+      def subscribe(session, room, handler)
+        live = Concurrent::Event.new
+        pubsub.subscribe("dovetail:#{room}", handler, -> { live.set })
+        return if live.wait(SUBSCRIBE_TIMEOUT)
+
+        raise "dovetail: the pubsub adapter did not confirm the subscription to #{room}"
+      rescue StandardError
+        leave(session, room)
+        raise
+      end
 
       def pubsub = ActionCable.server.pubsub
     end

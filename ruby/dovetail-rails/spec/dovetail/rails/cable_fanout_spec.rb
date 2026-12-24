@@ -63,6 +63,22 @@ RSpec.describe Dovetail::Rails::CableFanout do
     expect { fanout.join(session, "note:1") { nil } }.to raise_error(/did not confirm/)
   end
 
+  it "subscribes again at the next join when the pubsub adapter failed" do
+    failures = 1
+    allow(ActionCable.server.pubsub).to receive(:subscribe).and_wrap_original do |original, *args|
+      raise "the adapter is down" if (failures -= 1) >= 0
+
+      original.call(*args)
+    end
+    expect { fanout.join(session, "note:1") { nil } }.to raise_error("the adapter is down")
+    fanout.join(session, "note:1") { nil }
+    fanout.deliver("note:1", { "type" => "pong", "ref" => "p" })
+    eventually { wire.frames.any? }
+    expect(wire.frames.size).to eq(1)
+  ensure
+    fanout.leave(session, "note:1")
+  end
+
   it "streams a session of a channel through its channel" do
     sink = double("sink", stream_room: nil, stop_room: nil)
     cable = Struct.new(:id, :sink).new("s-2", sink)
