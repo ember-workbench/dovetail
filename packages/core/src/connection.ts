@@ -512,16 +512,7 @@ export class Connection implements ConnectionHost {
     try {
       const token = await this.#options.getToken?.()
       if (signal.aborted) return
-      const transport = this.#options.transport()
-      this.#transport = transport
-      transport.onMessage(message => {
-        if (this.#transport === transport) this.#receive(message)
-      })
-      transport.onClose(() => {
-        if (this.#transport !== transport) return
-        this.#transport = undefined
-        if (this.machine.can.dropped) this.machine.dropped()
-      })
+      const transport = this.#newTransport()
       const welcome = new Promise<void>((resolve, reject) => (this.#welcome = { resolve, reject }))
       // A teardown can reject it before the await below. The await still sees the rejection.
       welcome.catch(() => {})
@@ -531,17 +522,7 @@ export class Connection implements ConnectionHost {
         transport.close(1000, 'closed by the client')
         return
       }
-      transport.send({
-        type: 'hello',
-        versions: [...SUPPORTED_VERSIONS],
-        ...(token === undefined ? {} : { token }),
-        ...(this.#options.client ? { client: this.#options.client } : {}),
-      })
-      const timer = this.#clock.setTimeout(
-        () => this.#welcome?.reject(new NetworkError('no welcome in time')),
-        this.#options.ackTimeout ?? 15_000,
-      )
-      await welcome.finally(() => this.#clock.clearTimeout(timer))
+      await this.#hello(transport, token, welcome)
       if (!signal.aborted) this.machine.opened()
     } catch (error) {
       if (signal.aborted) return
@@ -554,6 +535,39 @@ export class Connection implements ConnectionHost {
     } finally {
       this.#welcome = undefined
     }
+  }
+
+  #newTransport(): ClientTransport {
+    const transport = this.#options.transport()
+    this.#transport = transport
+    transport.onMessage(message => {
+      if (this.#transport === transport) this.#receive(message)
+    })
+    transport.onClose(() => {
+      if (this.#transport !== transport) return
+      this.#transport = undefined
+      if (this.machine.can.dropped) this.machine.dropped()
+    })
+    return transport
+  }
+
+  /** Sends the hello, and waits for the welcome. */
+  async #hello(
+    transport: ClientTransport,
+    token: string | undefined,
+    welcome: Promise<void>,
+  ): Promise<void> {
+    transport.send({
+      type: 'hello',
+      versions: [...SUPPORTED_VERSIONS],
+      ...(token === undefined ? {} : { token }),
+      ...(this.#options.client ? { client: this.#options.client } : {}),
+    })
+    const timer = this.#clock.setTimeout(
+      () => this.#welcome?.reject(new NetworkError('no welcome in time')),
+      this.#options.ackTimeout ?? 15_000,
+    )
+    await welcome.finally(() => this.#clock.clearTimeout(timer))
   }
 
   /** @internal */
@@ -618,22 +632,21 @@ export class Connection implements ConnectionHost {
 
   #receive(message: ServerMessage): void {
     if (this.#welcome) this.#handshakeMessage(message)
-    else if (
-      (message.type === 'ack' || message.type === 'reject' || message.type === 'pong') &&
-      this.#pending.has(message.ref)
-    ) {
+    else if (message.type === 'error') this.#error(message)
+    else if (message.type === 'feed') this.#feed(message)
+    else if (message.type === 'ack' || message.type === 'reject' || message.type === 'pong')
       this.#settle(message.ref, pending => pending.resolve(message))
-    } else if (message.type === 'error') {
-      this.#error(message)
-    } else if (message.type === 'feed') {
-      const entry = this.#rooms.get(message.room)
-      if (entry) entry.cursor = message.cursor
-      for (const listener of [...(this.#feeds.get(message.room) ?? [])])
-        this.#call(listener, message)
-    }
-    for (const listener of [...(this.#listeners.get(message.type) ?? [])]) {
-      this.#call(listener, message)
-    }
+    this.#callAll(this.#listeners.get(message.type), message)
+  }
+
+  #feed(message: FeedMessage): void {
+    const entry = this.#rooms.get(message.room)
+    if (entry) entry.cursor = message.cursor
+    this.#callAll(this.#feeds.get(message.room), message)
+  }
+
+  #callAll<T>(listeners: ReadonlySet<(value: T) => void> | undefined, value: T): void {
+    for (const listener of [...(listeners ?? [])]) this.#call(listener, value)
   }
 
   /** Calls one listener. An error goes to `onError`, so the other listeners still run. */
@@ -721,20 +734,7 @@ export class Connection implements ConnectionHost {
       answer => {
         if (!current()) return
         entry.joining = undefined
-        if (answer.type === 'reject') {
-          const error = new ProtocolError('forbidden', answer.errors[0]?.detail ?? 'join refused')
-          for (const waiter of entry.waiters.splice(0)) waiter.reject(error)
-          return
-        }
-        const reset = answer.type === 'ack' && answer.reset === true
-        if (answer.type === 'ack') this.#joinCursor(entry, since, answer.cursor, reset)
-        entry.joined = true
-        entry.failures = 0
-        if (reset)
-          for (const listener of [...(this.#resets.get(room) ?? [])])
-            this.#call(listener, undefined)
-        for (const waiter of entry.waiters.splice(0)) waiter.resolve()
-        for (const listener of [...(this.#joins.get(room) ?? [])]) this.#call(listener, undefined)
+        this.#joinAnswer(room, entry, since, answer)
       },
       (error: unknown) => {
         // A drop: the waiters wait, and the next open joins again.
@@ -746,6 +746,22 @@ export class Connection implements ConnectionHost {
         this.#retryJoin(room, entry)
       },
     )
+  }
+
+  /** Handles the answer to the newest join of a room. */
+  #joinAnswer(room: string, entry: RoomEntry, since: string | undefined, answer: Answer): void {
+    if (answer.type === 'reject') {
+      const error = new ProtocolError('forbidden', answer.errors[0]?.detail ?? 'join refused')
+      for (const waiter of entry.waiters.splice(0)) waiter.reject(error)
+      return
+    }
+    const reset = answer.type === 'ack' && answer.reset === true
+    if (answer.type === 'ack') this.#joinCursor(entry, since, answer.cursor, reset)
+    entry.joined = true
+    entry.failures = 0
+    if (reset) this.#callAll(this.#resets.get(room), undefined)
+    for (const waiter of entry.waiters.splice(0)) waiter.resolve()
+    this.#callAll(this.#joins.get(room), undefined)
   }
 
   /**
