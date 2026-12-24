@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from dovetail_sync.server import Server
 
 from dovetail_django.layer import ChannelLayerFanout, LayerBus, LayerLink
@@ -69,6 +70,131 @@ class TestChannelLayerFanout:
         _, b = await connect(second, room=room)
         await first.publish(room, {"data": {"type": "note", "id": "1"}})
         assert (await b.next())["room"] == room
+
+
+class SlowLayer:
+    """A layer that takes time for each change of a group, as a Redis server, and can fail."""
+
+    def __init__(self):
+        self.groups = {}
+        self.fail = False
+
+    async def new_channel(self, prefix):
+        return f"{prefix}!1"
+
+    async def receive(self, channel):
+        await asyncio.Event().wait()
+
+    async def group_add(self, group, channel):
+        await asyncio.sleep(0.01)
+        if self.fail:
+            raise ConnectionError("the layer is down")
+        self.groups.setdefault(group, set()).add(channel)
+
+    async def group_discard(self, group, channel):
+        await asyncio.sleep(0.03)
+        self.groups.get(group, set()).discard(channel)
+
+
+class SlowLink(LayerLink):
+    layer = SlowLayer()
+
+
+@pytest.fixture
+async def slow():
+    SlowLink.layer = SlowLayer()
+    link = SlowLink()
+    yield link
+    link.stop()
+
+
+class TestLayerLink:
+    async def test_a_second_subscriber_waits_until_the_group_is_live(self, slow):
+        live = []
+
+        async def subscribe():
+            await slow.subscribe("g", lambda message: None)
+            live.append(bool(slow.layer.groups.get("g")))
+
+        await asyncio.gather(subscribe(), subscribe())
+        assert live == [True, True]
+
+    async def test_a_group_is_live_when_a_member_comes_while_the_last_one_leaves(self, slow):
+        def first(message): ...
+
+        await slow.subscribe("g", first)
+        leaving = asyncio.ensure_future(slow.unsubscribe("g", first))
+        await asyncio.sleep(0)
+        await slow.subscribe("g", lambda message: None)
+        await leaving
+        assert slow.layer.groups["g"] == {"dovetail!1"}
+        assert slow.groups == 1
+
+    async def test_a_join_that_failed_can_be_sent_again(self, slow):
+        server = Server(fanout=ChannelLayerFanout(slow), on_error=lambda error: None)
+        session, wire = await connect(server)
+        slow.layer.fail = True
+        await send(session, {"type": "join", "id": "j1", "room": "n"})
+        assert (await wire.next())["code"] == "internal"
+        assert slow.groups == 0
+        slow.layer.fail = False
+        await send(session, {"type": "join", "id": "j2", "room": "n"})
+        assert (await wire.next())["type"] == "ack"
+        assert list(slow.layer.groups.values()) == [{"dovetail!1"}]
+
+    async def test_unsubscribe_ignores_a_handler_that_it_does_not_have(self, slow):
+        await slow.subscribe("g", print)
+        await slow.unsubscribe("g", repr)
+        await slow.unsubscribe("other", print)
+        assert slow.groups == 1
+
+    async def test_adds_the_channel_to_each_group_again(self):
+        link = SlowLink(refresh=0.01)
+        await link.subscribe("g", print)
+        link.layer.groups.clear()
+        await asyncio.sleep(0.05)
+        assert link.layer.groups["g"] == {"dovetail!1"}
+        link.stop()
+
+
+class TestListen:
+    async def test_goes_on_after_a_failure_of_the_layer_and_of_a_handler(self, monkeypatch):
+        messages = [
+            ConnectionError("down"),
+            {"group": "g", "n": 1},
+            {"group": "other"},
+            {"group": "g", "n": 2},
+        ]
+        sleep = asyncio.sleep
+        monkeypatch.setattr("dovetail_django.layer.asyncio.sleep", lambda seconds: sleep(0))
+
+        class Layer(SlowLayer):
+            async def receive(self, channel):
+                if not messages:
+                    await asyncio.Event().wait()
+                message = messages.pop(0)
+                if isinstance(message, Exception):
+                    raise message
+                return message
+
+        class Link(LayerLink):
+            layer = Layer()
+
+        link, seen = Link(), []
+
+        def bad(message):
+            raise ValueError("handler")
+
+        await link.subscribe("g", bad)
+        await link.subscribe("g", lambda message: seen.append(message["n"]))
+        for _ in range(20):
+            await sleep(0)
+        assert seen == [1, 2]
+        link.stop()
+
+    def test_a_layer_that_is_not_in_the_settings_is_an_error(self):
+        with pytest.raises(ImproperlyConfigured, match="no layer 'none'"):
+            _ = LayerLink("none").layer
 
 
 class TestLayerBus:
