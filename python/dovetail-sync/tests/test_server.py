@@ -220,6 +220,22 @@ class TestRoomsAndTheStoreFeed:
         await send(session, {"type": "join", "id": "j3", "room": "a"})
         assert wire.next()["type"] == "ack"
 
+    async def test_a_join_that_fails_does_not_add_the_room(self):
+        class BrokenFanout(LocalFanout):
+            async def join(self, session, room, ready):
+                if room == "a":
+                    raise RuntimeError("the broker is down")
+                await super().join(session, room, ready)
+
+        s = Server(fanout=BrokenFanout(), limits={"max_rooms": 1})
+        session, wire, _ = await connect(s)
+        await send(session, {"type": "join", "id": "j1", "room": "a"})
+        assert wire.next()["code"] == "internal"
+        await send(session, {"type": "write", "id": "w", "room": "a", "op": note("x")})
+        assert wire.next()["code"] == "not-joined"
+        await send(session, {"type": "join", "id": "j2", "room": "b"})
+        assert wire.next()["type"] == "ack"
+
     async def test_leaves_a_room(self, server):
         a, wa, _ = await connect(server, room="n")
         await send(a, {"type": "leave", "id": "l", "room": "n"})
@@ -483,22 +499,6 @@ class TestTheEndOfASession:
         await session.closed()
         assert len(errors) == 1
 
-    async def test_does_not_run_a_frame_after_the_close(self, server):
-        session, wire, _ = await connect(server)
-        await session.closed()
-        await send(session, {"type": "ping", "id": "p"})
-        assert wire.frames == []
-
-
-ACTOR = {"type": "user", "id": "u2"}
-TARGET = {"type": "note", "id": "1"}
-
-
-class TestNotifications:
-    async def test_notifies_a_user_on_the_per_user_room(self, server):
-        _, wire, _ = await connect(server, "u1", "user:u1")
-        made = await server.notify("u1", verb="commented", actor=ACTOR, target=TARGET, id="n1")
-        feed = wire.next()
     async def test_leaves_each_room_when_the_leave_of_one_room_raises(self):
         class BrokenFanout(LocalFanout):
             async def leave(self, session, room):
@@ -515,6 +515,22 @@ class TestNotifications:
         assert ended[0]["rooms"] == ["a", "b"]
         assert len(fanout) == 1
 
+    async def test_does_not_run_a_frame_after_the_close(self, server):
+        session, wire, _ = await connect(server)
+        await session.closed()
+        await send(session, {"type": "ping", "id": "p"})
+        assert wire.frames == []
+
+
+ACTOR = {"type": "user", "id": "u2"}
+TARGET = {"type": "note", "id": "1"}
+
+
+class TestNotifications:
+    async def test_notifies_a_user_on_the_per_user_room(self, server):
+        _, wire, _ = await connect(server, "u1", "user:u1")
+        made = await server.notify("u1", verb="commented", actor=ACTOR, target=TARGET, id="n1")
+        feed = wire.next()
         assert feed["room"] == "user:u1"
         assert feed["ops"] == [{"op": "upsert", "document": {"data": made}}]
         assert made["attributes"]["verb"] == "commented"
@@ -621,6 +637,13 @@ class TestTheNotificationStore:
         assert store.list("u1", before="none")["data"] == []
         assert len(store.list("u1", limit=0)["data"]) == 1
 
+    def test_gives_the_page_after_a_notification_that_left_the_filter(self):
+        store = self.make(4)
+        store.mark_all_read("u2", "2026-12-03T10:00:00Z")
+        store.update("u1", "n2", {"readAt": "2026-12-03T10:00:00Z"})
+        page = store.list("u1", filter="unread", before="n2", limit=1)
+        assert ([n["id"] for n in page["data"]], page["next"]) == (["n1"], "n1")
+
     def test_filters_counts_the_unread_and_gives_copies(self):
         store = self.make(3)
         store.update("u1", "n0", {"readAt": "2026-12-03T10:00:00Z", "verb": "changed"})
@@ -633,10 +656,3 @@ class TestTheNotificationStore:
         store.get("u1", "n2")["attributes"]["readAt"] = "changed"
         assert store.get("u1", "n2")["attributes"]["readAt"] is None
         assert store.update("u1", "none", {}) is None
-    def test_gives_the_page_after_a_notification_that_left_the_filter(self):
-        store = self.make(4)
-        store.mark_all_read("u2", "2026-12-03T10:00:00Z")
-        store.update("u1", "n2", {"readAt": "2026-12-03T10:00:00Z"})
-        page = store.list("u1", filter="unread", before="n2", limit=1)
-        assert ([n["id"] for n in page["data"]], page["next"]) == (["n1"], "n1")
-

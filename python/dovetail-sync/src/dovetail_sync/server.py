@@ -442,6 +442,7 @@ class Server:
             raise Refusal("rate-limited", f"A connection can join {self.limits['max_rooms']} rooms.")
         if not await self._allowed(session.user, room, "join"):
             raise Refusal("forbidden", "You cannot join this room.")
+        known = room in session.rooms
         session.rooms.add(room)
 
         # The ack goes out only when the session gets the broadcasts of the room, so the member
@@ -449,7 +450,13 @@ class Server:
         async def ready() -> None:
             await self._send_joined(session, room, message)
 
-        await self._fanout.join(session, room, ready)
+        try:
+            await self._fanout.join(session, room, ready)
+        except Exception:
+            if not known:
+                await self._leave_safely(session, room)
+                session.rooms.discard(room)
+            raise
 
     async def _send_joined(self, session: Session, room: str, message: Message) -> None:
         ack: Message = {
@@ -481,13 +488,6 @@ class Server:
             await self._fanout.leave(session, room)
         session.rooms.discard(room)
 
-    async def _write(self, session: Session, message: Message) -> None:
-        room = message["room"]
-        await self._writable(session, room)
-        if protocol.is_user_room(room):
-            return await self._notification_write(session, message)
-        op = message["op"]
-        if op["op"] == "upsert" and _has_notification(op["document"]):
     async def _leave_safely(self, session: Session, room: str) -> None:
         """Leaves a room. An exception goes to ``on_error``, so the work after the leave runs."""
         try:
@@ -495,6 +495,13 @@ class Server:
         except Exception as error:
             await self._report(error)
 
+    async def _write(self, session: Session, message: Message) -> None:
+        room = message["room"]
+        await self._writable(session, room)
+        if protocol.is_user_room(room):
+            return await self._notification_write(session, message)
+        op = message["op"]
+        if op["op"] == "upsert" and _has_notification(op["document"]):
             return _reject(session, message, 403, "A notification goes only to a per-user room.")
         result: dict[str, Any] = {"ok": True}
         if self._handle_write:
