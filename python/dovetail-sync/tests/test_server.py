@@ -617,3 +617,10 @@ class TestTheNotificationStore:
         store.get("u1", "n2")["attributes"]["readAt"] = "changed"
         assert store.get("u1", "n2")["attributes"]["readAt"] is None
         assert store.update("u1", "none", {}) is None
+    def test_gives_the_page_after_a_notification_that_left_the_filter(self):
+        store = self.make(4)
+        store.mark_all_read("u2", "2026-12-03T10:00:00Z")
+        store.update("u1", "n2", {"readAt": "2026-12-03T10:00:00Z"})
+        page = store.list("u1", filter="unread", before="n2", limit=1)
+        assert ([n["id"] for n in page["data"]], page["next"]) == (["n1"], "n1")
+
