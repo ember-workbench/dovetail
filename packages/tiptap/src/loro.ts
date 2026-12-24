@@ -251,43 +251,61 @@ function absolutePositionToCursor(
   return undefined
 }
 
+/** A container, the node that has it, and the position of the cursor in the container. */
+interface Place {
+  target: ContainerID
+  node: LoroNode | undefined
+  index: number
+}
+
+/** The place of a cursor in the document, or null when its text or its block is gone. */
+function placeOf(cursor: Cursor, doc: LoroDoc): Place | null {
+  const containerId = cursor.containerId()
+  if (containerId.endsWith('List')) {
+    const list = doc.getContainerById(containerId)
+    const parent = list instanceof LoroList && !list.isDeleted() ? list.parent() : undefined
+    if (!parent) return null
+    return { target: parent.id, node: nodeAbove(parent), index: 0 }
+  }
+  const position = doc.getCursorPos(cursor)
+  if (!position) return null
+  const text = doc.getText(containerId)
+  if (text.isDeleted()) return null
+  return { target: text.id, node: nodeAbove(text), index: position.offset - 1 }
+}
+
+/** The node that has `container` in its children. */
+const nodeAbove = (container: Pick<LoroNode, 'parent'>) =>
+  container.parent()?.parent() as LoroNode | undefined
+
+/** The size of the children of `node` before `target`, or null when the editor does not have one. */
+function sizeBefore(node: LoroNode, target: ContainerID, mapping: LoroNodeMapping): number | null {
+  const children = node.get(CHILDREN_KEY)
+  if (!(children instanceof LoroList)) return null
+  let size = 0
+  for (const child of children.toArray() as LoroNode[]) {
+    if (child.id === target) break
+    const mapped = mapping.get(child.id)
+    if (mapped === undefined) return null
+    for (const each of Array.isArray(mapped) ? mapped : [mapped]) size += each.nodeSize
+  }
+  return size
+}
+
 function cursorToAbsolutePosition(
   cursor: Cursor,
   doc: LoroDoc,
   mapping: LoroNodeMapping,
 ): number | null {
-  const containerId = cursor.containerId()
-  let index = -1
-  let target: ContainerID
-  let node: LoroNode | undefined
-  if (containerId.endsWith('List')) {
-    const list = doc.getContainerById(containerId)
-    const parent = list instanceof LoroList && !list.isDeleted() ? list.parent() : undefined
-    if (!parent) return null
-    target = parent.id
-    node = parent.parent()?.parent() as LoroNode | undefined
-    index = 0
-  } else {
-    const position = doc.getCursorPos(cursor)
-    if (!position) return null
-    const text = doc.getText(containerId)
-    if (text.isDeleted()) return null
-    index += position.offset
-    target = text.id
-    node = text.parent()?.parent() as LoroNode | undefined
-  }
+  const place = placeOf(cursor, doc)
+  if (!place) return null
+  let { target, node, index } = place
   while (node) {
-    const children = node.get(CHILDREN_KEY)
-    if (!(children instanceof LoroList)) return null
-    for (const child of children.toArray() as LoroNode[]) {
-      if (child.id === target) break
-      const mapped = mapping.get(child.id)
-      if (mapped === undefined) return null
-      for (const each of Array.isArray(mapped) ? mapped : [mapped]) index += each.nodeSize
-    }
+    const size = sizeBefore(node, target, mapping)
+    if (size === null) return null
+    index += size + 1
     target = node.id
-    node = node.parent()?.parent() as LoroNode | undefined
-    index += 1
+    node = nodeAbove(node)
   }
   return index
 }
