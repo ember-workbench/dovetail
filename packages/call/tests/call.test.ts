@@ -208,6 +208,42 @@ describe('a call on the mesh transport', () => {
     await settle(w.clock)
     expect(w.rtc.made.map(pc => pc.signalingState)).toEqual(['stable', 'stable'])
     expect(b.state).toBe(CallState.Connected)
+    // Only the last offer went, and not the descriptions before it.
+    const own = w.hub.log.filter(({ from, data }) => from === 's-b' && 'description' in data)
+    expect(own).toHaveLength(1)
+    // An update of the roster while the path works sends nothing again.
+    const log = w.hub.log.length
+    w.rtc.made.forEach(pc => pc.disconnect())
+    w.meet()
+    await settle(w.clock)
+    expect(w.hub.log).toHaveLength(log)
+  })
+
+  it('takes a signal while its own path is not ready, and never from an empty or its own id', async () => {
+    const w = world()
+    const a = w.add('a')
+    w.hub.ends.get('s-a')?.set({ ready: false })
+    a.join()
+    const end = w.hub.end('s-x')
+    for (const from of ['', 'a', 'x'])
+      end.send('s-a', { call: 'meet:1', from, to: 'a', candidate: null })
+    await settle(w.clock)
+    expect(a.peers.map(p => p.peer)).toEqual(['x'])
+  })
+
+  it('starts the grace time again when a peer leaves a second time', async () => {
+    const w = world({ leaveGrace: 5000 })
+    const a = w.add('a')
+    w.add('b').join()
+    a.join()
+    w.meet()
+    await settle(w.clock)
+    const roster = w.peers.get('a')?.roster
+    roster?.set([])
+    w.meet()
+    roster?.set([])
+    await settle(w.clock, 5000)
+    expect(a.peers).toEqual([])
   })
 
   it('sends an offer again when its peer comes back with a new session', async () => {
@@ -325,6 +361,7 @@ describe('a call on the mesh transport', () => {
     e.join()
     w.meet()
     await settle(w.clock)
+    const made = w.rtc.made.length
     calls[0]?.leave()
     w.peers.delete('a')
     w.meet()
@@ -333,6 +370,8 @@ describe('a call on the mesh transport', () => {
       expect(call.full).toBe(false)
       expect(call.peers.map(p => p.state)).toEqual(['connected', 'connected', 'connected'])
     }
+    // New links: b, c and d to e, and e to d. The links between b, c and d stay.
+    expect(w.rtc.made.length - made).toBe(4)
   })
 
   it('ends in left when the signal path cannot carry calls', async () => {
