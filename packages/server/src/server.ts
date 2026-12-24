@@ -406,8 +406,17 @@ export class DovetailServer<U extends User = User> {
           for (const room of rooms) this.#leave(session, room)
           await this.#options.onSessionEnd?.({ id: session.id, user: session.user, rooms })
         })
-        .catch(error => this.#options.onError?.(error))
+        .catch(error => this.#report(error))
     })
+  }
+
+  /** Gives an exception to `onError`. An exception of that hook must not stop the server. */
+  #report(error: unknown): void {
+    try {
+      this.#options.onError?.(error)
+    } catch {
+      // The hook has no place for its own exception.
+    }
   }
 
   /** Takes one frame from the rate limit of the session. False when it has none. */
@@ -431,7 +440,7 @@ export class DovetailServer<U extends User = User> {
     try {
       return (await this.#options.authenticate?.(blank ? undefined : token)) ?? null
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#report(error)
       return null
     }
   }
@@ -549,7 +558,7 @@ export class DovetailServer<U extends User = User> {
       await bus.publish({ type: 'frame', server: this.id, ...frame })
       return true
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#report(error)
       return false
     }
   }
@@ -565,9 +574,9 @@ export class DovetailServer<U extends User = User> {
     const bus = this.#options.bus
     if (!bus) return
     try {
-      void Promise.resolve(bus.publish(message)).catch(error => this.#options.onError?.(error))
+      void Promise.resolve(bus.publish(message)).catch(error => this.#report(error))
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#report(error)
     }
   }
 
@@ -595,7 +604,7 @@ export class DovetailServer<U extends User = User> {
           throw new Error('dovetail: the bus gave a message of an unknown type')
       }
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#report(error)
     }
   }
 
@@ -720,7 +729,7 @@ export class DovetailServer<U extends User = User> {
       session.send({ type: 'error', ...refId(message), code: error.code, message: error.message })
       return
     }
-    this.#options.onError?.(error)
+    this.#report(error)
     session.send({ type: 'error', ...refId(message), code: 'internal', message: 'Internal error.' })
   }
 
@@ -796,7 +805,7 @@ export class DovetailServer<U extends User = User> {
     try {
       return await hook(user)
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#report(error)
       return []
     }
   }
@@ -985,7 +994,7 @@ export class DovetailServer<U extends User = User> {
       const context = { user: session.user, session: session.id, room, doc }
       const valid = await Promise.resolve()
         .then(() => validate(fromBase64(update), context))
-        .catch(error => void this.#options.onError?.(error))
+        .catch(error => void this.#report(error))
       if (valid !== true) throw new Refusal('invalid-message', 'The update is not valid.')
     }
     try {
@@ -1006,7 +1015,7 @@ export class DovetailServer<U extends User = User> {
         updates = [toBase64(this.#options.mergeUpdates(updates.map(fromBase64)))]
       } catch (error) {
         // One bad stored update must not make the doc unloadable: send them one by one.
-        this.#options.onError?.(error)
+        this.#report(error)
       }
     }
     for (const update of updates) session.send({ type: 'doc-sync', room, doc, step: 2, update })

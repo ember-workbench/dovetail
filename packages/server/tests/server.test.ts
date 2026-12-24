@@ -422,6 +422,38 @@ describe('cursors and reset (R11)', () => {
   })
 })
 
+describe('an onError hook that throws', () => {
+  it('does not stop the frames of the connection or the end of the session', async () => {
+    const rejections = vi.fn()
+    process.on('unhandledRejection', rejections)
+    const ended = vi.fn()
+    const { hub } = setup({
+      authorize: () => {
+        throw new Error('the database is down')
+      },
+      onSessionEnd: info => {
+        ended(info.rooms)
+        throw new Error('the database is down')
+      },
+      onError: () => {
+        throw new Error('the log is down')
+      },
+    })
+    const c = await client(hub)
+    c.send({ type: 'hello', versions: [1], token: 'u1' })
+    await c.next()
+    c.send({ type: 'join', id: 'j', room: 'n' })
+    expect(await c.next()).toMatchObject({ type: 'error', ref: 'j', code: 'internal' })
+    c.send({ type: 'ping', id: 'p' })
+    expect(await c.next()).toEqual({ type: 'pong', ref: 'p' })
+    c.transport.close()
+    await c.quiet()
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(rejections).not.toHaveBeenCalled()
+    process.off('unhandledRejection', rejections)
+  })
+})
+
 describe('memory limits (S5)', () => {
   it('refuses a doc update over the size limit of MemoryDocPersistence with too-large', async () => {
     const { hub } = setup({ docs: new MemoryDocPersistence({ maxDocBytes: 6 }) })
