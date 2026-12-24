@@ -450,4 +450,57 @@ describe('NotificationInbox', () => {
     expect(inbox.error).toBeUndefined()
     expect(inbox.state).toBe('idle')
   })
+
+  /** Starts a mark all read of one notification. `fail` ends it with a 500. */
+  async function heldReadAll() {
+    const { id } = await w.notify()
+    let release = () => {}
+    let held = false
+    const { inbox } = await w.tab({
+      fetch: async (path, init) => {
+        if (!held) return w.fetch(path, init)
+        await new Promise<void>(resolve => (release = resolve))
+        return new Response('', { status: 500 })
+      },
+    })
+    held = true
+    const all = inbox.markAllRead()
+    await settle(w.clock)
+    const fail = async () => {
+      release()
+      await all
+      expect(inbox.state).toBe('error')
+    }
+    return { id, inbox, fail }
+  }
+
+  it('keeps an archive that the server acked while a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    await inbox.archive(id)
+    await settle(w.clock)
+    await fail()
+    expect(inbox.items).toEqual([])
+  })
+
+  it('rolls back an archive that the server rejects after a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    w.network.set('offline')
+    await settle(w.clock)
+    await inbox.archive(id)
+    await fail()
+    expect(inbox.items).toEqual([])
+    w.server.notifications.update = async () => null
+    w.network.set('online')
+    await settle(w.clock, 1000)
+    expect(inbox.items.map(n => [n.id, n.verb, n.read])).toEqual([[id, 'commented', false]])
+  })
+
+  it('keeps the read time that another tab gave while a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    w.clock.tick(5000)
+    await w.server.markAllRead('u1')
+    await settle(w.clock)
+    await fail()
+    expect(inbox.items.map(n => [n.id, n.read])).toEqual([[id, true]])
+  })
 })
