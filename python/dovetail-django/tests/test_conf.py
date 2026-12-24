@@ -2,9 +2,10 @@ import pytest
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from dovetail_sync.server import LocalFanout
-from dovetail_sync.stores import MemoryFeedLog, MemoryNotificationStore
+from dovetail_sync.stores import MemoryDocPersistence, MemoryFeedLog, MemoryNotificationStore
 
 import dovetail_django
+from dovetail_django.conf import build
 from dovetail_django.feed import CacheFeedLog
 from dovetail_django.layer import ChannelLayerFanout
 from dovetail_django.notifications import ModelNotificationStore
@@ -61,6 +62,28 @@ class TestServer:
         server = dovetail_django.server()
         assert isinstance(server._fanout, ChannelLayerFanout)
         assert isinstance(server._feed_log, CacheFeedLog)
+
+    def test_a_store_of_the_settings_wins_over_the_channel_layer(self, configure):
+        fanout, feed_log = LocalFanout(), MemoryFeedLog()
+        configure(CHANNEL_LAYER="default", FANOUT=fanout, FEED_LOG=feed_log)
+        server = dovetail_django.server()
+        assert (server._fanout, server._feed_log) == (fanout, feed_log)
+
+    def test_gives_the_options_of_the_asgi_app(self, configure):
+        configure()
+        made = build()
+        options = [made[key] for key in ("path", "socketio", "bus", "link")]
+        assert options == ["/dovetail", True, None, None]
+        configure(CHANNEL_LAYER="default", PATH="/live", SOCKETIO=False)
+        made = build()
+        assert (made["path"], made["socketio"]) == ("/live", False)
+        assert made["bus"]._link is made["link"] is made["server"]._fanout._link
+
+    def test_a_hook_of_none_is_no_hook_and_a_value_of_none_goes_to_the_server(self, configure):
+        configure(AUTHORIZE=None, DOCS=None, LIMITS=None, ALLOW_ANONYMOUS=None, ON_WARNING=None)
+        server = dovetail_django.server()
+        assert (server._authorize, server._allow_anonymous) == (None, None)
+        assert isinstance(server._docs, MemoryDocPersistence)
 
     def test_refuses_a_setting_that_it_does_not_know(self, configure):
         configure(AUTHORISE="tests.app.hooks.authorize")

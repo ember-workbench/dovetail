@@ -142,6 +142,14 @@ class TestLayerLink:
         assert (await wire.next())["type"] == "ack"
         assert list(slow.layer.groups.values()) == [{"dovetail!1"}]
 
+    async def test_a_group_stays_live_until_its_last_handler_goes(self, slow):
+        await slow.subscribe("g", print)
+        await slow.subscribe("g", repr)
+        await slow.unsubscribe("g", print)
+        assert (slow.groups, slow.layer.groups["g"]) == (1, {"dovetail!1"})
+        await slow.unsubscribe("g", repr)
+        assert (slow.groups, slow.layer.groups["g"]) == (0, set())
+
     async def test_unsubscribe_ignores_a_handler_that_it_does_not_have(self, slow):
         await slow.subscribe("g", print)
         await slow.unsubscribe("g", repr)
