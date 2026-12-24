@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PresencePeer } from '@dovetail-ts/core'
 import type { JsonObject, JsonValue } from '@dovetail-ts/protocol'
 import {
@@ -116,6 +116,20 @@ describe('live rows of a record that comes back, and of two grids', () => {
     ])
   })
 
+  it('reads each document of the feed: a list, no data, and other types', async () => {
+    const { w, listen, ready } = await live()
+    const { txs } = listen()
+    await ready()
+    w.server.remove('notes', { type: 'person', id: '1' })
+    w.server.publish('notes', { data: null })
+    const note = (id: string) => ({ type: 'note', id, attributes: { title: 'T' } })
+    w.server.publish('notes', { data: [note('1'), { type: 'person', id: '9' }, note('2')] })
+    await until(() => txs.length === 1)
+    expect(txs).toEqual([
+      { v: 1, update: [{ id: '1', title: 'T' }], add: [{ id: '2', title: 'T' }] },
+    ])
+  })
+
   it('gives the same transactions to each subscriber, until it stops', async () => {
     const { connection, publish, listen, ready } = await live()
     const one = listen()
@@ -186,6 +200,7 @@ describe('presence on cells', () => {
       peer('e', { cell: 'r1:title' }),
       peer('f', { cell: null }),
       peer('g', {}),
+      peer('h', { cell: { sheet: 1, row: 'r1', col: 'title' } }),
     ]
     const cells = cellPresence([ana, ben, cy, ...bad])
     expect([...cells.keys()]).toEqual(['\u0000r1\u0000title', 's1\u0000r2\u0000b'])
@@ -307,6 +322,14 @@ describe('the Lattice transport bridge', () => {
     for (const client of clients) client.stop()
     holder.bridge.close(latticeRoom('sheet-1', 'c1'))
     expect(docs.closed).toBe(3)
+  })
+
+  it('drops a message while the connection is not open: the session sends it again', async () => {
+    const w = (current = world())
+    const connection = w.connection()
+    const writes = vi.spyOn(connection, 'write')
+    latticeBridge(connection, latticeRoom('sheet-1', 'c1')).send({ type: 'join' })
+    expect(writes).not.toHaveBeenCalled()
   })
 
   it('closes the Lattice connection of a session at its end, but not one that a newer session uses', async () => {
@@ -537,6 +560,10 @@ describe('a data source on a shared map', () => {
     remote('c', { title: 'Three', status: 'todo', rank: 0 })
     const ranked = mapSource(map, { rowOf: issueOf, valueOf: issueValue, compare: byRank })
     expect(ranked.rows().map(row => row.id)).toEqual(['b', 'c', 'a'])
+    remote('0', { title: 'Last in the map', status: 'todo', rank: 0 })
+    expect(ranked.rows().map(row => row.id)).toEqual(['0', 'b', 'c', 'a'])
+    expect((await ranked.getRows(pageOf(1, 3), signal)).rows.map(row => row.id)).toEqual(['b', 'c'])
+    expect((await ranked.getRows({ range: { start: 2 } }, signal)).rows).toHaveLength(2)
   })
 
   it('gives each change of the map to a subscriber as a transaction', () => {
@@ -552,6 +579,7 @@ describe('a data source on a shared map', () => {
     remote('a', { title: null })
     remote('bad', 'still not an issue')
     remote('b', undefined)
+    remote('b', { title: 'Back', status: 'done', rank: 0 })
     stop()
     remote('c', { title: 'Late', status: 'todo', rank: 0 })
     expect(txs).toEqual([
@@ -559,6 +587,7 @@ describe('a data source on a shared map', () => {
       { v: 1, add: [{ id: 'b', title: 'Two', status: 'done', rank: 0 }] },
       { v: 1, remove: ['a'] },
       { v: 1, remove: ['b'] },
+      { v: 1, add: [{ id: 'b', title: 'Back', status: 'done', rank: 0 }] },
     ])
   })
 
@@ -646,6 +675,9 @@ describe('a data source on a shared map', () => {
     remote('a', { title: 'One', status: 'doing', rank: 0 })
     await source.update(row!.id, { title: 'Renamed' })
     expect(map.get('a')).toEqual({ title: 'Renamed', status: 'doing', rank: 0 })
+    // An update cannot change the id of the row.
+    expect(await source.update('a', { id: 'b' })).toMatchObject({ id: 'a' })
+    expect(map.get('b')).toBeUndefined()
     await expect(source.update('zz', { title: 'x' })).rejects.toThrow(/zz/)
   })
 
