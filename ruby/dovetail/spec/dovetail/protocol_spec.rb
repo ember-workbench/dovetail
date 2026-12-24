@@ -169,6 +169,14 @@ RSpec.describe Dovetail::Protocol do
     expect(failure({ "type" => "awareness", "room" => "a", "state" => { "x" => bad } })[:path]).to eq("state.x")
   end
 
+  # `Date.parse` of JavaScript gives NaN for another time in the hour 24.
+  it "takes the hour 24 only as the end of a day" do
+    valid = ["2026-12-03T23:59:59Z", "2026-12-03T24:00:00Z", "2026-12-03T24:00:00.000+01:00"]
+    wrong = ["2026-12-03T24:30:00Z", "2026-12-03T24:00:01Z", "2026-12-03T24:00:00.5Z"]
+    expect(valid.map { |text| described_class.date_time?(text) }).to all(be(true))
+    expect(wrong.map { |text| described_class.date_time?(text) }).to all(be(false))
+  end
+
   # The parity cases of @dovetail-ts/protocol (packages/protocol/tests/parity.json) (S12).
   JSON.parse(File.read(File.expand_path("../../../../packages/protocol/tests/parity.json", __dir__))).each do |c|
     it "parity: #{c['name']}" do

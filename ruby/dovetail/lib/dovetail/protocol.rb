@@ -18,6 +18,8 @@ module Dovetail
     DATE_TIME = /\A\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))\z/
     # The range of each field of DATE_TIME, as `Date.parse` of JavaScript checks it.
     DATE_TIME_RANGES = [1..12, 1..31, 0..24, 0..59, 0..59, 0..23, 0..59].freeze
+    # The hour 24 is only the end of a day: 24:00:00.
+    AFTER_MIDNIGHT = /T24:(?!00:00(?:\.0+)?[Z+-])/
     # The nesting that JSON.parse allows above `max_depth`: the fields that `json` checks are at
     # most 7 levels below the root (feed, ops, op, document, included, resource, relationships).
     WRAPPER_DEPTH = 8
@@ -63,6 +65,8 @@ module Dovetail
     # True when the text is an ISO 8601 date-time with each field in range.
     def date_time?(text)
       match = DATE_TIME.match(text) or return false
+      return false if AFTER_MIDNIGHT.match?(text)
+
       match.captures.zip(DATE_TIME_RANGES).all? { |value, range| value.nil? || range.cover?(value.to_i) }
     end
 
