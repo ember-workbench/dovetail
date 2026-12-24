@@ -20,6 +20,7 @@ import type {
   JsonApiDocument,
   JsonApiError,
   JsonObject,
+  JsonValue,
   Limits,
   NotificationResource,
   ResourceIdentifier,
@@ -128,7 +129,7 @@ export interface DovetailServerOptions<U extends User = User> {
   authorize?(user: U | null, room: string, action: RoomAction): boolean | Promise<boolean>
   /**
    * Checks an awareness state before the relay: gives the state to relay (the same or a new one),
-   * or false to refuse it with `forbidden`. Without it, the server sets `state.user.id` to the
+   * or false to refuse it with `forbidden`. Only an object allows. Without it, the server sets `state.user.id` to the
    * id of the user of the session, when the session has a user and `state.user` is an object.
    */
   authorizeAwareness?(
@@ -294,6 +295,9 @@ class Refusal extends Error {
 }
 
 const refId = (message: ClientMessage) => ('id' in message ? { ref: message.id } : {})
+
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** True when the document has a notification resource, in `data` or in `included`. */
 const hasNotification = (document: JsonApiDocument) =>
@@ -1026,12 +1030,12 @@ export class DovetailServer<U extends User = User> {
     const hook = this.#options.authorizeAwareness
     if (hook) {
       const checked = await hook(session.user, room, state)
-      if (checked === false) throw new Refusal('forbidden', 'You cannot send this awareness state.')
+      if (!isObject(checked))
+        throw new Refusal('forbidden', 'You cannot send this awareness state.')
       return checked
     }
     const user = state['user']
-    if (!session.user || typeof user !== 'object' || user === null || Array.isArray(user))
-      return state
+    if (!session.user || !isObject(user)) return state
     // The name and the other fields are client data. Only the id comes from the server.
     return { ...state, user: { ...user, id: session.user.id } }
   }

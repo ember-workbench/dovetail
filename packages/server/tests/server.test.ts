@@ -658,6 +658,19 @@ describe('awareness identity (S9)', () => {
   })
 })
 
+describe('authorizeAwareness answers', () => {
+  it('refuses each answer that is not an object', async () => {
+    for (const answer of [undefined, true, 'state']) {
+      const { hub } = setup({ authorizeAwareness: () => answer as never })
+      const a = await joined(hub, 'n')
+      const b = await joined(hub, 'n')
+      a.send({ type: 'awareness', room: 'n', state: { typing: true } })
+      expect(await a.next()).toMatchObject({ type: 'error', code: 'forbidden' })
+      expect(await b.quiet()).toBe(true)
+    }
+  })
+})
+
 describe('authorize answers (S13)', () => {
   it('allows only true: a hook that gives undefined refuses', async () => {
     const { hub } = setup({ authorize: vi.fn() })
