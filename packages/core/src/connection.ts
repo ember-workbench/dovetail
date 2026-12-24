@@ -87,7 +87,8 @@ export interface ConnectionOptions {
   client?: { name: string; version: string }
   /**
    * The time in ms to wait for the answer to a request (a write, a join, a leave or a ping).
-   * After it, the request fails with a NetworkError, which the caller can retry. Default 15 000.
+   * After it, the request fails with a NetworkError, which the caller can retry. A hello with no
+   * welcome in this time moves the connection to Reconnecting. Default 15 000.
    */
   ackTimeout?: number
   /**
@@ -526,7 +527,11 @@ export class Connection implements ConnectionHost {
         ...(token === undefined ? {} : { token }),
         ...(this.#options.client ? { client: this.#options.client } : {}),
       })
-      await welcome
+      const timer = this.#clock.setTimeout(
+        () => this.#welcome?.reject(new NetworkError('no welcome in time')),
+        this.#options.ackTimeout ?? 15_000,
+      )
+      await welcome.finally(() => this.#clock.clearTimeout(timer))
       if (!signal.aborted) this.machine.opened()
     } catch (error) {
       if (signal.aborted) return

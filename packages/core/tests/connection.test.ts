@@ -152,6 +152,28 @@ describe('Connection life cycle', () => {
     expect(connection.state).toBe(ConnectionState.Open)
   })
 
+  it('reconnects when the server sends no welcome in the ack timeout', async () => {
+    const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
+    let silent = true
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      if (silent) transport.onMessage = () => () => {}
+      return transport
+    })
+    connection.connect()
+    await settle(clock, 4999)
+    expect(connection.state).toBe(ConnectionState.Connecting)
+    clock.tick(1)
+    await settle(clock)
+    expect(connection.state).toBe(ConnectionState.Reconnecting)
+    silent = false
+    await settle(clock, 100)
+    expect(connection.state).toBe(ConnectionState.Open)
+    await settle(clock, 5000)
+    expect(connection.state).toBe(ConnectionState.Open)
+  })
+
   it('closes the transport on close(), and does not reconnect', async () => {
     const { server, clock, connection } = setup()
     connection.connect()
