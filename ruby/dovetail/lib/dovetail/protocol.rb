@@ -145,6 +145,10 @@ module Dovetail
         value
       end
 
+      def boolean(value, path)
+        fail(path, "must be a boolean") unless value == true || value == false
+      end
+
       def array(value, path)
         fail(path, "must be an array") unless value.is_a?(Array)
         value
@@ -152,18 +156,21 @@ module Dovetail
 
       # Any JSON value, within `max_depth`.
       def json(value, path, depth = 0)
+        return json_leaf(value, path) unless value.is_a?(Array) || value.is_a?(Hash)
+
+        fail(path, "is nested deeper than #{@limits[:max_depth]}", "too-large") if depth >= @limits[:max_depth]
+        if value.is_a?(Array)
+          value.each_with_index { |item, i| json(item, join(path, i), depth + 1) }
+        else
+          value.each { |key, item| json(item, join(path, key.to_s), depth + 1) }
+        end
+      end
+
+      def json_leaf(value, path)
         case value
         when String then string(value, path)
-        when nil, true, false then nil
-        when Integer then nil
+        when nil, true, false, Integer then nil
         when Float then fail(path, "must be a finite number") unless value.finite?
-        when Array, Hash
-          fail(path, "is nested deeper than #{@limits[:max_depth]}", "too-large") if depth >= @limits[:max_depth]
-          if value.is_a?(Array)
-            value.each_with_index { |item, i| json(item, join(path, i), depth + 1) }
-          else
-            value.each { |key, item| json(item, join(path, key.to_s), depth + 1) }
-          end
         else fail(path, "must be a JSON value")
         end
       end
@@ -199,13 +206,19 @@ module Dovetail
       end
 
       def relationship_entry(relationship, at)
-        data = object(relationship, at)["data"]
-        if data.is_a?(Array)
-          data.each_with_index { |ref, i| identifier(ref, join(join(at, "data"), i)) }
-        elsif !data.nil?
-          identifier(data, join(at, "data"))
-        end
+        one_or_many(object(relationship, at)["data"], join(at, "data")) { |ref, path| identifier(ref, path) }
         json(relationship, at)
+      end
+
+      # Primary data: one item, a list of items or nil. The block checks an item at its path.
+      def one_or_many(data, path, &check)
+        return each_item(data, path, &check) if data.is_a?(Array)
+
+        yield data, path unless data.nil?
+      end
+
+      def each_item(items, path)
+        items.each_with_index { |item, i| yield item, join(path, i) }
       end
 
       NOTIFICATION_DATES = { "createdAt" => false, "readAt" => true, "seenAt" => true, "archivedAt" => true }.freeze
@@ -241,16 +254,10 @@ module Dovetail
       def document(value, path)
         document = object(value, path)
         fail(join(path, "data"), "is required") unless document.key?("data")
-        data = document["data"]
-        if data.is_a?(Array)
-          data.each_with_index { |item, i| resource(item, join(join(path, "data"), i)) }
-        elsif !data.nil?
-          resource(data, join(path, "data"))
-        end
+        one_or_many(document["data"], join(path, "data")) { |item, at| resource(item, at) }
         if document.key?("included")
-          array(document["included"], join(path, "included")).each_with_index do |item, i|
-            resource(item, join(join(path, "included"), i))
-          end
+          included = join(path, "included")
+          each_item(array(document["included"], included), included) { |item, at| resource(item, at) }
         end
         optional_json_object(document, "meta", path)
       end
@@ -267,12 +274,12 @@ module Dovetail
       def api_error(value, path)
         error = object(value, path)
         %w[id status code title detail].each { |key| string(error[key], join(path, key)) if error.key?(key) }
-        if error.key?("source")
-          object(error["source"], join(path, "source")).each do |key, item|
-            string(item, join(join(path, "source"), key))
-          end
-        end
+        error_source(error["source"], join(path, "source")) if error.key?("source")
         optional_json_object(error, "meta", path)
+      end
+
+      def error_source(value, path)
+        object(value, path).each { |key, item| string(item, join(path, key)) }
       end
 
       def check_hello(m)
@@ -336,7 +343,7 @@ module Dovetail
       def check_ack(m)
         name(m["ref"], "ref")
         optional_name(m, "cursor", "")
-        fail("reset", "must be a boolean") if m.key?("reset") && ![true, false].include?(m["reset"])
+        boolean(m["reset"], "reset") if m.key?("reset")
         document(m["document"], "document") if m.key?("document")
       end
 
