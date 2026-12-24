@@ -417,7 +417,8 @@ export class Connection implements ConnectionHost {
     this.#joins.set(room, set)
     if (this.isOpen && this.#rooms.get(room)?.joined) {
       queueMicrotask(() => {
-        if (set.has(listener) && this.isOpen && this.#rooms.get(room)?.joined) listener()
+        if (set.has(listener) && this.isOpen && this.#rooms.get(room)?.joined)
+          this.#call(listener, undefined)
       })
     }
     return () => set.delete(listener)
@@ -449,7 +450,16 @@ export class Connection implements ConnectionHost {
   /** Sends a message. Throws a NetworkError when the connection is not open. */
   send(message: ClientMessage): void {
     if (!this.isOpen || !this.#transport) throw new NetworkError('the connection is not open')
-    this.#transport.send(message)
+    this.#transmit(this.#transport, message)
+  }
+
+  /** Sends on `transport`. A transport that closes now can throw: that is a NetworkError too. */
+  #transmit(transport: ClientTransport, message: ClientMessage): void {
+    try {
+      transport.send(message)
+    } catch (error) {
+      throw new NetworkError(error instanceof Error ? error.message : String(error))
+    }
   }
 
   /** True when the session can send and get signals (protocol version 2, ADR 0033). */
@@ -471,7 +481,7 @@ export class Connection implements ConnectionHost {
     this.#signals.add(id)
     // Keep the ids of the last 256 signals only. A refusal comes soon after its signal.
     if (this.#signals.size > 256) this.#signals.delete(this.#signals.values().next().value ?? '')
-    this.#transport.send({ type: 'signal', id, room, to, data })
+    this.#transmit(this.#transport, { type: 'signal', id, room, to, data })
     return id
   }
 
@@ -784,7 +794,11 @@ export class Connection implements ConnectionHost {
         reject(new NetworkError(`no answer to ${message.type} ${id} in time`))
       }, this.#options.ackTimeout ?? 15_000)
       this.#pending.set(id, pending)
-      transport.send(message)
+      try {
+        this.#transmit(transport, message)
+      } catch (error) {
+        this.#settle(id, () => reject(error))
+      }
     })
   }
 

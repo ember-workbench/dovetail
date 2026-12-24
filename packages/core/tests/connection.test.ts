@@ -572,6 +572,28 @@ describe('Connection writes', () => {
     await expect(connection.write('w1', 'note:1', op)).rejects.toBeInstanceOf(NetworkError)
   })
 
+  it('fails with a NetworkError when the transport cannot send', async () => {
+    const { server, clock, connection } = setup()
+    let broken = false
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      const send = transport.send.bind(transport)
+      transport.send = message => {
+        if (broken) throw new Error('the socket closes now')
+        send(message)
+      }
+      return transport
+    })
+    connection.connect()
+    await settle(clock)
+    broken = true
+    await expect(connection.write('w1', 'a', op)).rejects.toBeInstanceOf(NetworkError)
+    expect(() => connection.send({ type: 'awareness', room: 'a', state: null })).toThrow(
+      NetworkError,
+    )
+  })
+
   it('fails with a NetworkError when the connection drops before the answer', async () => {
     const { clock, connection } = setup({ onWrite: () => 'drop' })
     connection.connect()
@@ -722,6 +744,19 @@ describe('Connection room holds', () => {
     stop()
     connection.retain('note:3')
     expect(changes).toHaveLength(5)
+  })
+
+  it('gives the error of a late join listener to onError', async () => {
+    const errors: unknown[] = []
+    const { clock, connection } = setup({}, { onError: error => errors.push(error) })
+    connection.connect()
+    void connection.join('a')
+    await settle(clock)
+    connection.onJoin('a', () => {
+      throw new Error('bad listener')
+    })
+    await settle(clock)
+    expect(errors).toEqual([new Error('bad listener')])
   })
 
   it('calls the join listeners of a room after each join ack, also after a reconnect', async () => {
