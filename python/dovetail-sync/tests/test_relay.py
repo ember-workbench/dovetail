@@ -2,6 +2,7 @@
 
 import http.server
 import json
+import socket
 import threading
 
 import pytest
@@ -101,6 +102,24 @@ def test_the_client_raises_when_the_relay_refuses(relay):
     relay.status = 401
     with pytest.raises(RelayError):
         RelayClient(f"http://127.0.0.1:{relay.server_port}", "bad").publish("note:1", {"data": None})
+
+
+def test_the_client_raises_when_the_answer_is_cut_or_is_not_http():
+    for answer in (b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{", b"not http\r\n\r\n"):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+
+            def serve(server=server, answer=answer):
+                connection, _ = server.accept()
+                with connection:
+                    connection.recv(65536)
+                    connection.sendall(answer)
+
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            with pytest.raises(RelayError):
+                port = server.getsockname()[1]
+                RelayClient(f"http://127.0.0.1:{port}", "s3cret", timeout=2).publish("n", {"data": None})
+            thread.join(2)
 
 
 def test_the_client_raises_when_the_relay_is_down():

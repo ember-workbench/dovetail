@@ -20,6 +20,7 @@ import json
 import time
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPException
 from typing import Any
 
 __all__ = ["RelayClient", "RelayError", "sign_token", "verify_token"]
@@ -107,7 +108,7 @@ class RelayClient:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 return json.loads(response.read())
-        except (OSError, ValueError) as error:
+        except (OSError, HTTPException, ValueError) as error:
             # No part of the body in the message: it can have the data of a user.
             raise RelayError(
                 f"dovetail: the relay did not take the {route}: {type(error).__name__}"
