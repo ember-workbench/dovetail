@@ -107,7 +107,7 @@ class Hub:
         self.streams: dict[str, tuple[Connection, str, asyncio.Queue[str | None]]] = {}
         self._sweeper: asyncio.Task[None] | None = None
         self._unsubscribe: Callable[[], None] | None = None
-        self._subscribed = False
+        self._subscribing = asyncio.Lock()
         self._timers: set[asyncio.TimerHandle] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -150,10 +150,12 @@ class Hub:
     async def add_stream(self, id: str, connection: Connection, auth: str) -> asyncio.Queue[str | None]:
         frames: asyncio.Queue[str | None] = asyncio.Queue()
         self.streams[id] = (connection, auth, frames)
-        # With a bus, the hub listens to it while it has a stream.
-        if self.bus and not self._subscribed:
-            self._subscribed = True
-            self._unsubscribe = await self.bus.subscribe(self._from_bus)
+        # With a bus, the hub listens to it while it has a stream. Each new stream waits until the
+        # bus confirms the subscription.
+        if self.bus:
+            async with self._subscribing:
+                if not self._unsubscribe:
+                    self._unsubscribe = await self.bus.subscribe(self._from_bus)
             # Each stream ended while the bus confirmed the subscription.
             if not self.streams:
                 self._stop_listening()
@@ -168,7 +170,6 @@ class Hub:
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
-            self._subscribed = False
 
     async def post(self, id: str, auth: str, text: str) -> int:
         """Gives the frame of a ``POST /sse`` to its stream. Answers the HTTP status."""
@@ -353,19 +354,6 @@ class DovetailASGI:
         connection = self.hub.open()
         session = connection.session
         assert session is not None
-        # Before the ``open`` event, so the first POST finds the stream (also on the bus).
-        frames = await self.hub.add_stream(id, connection, _digest(scope))
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [
-                    (b"content-type", b"text/event-stream"),
-                    (b"cache-control", b"no-cache"),
-                    (b"x-accel-buffering", b"no"),
-                ],
-            }
-        )
 
         async def body(text: str) -> None:
             await send({"type": "http.response.body", "body": text.encode("utf-8"), "more_body": True})
@@ -381,8 +369,22 @@ class DovetailASGI:
             while (text := await frames.get()) is not None:
                 await session.receive(text)
 
-        tasks = [self.hub.spawn(watch()), self.hub.spawn(work())]
+        tasks: list[asyncio.Task[Any]] = []
         try:
+            # Before the ``open`` event, so the first POST finds the stream (also on the bus).
+            frames = await self.hub.add_stream(id, connection, _digest(scope))
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"text/event-stream"),
+                        (b"cache-control", b"no-cache"),
+                        (b"x-accel-buffering", b"no"),
+                    ],
+                }
+            )
+            tasks += [self.hub.spawn(watch()), self.hub.spawn(work())]
             await body(f"event: open\ndata: {json.dumps({'connection': id})}\n\n")
             while True:
                 try:

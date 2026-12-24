@@ -335,6 +335,47 @@ class TestSseWithABus:
         await client.done()
         assert bus.listeners == []
 
+    async def test_opens_a_stream_only_when_it_listens_to_the_bus(self, make):
+        class SlowBus(MemoryBus):
+            def __init__(self):
+                super().__init__()
+                self.confirm = asyncio.Event()
+
+            async def subscribe(self, listener):
+                await self.confirm.wait()
+                return await super().subscribe(listener)
+
+        bus = SlowBus()
+        app = make(bus=bus)
+        streams = [asyncio.ensure_future(stream(app)) for _ in range(2)]
+        await asyncio.sleep(0.02)
+        assert [task.done() for task in streams] == [False, False]
+        bus.confirm.set()
+        for client, connection, _ in await asyncio.gather(*streams):
+            await post(app, connection, HELLO)
+            assert (await event(client))["type"] == "welcome"
+        assert len(bus.listeners) == 1
+
+    async def test_listens_again_after_a_subscription_that_failed(self, make):
+        class BrokenBus(MemoryBus):
+            broken = True
+
+            async def subscribe(self, listener):
+                if self.broken:
+                    raise ConnectionError("the bus is down")
+                return await super().subscribe(listener)
+
+        bus = BrokenBus()
+        app = make(bus=bus)
+        client = Client(app, http("GET", "/sse"))
+        with pytest.raises(ConnectionError):
+            await client.done()
+        assert (app.hub.size, app.hub.streams, app.server.connections) == (0, {}, 0)
+        bus.broken = False
+        client, connection, _ = await stream(app)
+        await post(app, connection, HELLO)
+        assert (await event(client))["type"] == "welcome"
+
 
 ACTOR = {"type": "user", "id": "u2"}
 TARGET = {"type": "note", "id": "1"}
