@@ -17,7 +17,7 @@ import {
 } from 'loro-prosemirror'
 import type { LoroDocType, LoroNode, LoroNodeMapping } from 'loro-prosemirror'
 import { LoroDocHandle } from '@dovetail-ts/crdt-loro'
-import type { DocHandle } from '@dovetail-ts/crdt'
+import type { DocHandle, JsonValue } from '@dovetail-ts/crdt'
 import type { EditorBinding } from './binding'
 
 function loroHandle(handle: DocHandle): LoroDocHandle {
@@ -63,6 +63,26 @@ function caret(store: CursorEphemeralStore, peer: PeerID): HTMLElement {
   // The word joiners keep the caret on the line of the text.
   element.append('\u2060', label, '\u2060')
   return element
+}
+
+/**
+ * Puts the carets of a peer in the store. A peer sent the bytes, and one cursor that is not valid
+ * in the store stops the drawing of all carets. So a store of its own reads them first.
+ */
+function applyCarets(store: CursorEphemeralStore, value: JsonValue | undefined): void {
+  if (!Array.isArray(value)) return
+  const bytes = Uint8Array.from(value.filter(byte => typeof byte === 'number'))
+  if (bytes.length !== value.length) return
+  const check = new CursorEphemeralStore('0')
+  try {
+    check.apply(bytes)
+    check.getAll()
+  } catch {
+    return
+  } finally {
+    check.destroy()
+  }
+  store.apply(bytes)
 }
 
 /** The binding of `@dovetail-ts/crdt-loro` documents. */
@@ -143,14 +163,13 @@ export const loroBinding: EditorBinding = {
             awareness.onChange(change => {
               if (change.local) return
               const states = awareness.getStates()
-              for (const id of [...change.added, ...change.updated]) {
-                const bytes = states.get(id)?.[CURSOR_FIELD]
-                if (Array.isArray(bytes) && bytes.every(byte => typeof byte === 'number')) {
-                  store.apply(Uint8Array.from(bytes))
-                }
-              }
+              for (const id of [...change.added, ...change.updated])
+                applyCarets(store, states.get(id)?.[CURSOR_FIELD])
             }),
           )
+          // The peers that were there before the editor.
+          for (const [id, state] of awareness.getStates())
+            if (id !== awareness.clientId) applyCarets(store, state[CURSOR_FIELD])
         },
 
         onDestroy() {

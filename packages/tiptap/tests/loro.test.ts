@@ -7,6 +7,7 @@ import '@harnessed-ts/should/register'
 import { TiptapEditorHarness } from '@dovetail-ts/test-support'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
+import { CursorEphemeralStore } from 'loro-prosemirror'
 import type { DocHandle, JsonValue } from '@dovetail-ts/crdt'
 import { loroEngine } from '@dovetail-ts/crdt-loro'
 import type { LoroDocHandle } from '@dovetail-ts/crdt-loro'
@@ -162,6 +163,42 @@ describe('remote carets', () => {
 
     await b.screen.carets.should.eql(['Ann'])
     await b.screen.caretStyle.should.not.match(/url\(|red/)
+  })
+})
+
+describe('carets from awareness', () => {
+  /** Ann with a caret, and the document of Bob with her awareness, before the editor of Bob. */
+  async function annWithCaret(): Promise<[Pane, LoroDocHandle]> {
+    const engine = loroEngine({ now: () => now })
+    const a = await pane(engine.create(), ANN)
+    const handle = engine.load(a.handle.snapshot())
+    pipe(a.handle, handle)
+    a.editor.commands.insertContent('Hello world')
+    a.editor.view.focus()
+    a.editor.commands.setTextSelection({ from: 1, to: 6 })
+    await tick()
+    return [a, handle]
+  }
+
+  it('shows the caret of a peer that is there before the editor', async () => {
+    const [, handle] = await annWithCaret()
+    const b = await pane(handle, BOB)
+    await tick()
+    await b.screen.carets.should.eql(['Ann'])
+  })
+
+  it('ignores cursor bytes that it cannot read, and keeps the other carets', async () => {
+    const [, handle] = await annWithCaret()
+    const b = await pane(handle, BOB)
+    const hostile = new CursorEphemeralStore('99')
+    cleanups.push(() => hostile.destroy())
+    hostile.set('99', { anchor: Uint8Array.of(1, 2, 3), focus: null, user: null })
+    const fields: JsonValue[] = [[], [1, 2, 3], [...hostile.encodeAll()], 'x', ['x'], null]
+    for (const loroCursor of fields)
+      expect(() => handle.awareness.applyRemoteState('s-x', { loroCursor })).not.toThrow()
+    await tick()
+    b.editor.commands.insertContentAt(1, 'Oh ')
+    await b.screen.carets.should.eql(['Ann'])
   })
 })
 
@@ -345,43 +382,6 @@ describe('comment threads', () => {
   })
 })
 
-describe('comment edit and remove', () => {
-  /** A thread of Ann on "word", with a reply of Bob one second later. */
-  function discussion(a: Pane, b: Pane) {
-    a.editor.commands.insertContent('Fix this word please')
-    const from = positionOf(a.editor, 'word')
-    a.editor.commands.setTextSelection({ from, to: from + 4 })
-    const thread = a.dovetail.threads.create('Which word?')
-    now += 1000
-    const reply = b.dovetail.threads.reply(thread.id, 'This one')
-    return { thread, first: thread.comments[0]!, reply }
-  }
-
-  it('edits the body of a comment, and each peer gets the body and the edit time', async () => {
-    const [a, b] = await twoPanes()
-    const { first, reply } = discussion(a, b)
-    now += 1000
-    const edited = a.dovetail.threads.edit(first.id, 'Which word here?')
-
-    expect(edited).toEqual({
-      ...first,
-      body: 'Which word here?',
-      editedAt: '2026-12-03T10:00:02.000Z',
-    })
-    expect(b.dovetail.threads.list()[0]?.comments).toEqual([edited, reply])
-  })
-
-  it('removes a comment but keeps its record, so the replies keep their place', async () => {
-    const [a, b] = await twoPanes()
-    const { first, reply } = discussion(a, b)
-    a.dovetail.threads.remove(first.id)
-
-    expect(b.dovetail.threads.list()[0]?.comments).toEqual([
-      { ...first, body: '', deleted: true },
-      reply,
-    ])
-    expect(() => b.dovetail.threads.edit(first.id, 'Back')).toThrow(
-      `The comment "${first.id}" is removed.`,
 describe('comment marks', () => {
   it('stay on their text while this user types before it, in it and after it', async () => {
     const [a, b] = await twoPanes()
@@ -420,6 +420,43 @@ describe('comment marks', () => {
   })
 })
 
+describe('comment edit and remove', () => {
+  /** A thread of Ann on "word", with a reply of Bob one second later. */
+  function discussion(a: Pane, b: Pane) {
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    const thread = a.dovetail.threads.create('Which word?')
+    now += 1000
+    const reply = b.dovetail.threads.reply(thread.id, 'This one')
+    return { thread, first: thread.comments[0]!, reply }
+  }
+
+  it('edits the body of a comment, and each peer gets the body and the edit time', async () => {
+    const [a, b] = await twoPanes()
+    const { first, reply } = discussion(a, b)
+    now += 1000
+    const edited = a.dovetail.threads.edit(first.id, 'Which word here?')
+
+    expect(edited).toEqual({
+      ...first,
+      body: 'Which word here?',
+      editedAt: '2026-12-03T10:00:02.000Z',
+    })
+    expect(b.dovetail.threads.list()[0]?.comments).toEqual([edited, reply])
+  })
+
+  it('removes a comment but keeps its record, so the replies keep their place', async () => {
+    const [a, b] = await twoPanes()
+    const { first, reply } = discussion(a, b)
+    a.dovetail.threads.remove(first.id)
+
+    expect(b.dovetail.threads.list()[0]?.comments).toEqual([
+      { ...first, body: '', deleted: true },
+      reply,
+    ])
+    expect(() => b.dovetail.threads.edit(first.id, 'Back')).toThrow(
+      `The comment "${first.id}" is removed.`,
     )
   })
 
@@ -498,46 +535,6 @@ describe('comment marks', () => {
   })
 })
 
-describe('activity events', () => {
-  it('reports local edits once per interval, comments and restores, but not remote edits', async () => {
-    const [a, b] = await twoPanes()
-    a.editor.commands.insertContent('One')
-    a.editor.commands.insertContent(' two')
-    const version = a.dovetail.versions.create()
-    a.editor.commands.setTextSelection({ from: 1, to: 4 })
-    const thread = a.dovetail.threads.create('Note')
-    a.dovetail.versions.restore(version.id)
-
-    expect(a.events).toEqual([
-      { verb: 'edited', actor: 'u1', createdAt: '2026-12-03T10:00:00.000Z' },
-      {
-        verb: 'commented',
-        actor: 'u1',
-        createdAt: '2026-12-03T10:00:00.000Z',
-        threadId: thread.id,
-        commentId: thread.comments[0]?.id,
-      },
-      {
-        verb: 'restored',
-        actor: 'u1',
-        createdAt: '2026-12-03T10:00:00.000Z',
-        versionId: version.id,
-      },
-    ])
-    expect(b.events).toEqual([])
-  })
-})
-
-describe('the binding', () => {
-  it('refuses a document of another engine', async () => {
-    const { yjsEngine } = await import('@dovetail-ts/crdt-yjs')
-    const handle = yjsEngine().create()
-    cleanups.push(() => handle.destroy())
-    expect(() =>
-      loroBinding.extensions({ handle, field: 'default', user: ANN, cursors: false }),
-    ).toThrow('The loro binding needs a document of @dovetail-ts/crdt-loro.')
-  })
-})
 /** Records that a peer with other code can write in the shared maps. */
 const BAD_THREADS: Record<string, JsonValue> = {
   't-1': { id: 't-1', anchor: { from: null, to: null } },
@@ -599,3 +596,43 @@ describe('records of a peer with other code', () => {
   })
 })
 
+describe('activity events', () => {
+  it('reports local edits once per interval, comments and restores, but not remote edits', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('One')
+    a.editor.commands.insertContent(' two')
+    const version = a.dovetail.versions.create()
+    a.editor.commands.setTextSelection({ from: 1, to: 4 })
+    const thread = a.dovetail.threads.create('Note')
+    a.dovetail.versions.restore(version.id)
+
+    expect(a.events).toEqual([
+      { verb: 'edited', actor: 'u1', createdAt: '2026-12-03T10:00:00.000Z' },
+      {
+        verb: 'commented',
+        actor: 'u1',
+        createdAt: '2026-12-03T10:00:00.000Z',
+        threadId: thread.id,
+        commentId: thread.comments[0]?.id,
+      },
+      {
+        verb: 'restored',
+        actor: 'u1',
+        createdAt: '2026-12-03T10:00:00.000Z',
+        versionId: version.id,
+      },
+    ])
+    expect(b.events).toEqual([])
+  })
+})
+
+describe('the binding', () => {
+  it('refuses a document of another engine', async () => {
+    const { yjsEngine } = await import('@dovetail-ts/crdt-yjs')
+    const handle = yjsEngine().create()
+    cleanups.push(() => handle.destroy())
+    expect(() =>
+      loroBinding.extensions({ handle, field: 'default', user: ANN, cursors: false }),
+    ).toThrow('The loro binding needs a document of @dovetail-ts/crdt-loro.')
+  })
+})
