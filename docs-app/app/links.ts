@@ -1,5 +1,6 @@
 import { registerDestructor } from '@ember/destroyable'
 import type RouterService from '@ember/routing/router-service'
+import { goTo, stopScroll } from './go-to.ts'
 
 /**
  * The app-relative path a link to `href` goes to, when the router should take it: same origin,
@@ -32,8 +33,11 @@ export function routeLinks(owner: object, router: RouterService): void {
     const path = routablePath(anchor.href, window.location.href, router.rootURL)
     if (path === undefined) return
     event.preventDefault()
-    void router.transitionTo(path)
+    void goTo(router, path)
   }
   document.body.addEventListener('click', handler)
-  registerDestructor(owner, () => document.body.removeEventListener('click', handler))
+  registerDestructor(owner, () => {
+    document.body.removeEventListener('click', handler)
+    stopScroll()
+  })
 }

@@ -6,6 +6,7 @@ import { Button, Kbd } from '@ember-joinery/ember'
 import type { Doc, Hit, SearchProvider, SearchQuery } from '@scribe-ts/core'
 import { local } from '@scribe-ts/local'
 import { CommandPalette, PaletteMachine, keyLabels } from '@scribe-ts/palette'
+import { goTo } from './go-to.ts'
 import { loadOnce } from './load-once.ts'
 
 /** One search entry: a page (its h1), or one h2 or h3 section of it. */
@@ -96,19 +97,6 @@ const label = (hit: Hit) => {
   return title === page ? title : `${page} › ${title}`
 }
 
-/** Scrolls to the heading `id`. The prose of a page renders after its route, so it can wait. */
-function scrollWhenThere(id: string) {
-  const scroll = () => {
-    const heading = document.getElementById(id)
-    heading?.scrollIntoView()
-    return Boolean(heading)
-  }
-  if (scroll()) return
-  const observer = new MutationObserver(() => scroll() && observer.disconnect())
-  observer.observe(document.body, { childList: true, subtree: true })
-  setTimeout(() => observer.disconnect(), 10_000)
-}
-
 /** The Scribe palette over the guide: ⌘K / Ctrl+K, or the search button, opens it. */
 export default class GuidePalette extends Component {
   @service declare router: RouterService
@@ -117,18 +105,15 @@ export default class GuidePalette extends Component {
 
   palette = new PaletteMachine({
     commands: [],
-    search: { provider: guideSearch, index: 'guide', label, onSelect: hit => this.go(hit.id) },
+    search: {
+      provider: guideSearch,
+      index: 'guide',
+      label,
+      onSelect: hit => goTo(this.router, hit.id),
+    },
   })
 
   open = () => this.palette.open()
-
-  async go(id: string) {
-    const [path, anchor] = id.split('#')
-    await this.router.transitionTo(path!)
-    if (!anchor) return
-    history.replaceState(history.state, '', `${location.pathname}#${anchor}`)
-    scrollWhenThere(anchor)
-  }
 
   <template>
     <Button @variant='outline' @size='sm' class='guide-search' {{on 'click' this.open}}>

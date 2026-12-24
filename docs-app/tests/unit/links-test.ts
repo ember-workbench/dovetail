@@ -1,5 +1,8 @@
 import { module, test } from 'qunit'
-import { routablePath } from 'docs-app/links'
+import { destroy } from '@ember/destroyable'
+import { settled, waitUntil } from '@ember/test-helpers'
+import type RouterService from '@ember/routing/router-service'
+import { routablePath, routeLinks } from 'docs-app/links'
 
 const ROOT = '/dovetail/guide/'
 const HERE = 'https://ember-workbench.dev/dovetail/guide/getting-started/introduction.md'
@@ -39,5 +42,81 @@ module('Unit | routablePath', function () {
     const here = 'http://localhost:4200/getting-started/introduction.md'
     assert.strictEqual(routablePath('/servers/express.md', here, '/'), '/servers/express.md')
     assert.strictEqual(routablePath('http://example.com/', here, '/'), undefined)
+  })
+})
+
+module('Unit | routeLinks', function (hooks) {
+  let owner: object
+  let place: HTMLElement
+  let went: string[]
+
+  hooks.beforeEach(function () {
+    owner = {}
+    went = []
+    place = document.createElement('div')
+    document.body.append(place)
+    const router = { rootURL: '/', transitionTo: (path: string) => went.push(path) }
+    routeLinks(owner, router as unknown as RouterService)
+  })
+
+  hooks.afterEach(function () {
+    place.remove()
+    destroy(owner)
+  })
+
+  /** Clicks the first element of `html`. Gives true when the browser must not follow the link. */
+  function click(html: string, init: MouseEventInit = {}): boolean {
+    place.innerHTML = html
+    let prevented = false
+    const last = (event: Event) => {
+      prevented = event.defaultPrevented
+      event.preventDefault()
+    }
+    window.addEventListener('click', last, { once: true })
+    const target = place.querySelector('b, g') ?? place.firstElementChild!
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+    return prevented
+  }
+
+  test('a plain click on a link of the guide goes to the router', function (assert) {
+    assert.true(click('<a href="/servers/a.md">A</a>'))
+    assert.true(click('<a href="/servers/b.md" target="_self"><b>B</b></a>'))
+    assert.deepEqual(went, ['/servers/a.md', '/servers/b.md'])
+  })
+
+  test('a link to a heading opens the page, then has the hash in the URL', async function (assert) {
+    const url = window.location.href
+    assert.true(click('<a href="/servers/a.md?x=1#limits">A</a>'))
+    await settled()
+    await waitUntil(() => window.location.hash === '#limits')
+    history.replaceState(history.state, '', url)
+    assert.deepEqual(went, ['/servers/a.md?x=1'])
+  })
+
+  test('the browser keeps each other click', function (assert) {
+    const link = '<a href="/servers/a.md">A</a>'
+    for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
+      assert.false(click(link, { [key]: true }), key)
+    assert.false(click(link, { button: 1 }), 'the middle button')
+    assert.false(click('<a href="/servers/a.md" target="_blank">A</a>'), 'a new tab')
+    assert.false(click('<a href="/servers/a.md" download>A</a>'), 'a download')
+    assert.false(click('<a>A</a>'), 'no href')
+    assert.false(click('<p>A</p>'), 'no link')
+    assert.false(click('<svg><a href="/servers/a.md"><g></g></a></svg>'), 'svg')
+    assert.false(click('<a href="https://example.com/">A</a>'), 'another site')
+    assert.deepEqual(went, [])
+  })
+
+  test('a click that another handler took does not go to the router', function (assert) {
+    place.addEventListener('click', event => event.preventDefault(), { once: true })
+    assert.true(click('<a href="/servers/a.md">A</a>'))
+    assert.deepEqual(went, [])
+  })
+
+  test('the clicks stop with the owner', async function (assert) {
+    destroy(owner)
+    await settled()
+    assert.false(click('<a href="/servers/a.md">A</a>'))
+    assert.deepEqual(went, [])
   })
 })
