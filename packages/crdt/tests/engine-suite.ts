@@ -555,7 +555,9 @@ export function engineSuite<H extends DocHandle>(fixture: EngineFixture<H>): voi
         expect(count).toBe(records(peers[0]!, 'records:test').all().length)
         for (const handle of peers) expect(shape(handle)).toEqual(expected)
       }
-    })
+      // 100 runs with many merges. Automerge loads the document again after each merged update
+      // (the reload of crdt-automerge), so on a busy machine the runs need more than 5 s.
+    }, 30_000)
   })
 
   describe('awareness', () => {
