@@ -51,7 +51,10 @@ export interface CallOptions {
   transport: CallTransport
   /** The presence on the data channels, when the call has it (WI-C4). */
   channelPresence?: ChannelPresence
-  /** Called once at `leave()`, after the transport leaves. */
+  /**
+   * Called once when the call ends, after the transport leaves: at `leave()`, or when the server
+   * cannot carry calls.
+   */
   onLeave?(): void
 }
 
@@ -162,12 +165,11 @@ export class Call {
   /** Moves the statechart from the state of the transport and its links. */
   #update(): void {
     const transport = this.transport
-    if (transport.state === 'unavailable') {
-      if (this.machine.can.unavailable) {
-        this.#stop?.()
-        transport.leave()
-        this.machine.unavailable(transport.error ?? 'calls are not available')
-      }
+    if (transport.state === 'unavailable' && this.machine.can.unavailable) {
+      this.#stop?.()
+      transport.leave()
+      this.machine.unavailable(transport.error ?? 'calls are not available')
+      this.#options.onLeave?.()
       return
     }
     const states = transport.peers.map(peer => peer.state)

@@ -255,6 +255,15 @@ describe('a call on the mesh transport', () => {
     expect(w.hub.log).toEqual([])
   })
 
+  it('goes to reconnecting when a server that carries no calls takes over', async () => {
+    const w = world()
+    const a = w.add('a')
+    a.join()
+    expect(a.state).toBe(CallState.Connected)
+    w.hub.ends.get('s-a')?.set({ ready: false, unavailable: 'no calls' })
+    expect(a.state).toBe(CallState.Reconnecting)
+  })
+
   it('keeps the link of a peer that goes from the roster for a short time, as at a reconnect', async () => {
     const w = world({ leaveGrace: 5000 })
     const a = w.add('a')
