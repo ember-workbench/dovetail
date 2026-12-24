@@ -42,24 +42,12 @@ module Dovetail
 
         # Tells the reactor that the connection has bytes to write.
         def flush(connection)
-          run do
-            monitor = connection.monitor
-            monitor.interests = :rw if monitor && !monitor.closed?
-          end
+          run { open_monitor(connection)&.interests = :rw }
         end
 
         # Stops the reads and the writes of the connection, and closes its socket.
         def detach(connection)
-          run do
-            monitor = connection.monitor
-            @selector.deregister(connection.io) if monitor && !monitor.closed?
-            connection.monitor = nil
-            begin
-              connection.io.close
-            rescue IOError, SystemCallError
-              nil
-            end
-          end
+          run { release(connection) }
         end
 
         # Calls the block each `seconds`, on the reactor thread.
@@ -112,6 +100,23 @@ module Dovetail
         def drain_todo
           loop { guard { @todo.pop(true).call } }
         rescue ThreadError
+          nil
+        end
+
+        def open_monitor(connection)
+          monitor = connection.monitor
+          monitor if monitor && !monitor.closed?
+        end
+
+        def release(connection)
+          @selector.deregister(connection.io) if open_monitor(connection)
+          connection.monitor = nil
+          close(connection.io)
+        end
+
+        def close(io)
+          io.close
+        rescue IOError, SystemCallError
           nil
         end
 

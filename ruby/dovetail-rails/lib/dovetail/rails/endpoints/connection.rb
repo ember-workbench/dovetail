@@ -51,14 +51,7 @@ module Dovetail
 
         # Called by the reactor: the socket takes bytes.
         def writable
-          done = @out_lock.synchronize do
-            unless @out.empty?
-              written = @io.write_nonblock(@out, exception: false)
-              @out = @out.byteslice(written..) if written.is_a?(Integer)
-            end
-            @out.empty?
-          end
-          return unless done
+          return unless write_out
 
           @monitor.interests = :r if @monitor && !@monitor.closed?
           @hub.reactor.detach(self) if @close_after_flush
@@ -99,6 +92,15 @@ module Dovetail
 
         private
 
+        # Writes the bytes that the socket takes. True when no byte waits.
+        def write_out
+          @out_lock.synchronize do
+            written = @out.empty? ? 0 : @io.write_nonblock(@out, exception: false)
+            @out = @out.byteslice(written..) if written.is_a?(Integer)
+            @out.empty?
+          end
+        end
+
         # Adds bytes to the write buffer. A client that does not read must not fill the memory
         # of the server: over `max_buffered_bytes`, the connection ends.
         def write(bytes)
@@ -113,13 +115,17 @@ module Dovetail
 
         # Runs the blocks of one connection one at a time, in order, on the worker pool.
         def run_in_order(&block)
+          @hub.workers.post { drain } if enqueue(block)
+        end
+
+        # Adds a block. True when no worker runs the blocks of this connection now.
+        def enqueue(block)
           @inbox_lock.synchronize do
             @inbox << block
-            return if @draining
-
+            idle = !@draining
             @draining = true
+            idle
           end
-          @hub.workers.post { drain }
         end
 
         def drain

@@ -85,15 +85,8 @@ module Dovetail
 
         # Gives the frame of a `POST /sse` to its stream. Answers the HTTP status.
         def post(id, auth, text)
-          if shared?
-            # The pubsub carries JSON, which must be UTF-8. An empty frame gets the same error from
-            # the session as a frame that is not valid.
-            text = "" unless text.valid_encoding?
-            # Each frame goes through the pubsub, also for a stream of this process. Thus a frame
-            # does not go before a frame that the client sent earlier to another process.
-            pubsub.broadcast(SSE_FRAMES, JSON.generate("connection" => id, "auth" => auth, "text" => text))
-            return 202
-          end
+          return post_to_pubsub(id, auth, text) if shared?
+
           stream = @lock.synchronize { @streams[id] }
           return 404 unless stream
           return 403 unless stream.auth == auth
@@ -113,6 +106,16 @@ module Dovetail
         private
 
         def pubsub = ActionCable.server.pubsub
+
+        # Each frame goes through the pubsub, also for a stream of this process. Thus a frame does
+        # not go before a frame that the client sent earlier to another process.
+        def post_to_pubsub(id, auth, text)
+          # The pubsub carries JSON, which must be UTF-8. An empty frame gets the same error from the
+          # session as a frame that is not valid.
+          text = "" unless text.valid_encoding?
+          pubsub.broadcast(SSE_FRAMES, JSON.generate("connection" => id, "auth" => auth, "text" => text))
+          202
+        end
 
         # True when the pubsub adapter reaches the other processes of the app. The async,
         # inline and test adapters stay in one process.

@@ -25,17 +25,8 @@ module Dovetail
           message = ActiveSupport::JSON.decode(raw)
           session.sink.send_text(message["frame"]) unless message["except"] == session.id
         end
-        key = [session.id, room]
-        joined = @lock.synchronize do
-          next true if @handlers.key?(key)
-
-          @handlers[key] = handler
-          false
-        end
         # A second join of a room has its stream already.
-        return ready.call if joined
-
-        subscribe(session, room, handler)
+        subscribe(session, room, handler) if first_join?(session, room, handler)
         ready.call
       end
 
@@ -51,6 +42,11 @@ module Dovetail
       end
 
       private
+
+      # Keeps the handler of the room. False when the session has one already.
+      def first_join?(session, room, handler)
+        @lock.synchronize { (@handlers[[session.id, room]] ||= handler).equal?(handler) }
+      end
 
       # The frame of the join waits here, so the ack goes out before the next frame of the
       # session runs, and after the subscription is live. After a failure, the next join of the
