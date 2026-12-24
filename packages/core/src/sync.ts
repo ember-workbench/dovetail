@@ -201,7 +201,8 @@ export class SyncClient {
 
   /**
    * Applies `op` at once, and puts it in the queue for `room`. Resolves with the id of the
-   * write when the queue has it.
+   * write when the queue has it. When the queue cannot store the write, the change rolls back and
+   * the promise rejects.
    */
   async write(room: string, op: StoreOp): Promise<string> {
     const id = globalThis.crypto.randomUUID()
@@ -209,7 +210,13 @@ export class SyncClient {
     op = remapOp(op, this.ledger.idMap)
     const base = this.ledger.baseOf(op)
     this.ledger.apply(id, op)
-    await this.#queue.add({ id, room, op, base })
+    try {
+      await this.#queue.add({ id, room, op, base })
+    } catch (error) {
+      // The write never goes to the server, so the change must not stay in the store.
+      this.ledger.discard(id)
+      throw error
+    }
     await this.#changed()
     return id
   }
@@ -385,7 +392,14 @@ export class SyncClient {
       deadLetters,
       errors: [...this.ledger.errors],
     }
-    for (const listener of [...this.#listeners]) listener(this.#state)
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(this.#state)
+      } catch (error) {
+        // The other listeners and the drain loop go on.
+        console.error(error)
+      }
+    }
   }
 
   #drain(): void {

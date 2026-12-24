@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Resource, ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
 import { Connection, SyncClient, WriteQueue, openDovetailDB } from '../src/index.ts'
 import type { StoreSink, SyncClientOptions, SyncState } from '../src/index.ts'
@@ -639,6 +639,33 @@ describe('SyncClient', () => {
     finish()
     await settle(clock)
     expect(sink.title('1')).toBe('Old')
+  })
+
+  it('rolls back a write that the queue cannot store', async () => {
+    const queue = new WriteQueue(await openDovetailDB())
+    const { client, sink } = await setup({}, { queue })
+    sink.apply(edit('1', 'Server'))
+    queue.add = () => Promise.reject(new Error('the disk is full'))
+    await expect(client.write('note:1', edit('1', 'A'))).rejects.toThrow('the disk is full')
+    expect(sink.title('1')).toBe('Server')
+    expect(client.ledger.pending).toBe(0)
+  })
+
+  it('sends the writes when a state listener throws, and calls the other listeners', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { server, clock, client } = await setup()
+    const queued: number[] = []
+    client.onChange(() => {
+      throw new Error('bad listener')
+    })
+    client.onChange(state => queued.push(state.queued))
+    await client.write('note:1', edit('1', 'A'))
+    await client.write('note:1', edit('2', 'B'))
+    await settle(clock)
+    expect(server.sent('write')).toHaveLength(2)
+    expect(queued.at(-1)).toBe(0)
+    expect(errors).toHaveBeenCalledWith(new Error('bad listener'))
+    errors.mockRestore()
   })
 
   it('calls the state listeners', async () => {
