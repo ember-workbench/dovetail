@@ -231,6 +231,17 @@ describe('OptimisticLedger', () => {
     expect(ledger.errors).toEqual([])
     expect(sink.log).toEqual([])
   })
+
+  it('merges the ack document into the server state of the record', () => {
+    const ops: StoreOp[] = []
+    const ledger = new OptimisticLedger({
+      apply: op => ops.push(op),
+      peek: () => ({ type: 'note', id: '1', attributes: { title: 'Server', body: 'b' } }),
+    })
+    ledger.apply('w1', note('1', { title: 'Local' }))
+    ledger.ack('w1', { data: { type: 'note', id: '1', attributes: { title: 'Acked' } } })
+    expect(ops.at(-1)).toEqual(note('1', { title: 'Acked', body: 'b' }))
+  })
 })
 
 describe('remapOp', () => {

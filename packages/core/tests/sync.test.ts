@@ -215,6 +215,21 @@ describe('SyncClient', () => {
     expect(client.state.queued).toBe(0)
   })
 
+  it('makes the backoff of a write longer after each error', async () => {
+    const { server, clock, client } = await setup({ onWrite: () => ({ error: 'rate-limited' }) })
+    await client.write('note:1', edit('1', 'A'))
+    await settle(clock)
+    const counts = [server.sent('write').length]
+    for (const ms of [100, 100, 100, 200]) {
+      await settle(clock, ms)
+      counts.push(server.sent('write').length)
+    }
+    expect(counts).toEqual([1, 2, 2, 3, 3])
+    server.options.onWrite = () => ({ ack: true })
+    await settle(clock, 1000)
+    expect(client.state.queued).toBe(0)
+  })
+
   it('sends a write again after the ack timeout, so the queue does not stop', async () => {
     let silent = 1
     const { server, clock, client } = await setup({
@@ -508,6 +523,8 @@ describe('SyncClient', () => {
     expect(client.state.deadLetters).toEqual([])
   })
 
+  /** Stops the subscription of `note:1` in `resetSetup`. */
+  let leave = () => {}
   /** A server that answers each join with `since` with a reset, and a store with two rooms. */
   async function resetSetup(reload: SyncClientOptions['reload']) {
     const o = await setup(
@@ -520,7 +537,7 @@ describe('SyncClient', () => {
       },
       { reload },
     )
-    o.client.subscribe('note:1')
+    leave = o.client.subscribe('note:1')
     o.client.subscribe('list:1')
     await settle(o.clock)
     o.server.push({
@@ -562,6 +579,36 @@ describe('SyncClient', () => {
     await settle(clock, 5000)
     await settle(clock, 1000)
     expect(client.state.queued).toBe(0)
+  })
+
+  it('keeps a loaded record of a complete set, and drops the answer after the last unsubscribe', async () => {
+    const finish: (() => void)[] = []
+    const { server, clock, client, sink } = await resetSetup(
+      () =>
+        new Promise(resolve =>
+          finish.push(() =>
+            resolve({
+              documents: [{ data: { type: 'note', id: '1', attributes: { title: 'Loaded' } } }],
+              complete: true,
+            }),
+          ),
+        ),
+    )
+    const stop = client.subscribe('note:1')
+    server.peer.close(1011, 'restart')
+    await settle(clock, 1000)
+    finish[0]?.()
+    await settle(clock)
+    expect([...sink.records.keys()].sort()).toEqual(['note:1', 'note:2'])
+    expect(sink.title('1')).toBe('Loaded')
+    stop()
+    sink.apply(edit('1', 'Local store'))
+    server.peer.close(1011, 'restart')
+    await settle(clock, 1000)
+    leave()
+    finish[1]?.()
+    await settle(clock)
+    expect(sink.title('1')).toBe('Local store')
   })
 
   it('keeps the records that the reload does not have when the set is not complete', async () => {

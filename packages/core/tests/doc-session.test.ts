@@ -154,6 +154,13 @@ describe.each([
     await settle(w.clock)
     expect(b.map.get('title')).toBe('Offline')
     expect(a.session.synced).toBe(true)
+    // The server has the edit now, so a later join does not send it again.
+    const updates = () => w.sent.filter(m => m.type === 'doc-update').length
+    const before = updates()
+    w.peers.find(peer => peer.isOpen)?.close(1011, 'restart')
+    await settle(w.clock, 1000)
+    expect(a.session.synced).toBe(true)
+    expect(updates()).toBe(before)
   })
 
   it('skips the empty step 2 of a document that the server does not have', async () => {
