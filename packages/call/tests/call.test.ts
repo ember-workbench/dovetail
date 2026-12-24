@@ -220,7 +220,9 @@ describe('a call on the mesh transport', () => {
   })
 
   it('takes a signal while its own path is not ready, and never from an empty or its own id', async () => {
-    const w = world()
+    // The candidate comes before a description, so the link of x reports an error.
+    const errors: unknown[] = []
+    const w = world({ onError: error => errors.push(error) })
     const a = w.add('a')
     w.hub.ends.get('s-a')?.set({ ready: false })
     a.join()
@@ -229,6 +231,7 @@ describe('a call on the mesh transport', () => {
       end.send('s-a', { call: 'meet:1', from, to: 'a', candidate: null })
     await settle(w.clock)
     expect(a.peers.map(p => p.peer)).toEqual(['x'])
+    expect(errors).toHaveLength(1)
   })
 
   it('starts the grace time again when a peer leaves a second time', async () => {
