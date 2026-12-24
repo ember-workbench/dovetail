@@ -68,6 +68,12 @@ module Dovetail
           start
         end
 
+        # Calls the block one time after `seconds`, on the reactor thread.
+        def after(seconds, &block)
+          @lock.synchronize { @timers << [nil, now + seconds, block] }
+          start
+        end
+
         # Stops the thread. The connections close their own sockets first.
         def stop
           thread = @lock.synchronize do
@@ -116,9 +122,17 @@ module Dovetail
         end
 
         def run_timers
-          at = now
-          due = @lock.synchronize { @timers.select { |timer| timer[1] <= at }.each { |timer| timer[1] = at + timer[0] } }
-          due.each { |timer| guard { timer[2].call } }
+          due_timers(now).each { |timer| guard { timer[2].call } }
+        end
+
+        # The timers that must run at the time `at`. A timer that repeats gets its next time.
+        def due_timers(at)
+          @lock.synchronize do
+            due = @timers.select { |timer| timer[1] <= at }
+            @timers -= due.reject(&:first)
+            due.select(&:first).each { |timer| timer[1] = at + timer[0] }
+            due
+          end
         end
 
         # One bad connection must not stop the thread of each connection.

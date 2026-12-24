@@ -167,6 +167,25 @@ RSpec.describe Dovetail::Rails::App do
       eventually { Dovetail::Rails.hub.size.zero? }
     end
 
+    it "closes the socket of a client that ends the connection but does not read" do
+      stub_const("Dovetail::Rails::Endpoints::Connection::LINGER", 0.3)
+      client = socket
+      client.send(HELLO)
+      client.next_frame
+      client.send("type" => "join", "id" => "j", "room" => "note:1")
+      client.next_frame
+      io = Dovetail::Rails.hub.instance_variable_get(:@connections).first.io
+      client.freeze_reads
+      # More than the buffers of the socket, and less than max_buffered_bytes.
+      70.times do |i|
+        Dovetail::Rails.server.publish("note:1", { "data" => { "type" => "note", "id" => i.to_s,
+                                                               "attributes" => { "title" => "t" * 100_000 } } })
+      end
+      client.close
+      eventually { Dovetail::Rails.hub.size.zero? }
+      eventually { io.closed? }
+    end
+
     it "answers 426 to a request that is not a WebSocket upgrade" do
       expect(Net::HTTP.get_response(web.uri("/ws")).code).to eq("426")
     end
@@ -249,6 +268,14 @@ RSpec.describe Dovetail::Rails::App do
       expect(Array.new(20) { client.next_frame["ref"] }).to eq(Array.new(20) { |i| "p#{i}" })
     end
 
+    it "answers a POST with bytes that are not UTF-8 with an error on the stream" do
+      client = stream
+      expect(client.post(HELLO)).to eq(202)
+      client.next_frame
+      expect(client.post("{\"type\":\"ping\",\"id\":\"\xff\"}".b)).to eq(202)
+      expect(client.next_frame).to include("type" => "error", "code" => "invalid-message")
+    end
+
     it "answers 202 for a stream that this process does not have: another process can have it" do
       expect(stream.post(HELLO, connection: "none")).to eq(202)
     end
@@ -288,14 +315,6 @@ RSpec.describe Dovetail::Rails::App do
       request = Net::HTTP::Post.new("/notifications/read-all", { "Authorization" => "Bearer u1" })
       response = Net::HTTP.start("127.0.0.1", web.port) { |http| http.request(request) }
       expect(JSON.parse(response.body)).to eq({ "meta" => { "updated" => 1 } })
-    end
-
-    it "answers a POST with bytes that are not UTF-8 with an error on the stream" do
-      client = stream
-      expect(client.post(HELLO)).to eq(202)
-      client.next_frame
-      expect(client.post("{\"type\":\"ping\",\"id\":\"\xff\"}".b)).to eq(202)
-      expect(client.next_frame).to include("type" => "error", "code" => "invalid-message")
     end
 
     it "answers 404 to another path" do

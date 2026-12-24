@@ -10,6 +10,8 @@ module Dovetail
       # so `CableFanout` subscribes it to the pubsub of ActionCable itself.
       class Connection
         READ_BYTES = 16_384
+        # The seconds that the end of a connection waits for the client to read the last bytes.
+        LINGER = 5
 
         attr_reader :io, :session, :opened_at
         attr_accessor :monitor
@@ -69,14 +71,14 @@ module Dovetail
           run_in_order { @session.receive(text) }
         end
 
-        # Ends the connection: the session closes after the frames that wait, and the socket
-        # closes after the bytes that wait (or at once, when the socket is dead).
         # Ends a session with no `hello`. It runs after the frames that wait, so a hello that a slow
         # hook checks still counts, and the reactor does not wait for the hook.
         def close_silent
           run_in_order { @session.close(1008, "no hello") if @session.version.nil? }
         end
 
+        # Ends the connection: the session closes after the frames that wait, and the socket
+        # closes after the bytes that wait (or at once, when the socket is dead).
         def finish(_code, _reason, clean: true)
           return if @ended
 
@@ -86,6 +88,8 @@ module Dovetail
           if clean
             @close_after_flush = true
             @hub.reactor.flush(self)
+            # A client that does not read must not keep the socket open.
+            @hub.reactor.after(LINGER) { @hub.reactor.detach(self) }
           else
             @hub.reactor.detach(self)
           end
