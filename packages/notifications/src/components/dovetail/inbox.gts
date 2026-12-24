@@ -65,6 +65,46 @@ const Row: TOC<{ Args: { view: Inbox; item: NotificationItem } }> = <template>
   </Item>
 </template>
 
+/** The error of the last request, with a button that sends it again. */
+const LoadError: TOC<{ Args: { view: Inbox } }> = <template>
+  {{#if @view.inbox.error}}
+    <Alert data-test-dovetail-inbox-error as |a|>
+      <a.Title>{{@view.t messages.inboxError}}</a.Title>
+      <a.Description>{{@view.inbox.error}}</a.Description>
+      <a.Action>
+        <Button
+          @size='xs'
+          @variant='outline'
+          type='button'
+          data-test-dovetail-retry
+          {{on 'click' @view.retry}}
+        >{{@view.t messages.inboxRetry}}</Button>
+      </a.Action>
+    </Alert>
+  {{/if}}
+</template>
+
+/** The notifications of the open tab, or the empty state. */
+const Notifications: TOC<{ Args: { view: Inbox } }> = <template>
+  {{#if @view.items.length}}
+    <ItemGroup
+      @as='ul'
+      aria-label={{@view.t messages.inboxListLabel}}
+      style='list-style:none;padding:0;margin:0'
+    >
+      {{#each @view.items key='id' as |item|}}
+        <Row @view={{@view}} @item={{item}} />
+      {{/each}}
+    </ItemGroup>
+  {{else if @view.inbox.loaded}}
+    <Empty data-test-dovetail-inbox-empty as |e|>
+      <e.Header>
+        <e.Title>{{@view.emptyText}}</e.Title>
+      </e.Header>
+    </Empty>
+  {{/if}}
+</template>
+
 /**
  * The inbox panel: the Unread and All tabs, mark read, mark all read, archive, load more, and
  * the empty and error states. Its `data-state` is `loading`, `error`, `empty` or `ready`.
@@ -171,21 +211,7 @@ export default class Inbox extends Component<InboxSignature> {
         style='position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
       >{{this.status}}</span>
 
-      {{#if this.inbox.error}}
-        <Alert data-test-dovetail-inbox-error as |a|>
-          <a.Title>{{this.t messages.inboxError}}</a.Title>
-          <a.Description>{{this.inbox.error}}</a.Description>
-          <a.Action>
-            <Button
-              @size='xs'
-              @variant='outline'
-              type='button'
-              data-test-dovetail-retry
-              {{on 'click' this.retry}}
-            >{{this.t messages.inboxRetry}}</Button>
-          </a.Action>
-        </Alert>
-      {{/if}}
+      <LoadError @view={{this}} />
 
       <Tabs @value={{this.tab}} @onValueChange={{this.select}} as |t|>
         <t.List>
@@ -200,23 +226,7 @@ export default class Inbox extends Component<InboxSignature> {
             }}</t.Trigger>
         </t.List>
         <t.Content @value={{this.tab}}>
-          {{#if this.items.length}}
-            <ItemGroup
-              @as='ul'
-              aria-label={{this.t messages.inboxListLabel}}
-              style='list-style:none;padding:0;margin:0'
-            >
-              {{#each this.items key='id' as |item|}}
-                <Row @view={{this}} @item={{item}} />
-              {{/each}}
-            </ItemGroup>
-          {{else if this.inbox.loaded}}
-            <Empty data-test-dovetail-inbox-empty as |e|>
-              <e.Header>
-                <e.Title>{{this.emptyText}}</e.Title>
-              </e.Header>
-            </Empty>
-          {{/if}}
+          <Notifications @view={{this}} />
           {{#if this.inbox.hasMore}}
             <Button
               @variant='outline'
