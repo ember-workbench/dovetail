@@ -6,7 +6,7 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/dovetail.git",
+    "url": "git+https://github.com/ember-workbench/dovetail.git",
     "directory": "packages/call"
   },
   "homepage": "https://ember-workbench.dev/dovetail/",
