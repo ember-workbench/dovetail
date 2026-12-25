@@ -688,6 +688,69 @@ describe('SyncClient', () => {
     expect(sink.title('1')).toBe('Old')
   })
 
+  /** Two resets of `note:1`, each with a reload that waits. */
+  async function twoReloads() {
+    const reloads: { answer(title: string): void; fail(): void }[] = []
+    const o = await resetSetup(
+      () =>
+        new Promise((resolve, reject) =>
+          reloads.push({
+            answer: title => {
+              const note = (id: string) => ({ data: { type: 'note', id, attributes: { title } } })
+              resolve({ documents: [note('1'), note('4')] })
+            },
+            fail: () => reject(new Error('offline')),
+          }),
+        ),
+    )
+    for (let i = 0; i < 2; i++) {
+      o.server.peer.close(1011, 'restart')
+      await settle(o.clock, 1000)
+    }
+    const [first, second] = reloads
+    if (!first || !second) throw new Error('there are not two reloads')
+    const feed = (id: string, title: string) =>
+      o.server.push({ type: 'feed', room: 'note:1', cursor: 'c7', ops: [edit(id, title)] })
+    return { ...o, first, second, feed }
+  }
+
+  it('keeps the answer of the first of two reloads when the second one fails', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('First')
+    feed('3', 'Feed')
+    second.fail()
+    await settle(clock)
+    expect([sink.title('1'), sink.title('3')]).toEqual(['First', 'Feed'])
+    expect(errors).toHaveBeenCalledWith(new Error('offline'))
+    errors.mockRestore()
+  })
+
+  it('takes the first answer after the second reload failed', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads()
+    second.fail()
+    await settle(clock)
+    first.answer('First')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('4')]).toEqual(['First', 'First'])
+    errors.mockRestore()
+  })
+
+  it('gives the feed to the store after the newest reload, when an older one still waits', async () => {
+    const { clock, sink, first, second, feed } = await twoReloads()
+    feed('3', 'Feed')
+    second.answer('Second')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Second', 'Feed'])
+    feed('1', 'Later')
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Later')
+  })
+
   it('rolls back a write that the queue cannot store', async () => {
     const queue = new WriteQueue(await openDovetailDB())
     const { client, sink } = await setup({}, { queue })

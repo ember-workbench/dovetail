@@ -62,6 +62,9 @@ interface RoomSubscription {
   records: Map<string, ResourceIdentifier>
   /** The feed ops that come during a reload. They apply after it. */
   buffer: StoreOp[] | undefined
+  /** The number of the newest reload, and of the newest one whose answer is in the store. */
+  started: number
+  applied: number
 }
 
 /** The state that the UI shows. It does not depend on a framework: wrap it to make it reactive. */
@@ -234,6 +237,8 @@ export class SyncClient {
         release: () => {},
         records: new Map(),
         buffer: undefined,
+        started: 0,
+        applied: 0,
       }
       const stopFeed = this.connection.onFeed(room, message => {
         if (created.buffer) created.buffer.push(...message.ops)
@@ -279,10 +284,14 @@ export class SyncClient {
     if (!reload || this.#stopped) return
     const buffer: StoreOp[] = []
     entry.buffer = buffer
+    const turn = ++entry.started
     try {
       // A host fetch can take long, so `stop()` ends the wait, as in the drain loop.
       const result = await Promise.race([reload(room), this.#halt.then(() => undefined)])
-      if (result && this.#isCurrent(room, entry, buffer)) this.#applyReload(entry, result)
+      if (result && this.#isNews(room, entry, turn)) {
+        entry.applied = turn
+        this.#applyReload(entry, result)
+      }
     } catch (error) {
       // The host hook failed: the room keeps the records that it has, and the feed goes on.
       console.error(error)
@@ -296,11 +305,11 @@ export class SyncClient {
   }
 
   /**
-   * True when the reload with `buffer` is the newest one of a room that is still subscribed. A
-   * later reset starts a new reload, which has newer records.
+   * True when the store does not have the answer of a later reload, and the room is still
+   * subscribed. A later reload that waits or that failed gave no records, so this answer counts.
    */
-  #isCurrent(room: string, entry: RoomSubscription, buffer: StoreOp[]): boolean {
-    return !this.#stopped && this.#rooms.get(room) === entry && entry.buffer === buffer
+  #isNews(room: string, entry: RoomSubscription, turn: number): boolean {
+    return !this.#stopped && this.#rooms.get(room) === entry && turn > entry.applied
   }
 
   /** Puts the documents of a reload in the store. A complete set also removes the other records. */
