@@ -119,4 +119,39 @@ module('Unit | routeLinks', function (hooks) {
     assert.false(click('<a href="/servers/a.md">A</a>'))
     assert.deepEqual(went, [])
   })
+
+  test('a later link, or the end of the app, stops the wait for a heading', async function (assert) {
+    const url = window.location.href
+    const scroll = Element.prototype.scrollIntoView
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this.id)
+    }
+    const heading = async (id: string) => {
+      const element = document.createElement('h2')
+      element.id = id
+      place.replaceChildren(element)
+      // An observer runs before the next task.
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    const wait = async (id: string) => {
+      click(`<a href="/servers/a.md#${id}">A</a>`)
+      await waitUntil(() => window.location.hash === `#${id}`)
+    }
+    try {
+      await wait('there-later')
+      await heading('there-later')
+      await wait('first')
+      click('<a href="/servers/b.md">B</a>')
+      await heading('first')
+      await wait('last')
+      destroy(owner)
+      await settled()
+      await heading('last')
+    } finally {
+      Element.prototype.scrollIntoView = scroll
+      history.replaceState(history.state, '', url)
+    }
+    assert.deepEqual(scrolled, ['there-later'])
+  })
 })
