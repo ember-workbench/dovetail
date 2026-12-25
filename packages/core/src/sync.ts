@@ -60,11 +60,10 @@ interface RoomSubscription {
   release: () => void
   /** The records that the feed or a reload of the room gave, by `type:id`. */
   records: Map<string, ResourceIdentifier>
-  /** The feed ops that come during a reload. They apply after it. */
-  buffer: StoreOp[] | undefined
-  /** The number of the newest reload, and of the newest one whose answer is in the store. */
+  /** The number of the newest reload. */
   started: number
-  applied: number
+  /** The reloads that wait, by number, each with the feed ops that came after its start. */
+  waiting: Map<number, StoreOp[]>
 }
 
 /** The state that the UI shows. It does not depend on a framework: wrap it to make it reactive. */
@@ -236,13 +235,13 @@ export class SyncClient {
         stop: () => {},
         release: () => {},
         records: new Map(),
-        buffer: undefined,
         started: 0,
-        applied: 0,
+        waiting: new Map(),
       }
       const stopFeed = this.connection.onFeed(room, message => {
-        if (created.buffer) created.buffer.push(...message.ops)
-        else for (const op of message.ops) this.#receiveFrom(created, op)
+        for (const held of created.waiting.values()) held.push(...message.ops)
+        if (created.waiting.size > 0) return
+        for (const op of message.ops) this.#receiveFrom(created, op)
       })
       const stopReset = this.connection.onReset(room, () => {
         void this.#track(this.#reload(room, created))
@@ -266,6 +265,7 @@ export class SyncClient {
       subscription.stop()
       this.#rooms.delete(room)
       subscription.release()
+      this.#giveHeld(subscription, [...subscription.waiting.keys()])
     }
   }
 
@@ -282,34 +282,32 @@ export class SyncClient {
   async #reload(room: string, entry: RoomSubscription): Promise<void> {
     const reload = this.#options.reload
     if (!reload || this.#stopped) return
-    const buffer: StoreOp[] = []
-    entry.buffer = buffer
     const turn = ++entry.started
+    entry.waiting.set(turn, [])
     try {
       // A host fetch can take long, so `stop()` ends the wait, as in the drain loop.
       const result = await Promise.race([reload(room), this.#halt.then(() => undefined)])
-      if (result && this.#isNews(room, entry, turn)) {
-        entry.applied = turn
+      // The answer of a later reload, and the last unsubscribe, end the wait of this one.
+      if (result && !this.#stopped && entry.waiting.has(turn)) {
+        const older = [...entry.waiting.keys()].filter(other => other < turn)
+        this.#giveHeld(entry, older)
         this.#applyReload(entry, result)
       }
     } catch (error) {
       // The host hook failed: the room keeps the records that it has, and the feed goes on.
       console.error(error)
     } finally {
-      // A later reset can start a new reload. Only the newest one applies the buffer.
-      if (entry.buffer === buffer) {
-        entry.buffer = undefined
-        if (!this.#stopped) for (const op of buffer) this.#receiveFrom(entry, op)
-      }
+      this.#giveHeld(entry, [turn])
     }
   }
 
-  /**
-   * True when the store does not have the answer of a later reload, and the room is still
-   * subscribed. A later reload that waits or that failed gave no records, so this answer counts.
-   */
-  #isNews(room: string, entry: RoomSubscription, turn: number): boolean {
-    return !this.#stopped && this.#rooms.get(room) === entry && turn > entry.applied
+  /** Ends the wait of the reloads `turns`, and gives the feed ops that they held to the store. */
+  #giveHeld(entry: RoomSubscription, turns: number[]): void {
+    for (const turn of turns) {
+      const held = entry.waiting.get(turn) ?? []
+      entry.waiting.delete(turn)
+      if (!this.#stopped) for (const op of held) this.#receiveFrom(entry, op)
+    }
   }
 
   /** Puts the documents of a reload in the store. A complete set also removes the other records. */

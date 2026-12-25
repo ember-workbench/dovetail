@@ -688,8 +688,8 @@ describe('SyncClient', () => {
     expect(sink.title('1')).toBe('Old')
   })
 
-  /** Two resets of `note:1`, each with a reload that waits. */
-  async function twoReloads() {
+  /** Two resets of `note:1`, each with a reload that waits. `between` is the feed between them. */
+  async function twoReloads(between: Record<string, string> = {}) {
     const reloads: { answer(title: string): void; fail(): void }[] = []
     const o = await resetSetup(
       () =>
@@ -703,14 +703,16 @@ describe('SyncClient', () => {
           }),
         ),
     )
+    const feed = (id: string, title: string) =>
+      o.server.push({ type: 'feed', room: 'note:1', cursor: 'c7', ops: [edit(id, title)] })
     for (let i = 0; i < 2; i++) {
+      if (i === 1) for (const [id, title] of Object.entries(between)) feed(id, title)
+      await settle(o.clock)
       o.server.peer.close(1011, 'restart')
       await settle(o.clock, 1000)
     }
     const [first, second] = reloads
     if (!first || !second) throw new Error('there are not two reloads')
-    const feed = (id: string, title: string) =>
-      o.server.push({ type: 'feed', room: 'note:1', cursor: 'c7', ops: [edit(id, title)] })
     return { ...o, first, second, feed }
   }
 
@@ -749,6 +751,66 @@ describe('SyncClient', () => {
     first.answer('First')
     await settle(clock)
     expect(sink.title('1')).toBe('Later')
+  })
+
+  it('gives the feed that comes after a failed reload to the store after the older answer', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    second.fail()
+    await settle(clock)
+    feed('1', 'Later')
+    await settle(clock)
+    first.answer('First')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('4')]).toEqual(['Later', 'First'])
+    errors.mockRestore()
+  })
+
+  it.each([
+    ['the first one answers, then the second one fails', ['first', 'second']],
+    ['the second one fails, then the first one answers', ['second', 'first']],
+  ] as const)('keeps the feed between two resets when %s', async (_name, order) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads({ 1: 'Between', 3: 'Between' })
+    for (const turn of order) {
+      if (turn === 'first') first.answer('First')
+      else second.fail()
+      await settle(clock)
+    }
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Between', 'Between'])
+    expect(sink.title('4')).toBe('First')
+    errors.mockRestore()
+  })
+
+  it.each([
+    ['the second one answers, then the first one fails', ['second', 'first']],
+    ['the first one fails, then the second one answers', ['first', 'second']],
+  ] as const)('keeps the feed between two resets when %s', async (_name, order) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads({ 1: 'Between', 3: 'Between' })
+    for (const turn of order) {
+      if (turn === 'second') second.answer('Second')
+      else first.fail()
+      await settle(clock)
+    }
+    // The second answer is newer than the feed, and it does not have record 3.
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Second', 'Between'])
+    errors.mockRestore()
+  })
+
+  it('gives the feed that waits to the store at the last unsubscribe, and not later', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    feed('1', 'Feed')
+    await settle(clock)
+    leave()
+    expect(sink.title('1')).toBe('Feed')
+    sink.apply(edit('1', 'Newer'))
+    second.fail()
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Newer')
+    errors.mockRestore()
   })
 
   it('rolls back a write that the queue cannot store', async () => {
