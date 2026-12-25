@@ -27,7 +27,8 @@ class Upstream:
         body = json.loads(request.content)
         self.calls.append((request.url.path, request.headers.get("authorization"), body))
         if self.status != 200:
-            return httpx2.Response(self.status)
+            # An answer that would allow all, so only the status refuses it.
+            return httpx2.Response(self.status, json={"ok": True, "allow": True})
         answers = {
             "/hooks/authenticate": {
                 "user": None if body.get("token") == "bad" else {"id": body.get("token")}
@@ -118,6 +119,103 @@ def test_no_answer_is_kept_with_a_time_of_zero(upstream):
     assert upstream.paths() == ["/hooks/authorize", "/hooks/authorize"]
 
 
+def join_again(socket, room="note:1"):
+    socket.send_json({"type": "leave", "id": "l", "room": room})
+    socket.receive_json()
+    return join(socket, room)
+
+
+def test_an_answer_ends_after_its_time(upstream, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr("dovetail_fastapi.relay.time.monotonic", lambda: now)
+    with TestClient(relay(upstream)) as client, client.websocket_connect("/dovetail/ws") as socket:
+        hello(socket, sign_token({"id": "7"}, SECRET))
+        assert join(socket)["type"] == "ack"
+        upstream.allow = False
+        now = 129.9
+        assert join_again(socket)["type"] == "ack"
+        now = 130.0
+        assert join_again(socket)["code"] == "forbidden"
+    assert upstream.paths() == ["/hooks/authorize", "/hooks/authorize"]
+
+
+def test_an_answer_is_for_one_user_one_room_and_one_action(upstream):
+    with TestClient(relay(upstream)) as client:
+        for user in ("7", "8"):
+            with client.websocket_connect("/dovetail/ws") as socket:
+                hello(socket, sign_token({"id": user}, SECRET))
+                join(socket)
+                join(socket, "note:2")
+                op = {"op": "upsert", "document": NOTE}
+                socket.send_json({"type": "write", "id": "w1", "room": "note:1", "op": op})
+                socket.receive_json()
+    asked = [
+        (b["user"]["id"], b["room"], b["action"]) for p, _, b in upstream.calls if p.endswith("authorize")
+    ]
+    rooms = [("note:1", "join"), ("note:2", "join"), ("note:1", "write")]
+    assert asked == [(user, *room) for user in ("7", "8") for room in rooms]
+
+
+def test_the_relay_drops_the_answers_above_the_maximum(upstream, monkeypatch):
+    monkeypatch.setattr("dovetail_fastapi.relay.MAX_GRANTS", 2)
+    with TestClient(relay(upstream)) as client, client.websocket_connect("/dovetail/ws") as socket:
+        hello(socket, sign_token({"id": "7"}, SECRET))
+        for room in ("note:1", "note:2", "note:3"):
+            join(socket, room)
+        join_again(socket, "note:3")
+        join_again(socket, "note:1")
+    assert [body["room"] for _, _, body in upstream.calls] == ["note:1", "note:2", "note:3", "note:1"]
+
+
+def test_only_true_allows(upstream):
+    upstream.allow = "yes"
+    with TestClient(relay(upstream)) as client, client.websocket_connect("/dovetail/ws") as socket:
+        hello(socket, sign_token({"id": "7"}, SECRET))
+        assert join(socket)["code"] == "forbidden"
+
+
+def test_authenticate_can_be_a_hook(upstream):
+    app = relay(upstream, authenticate=lambda token: {"id": token} if token == "ana" else None)
+    with TestClient(app) as client:
+        for token, answer in (("ana", "welcome"), ("bad", "error")):
+            with client.websocket_connect("/dovetail/ws") as socket:
+                assert hello(socket, token)["type"] == answer
+    assert upstream.calls == []
+
+
+def test_authenticate_must_be_a_known_name_or_a_hook(upstream):
+    with pytest.raises(ValueError, match="authenticate is"):
+        relay(upstream, authenticate="other")
+
+
+def test_the_relay_closes_only_its_own_client(upstream, monkeypatch):
+    made = []
+
+    def make(**options):
+        made.append((options, httpx2.MockTransport(upstream)))
+        made.append(client(transport=made[0][1]))
+        return made[1]
+
+    client = httpx2.AsyncClient
+    given = client(transport=httpx2.MockTransport(upstream))
+    with TestClient(create_relay(upstream="http://app.test", secret=SECRET, client=given)):
+        pass
+    assert not given.is_closed
+    monkeypatch.setattr(httpx2, "AsyncClient", make)
+    with TestClient(create_relay(upstream="http://app.test", secret=SECRET, timeout=2)):
+        assert not made[1].is_closed
+    assert made[0][0] == {"timeout": 2}
+    assert made[1].is_closed
+
+
+def test_the_other_options_go_to_the_server_and_to_the_endpoints(upstream):
+    app = relay(upstream, path="/live", endpoints={"limits": {"max_connections": 0}}, limits={"max_rooms": 0})
+    assert app.state.server.limits["max_rooms"] == 0
+    with TestClient(app) as client, client.websocket_connect("/live/ws") as socket:
+        assert socket.receive()["code"] == 1013
+    assert TestClient(app).get("/openapi.json").status_code == 404
+
+
 def test_a_write_goes_to_the_app(upstream):
     upstream.result = {"ok": False, "status": 422, "errors": [{"title": "Invalid"}]}
     with TestClient(relay(upstream)) as client, client.websocket_connect("/dovetail/ws") as socket:
@@ -169,8 +267,15 @@ def test_the_app_notifies_a_user(upstream):
             "actor": {"type": "user", "id": "2"},
             "target": {"type": "note", "id": "1"},
         }
-        assert client.post("/relay/notify", json=body, headers=BEARER).status_code == 200
-        assert socket.receive_json()["ops"][0]["document"]["data"]["attributes"]["verb"] == "mentioned"
+        sent = client.post("/relay/notify", json=body, headers=BEARER)
+        assert sent.status_code == 200
+        got = socket.receive_json()["ops"][0]["document"]["data"]
+        assert got["attributes"]["verb"] == "mentioned"
+        assert sent.json() == {"notification": got}
+        extra = {"id": "n-1", "attributes": {"note": None, "count": 2}}
+        assert client.post("/relay/notify", json={**body, **extra}, headers=BEARER).status_code == 200
+        got = socket.receive_json()["ops"][0]["document"]["data"]
+        assert (got["id"], got["attributes"]["note"], got["attributes"]["count"]) == ("n-1", None, 2)
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer bad"}, {"Authorization": SECRET}])
@@ -203,4 +308,7 @@ def test_the_relay_of_the_environment(monkeypatch):
     monkeypatch.setenv("DOVETAIL_UPSTREAM", "http://app.test/hooks")
     monkeypatch.setenv("DOVETAIL_SECRET", SECRET)
     with TestClient(from_env()) as client:
-        assert client.get("/healthz").status_code == 200
+        assert client.get("/healthz").json() == {"ok": True}
+    monkeypatch.setenv("DOVETAIL_AUTHENTICATE", "other")
+    with pytest.raises(ValueError, match="authenticate is"):
+        from_env()

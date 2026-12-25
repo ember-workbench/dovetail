@@ -35,7 +35,8 @@ class DovetailMiddleware:
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "lifespan":
-            return await self.dovetail(scope, receive, send)
+            await self.dovetail(scope, receive, send)
+            return
 
         # DovetailASGI gives the lifespan to the app, so it does not stop its hub.
         async def stop_then_send(message: Any) -> None:
