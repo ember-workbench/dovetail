@@ -184,9 +184,14 @@ export function createDovetail(options: DovetailOptions): Dovetail {
     },
 
     onTransaction({ transaction }) {
-      if (!transaction.docChanged || binding.isRemote(transaction)) return
-      if (editor && marksKey.getState(editor.state)?.find().length) redraw()
-      if (transaction.getMeta(RESTORE)) return
+      if (editor && marksKey.getState(editor.state)) redraw()
+      if (
+        !transaction.docChanged ||
+        binding.isRemote(transaction) ||
+        transaction.getMeta(RESTORE)
+      ) {
+        return
+      }
       if (now() - lastEdited < EDITED_INTERVAL) return
       lastEdited = now()
       emit('edited')

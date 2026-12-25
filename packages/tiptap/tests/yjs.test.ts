@@ -334,6 +334,28 @@ describe('comment marks', () => {
     await b.screen.comments.should.eql(['swoord'])
     expect(a.editor.getText()).toBe(b.editor.getText())
   })
+
+  it('come back after a local change that replaces their text', async () => {
+    const [a, b] = twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    a.dovetail.threads.create('Which word?')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const version = a.dovetail.versions.create('One')
+    a.editor.commands.insertContentAt(1, 'A')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    a.dovetail.versions.restore(version.id)
+    await a.screen.comments.should.eql(['word'])
+    await b.screen.comments.should.eql(['word'])
+    // The same text in the place of the old text: the engine keeps the anchors.
+    const range = { from: positionOf(a.editor, 'this'), to: positionOf(a.editor, 'please') }
+    a.editor.commands.insertContentAt(range, 'this word ')
+    await a.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(1, 'B')
+    await a.screen.comments.should.eql(['word'])
+  })
 })
 
 describe('comment edit and remove', () => {

@@ -31,12 +31,15 @@ export function marksPlugin(binding: EditorBinding, listAt: DocThreads['listAt']
     key: marksKey,
     // The engine gets a local edit after the editor draws it, so the anchors are not on their text
     // yet. The marks thus follow the edit itself, and the Dovetail extension draws them again when
-    // the engine has the edit.
+    // the engine has the edit. Null stays when there is no mark, so a set says that it must do so,
+    // also when the edit replaced the text of each mark.
     state: {
       init: () => null,
       apply(tr, marks: DecorationSet | null, old) {
         if (binding.isRemote(tr) || tr.getMeta(marksKey)) return null
-        return tr.docChanged ? (marks ?? drawMarks(old, listAt)).map(tr.mapping, tr.doc) : marks
+        if (!tr.docChanged) return marks
+        const before = marks ?? drawMarks(old, listAt)
+        return marks || before.find().length ? before.map(tr.mapping, tr.doc) : null
       },
     },
     props: {
