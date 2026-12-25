@@ -50,7 +50,7 @@ call.subscribe(() => {
 
 The states of a call:
 
-- `lobby`: before `join()`.
+- `lobby`: before `join()`. The other people do not see this client in the call yet.
 - `joining`: the signal path or a link is not ready yet.
 - `connected`: the signal path works and each link is connected, or the call has no other peer.
 - `reconnecting`: the connection to the server dropped, or a link lost its connection. A failed
