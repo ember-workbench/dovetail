@@ -154,7 +154,7 @@ module Dovetail
 
       @authenticate&.call(blank ? nil : token)
     rescue StandardError => e
-      @on_error&.call(e)
+      report(e)
       nil
     end
 
@@ -215,17 +215,14 @@ module Dovetail
       message = {}
       begin
         result = Protocol.parse(text, from: :client, limits: @limits.slice(*Protocol::DEFAULT_LIMITS.keys))
-        unless result.ok?
-          return session.send_message("type" => "error", "code" => result.error[:code],
-                                      "message" => result.error[:message][0, 200])
-        end
+        return session.send_message(error({}, result.error[:code], result.error[:message][0, 200])) unless result.ok?
 
         message = result.message
         dispatch(session, message)
       rescue Refusal => e
         session.send_message(error(message, e.code, e.message))
       rescue StandardError => e
-        @on_error&.call(e)
+        report(e)
         session.send_message(error(message, "internal", "Internal error."))
       end
     end
@@ -237,11 +234,18 @@ module Dovetail
       begin
         @on_session_end&.call({ id: session.id, user: session.user, rooms: rooms })
       rescue StandardError => e
-        @on_error&.call(e)
+        report(e)
       end
     end
 
     private
+
+    # Gives an error to the host. The hook must not stop the answer to the client.
+    def report(error)
+      @on_error&.call(error)
+    rescue StandardError
+      nil
+    end
 
     def now = @clock.call.utc.iso8601(3)
 
@@ -296,34 +300,38 @@ module Dovetail
       raise Refusal.new("forbidden", "You cannot write to this room.") unless allowed?(session.user, room, "write")
     end
 
+    # The method that runs each client message after `hello`. `Protocol.parse` refuses other types.
+    HANDLERS = {
+      "ping" => :ping, "join" => :join, "leave" => :leave_message, "write" => :write, "doc-update" => :doc_update,
+      "doc-sync" => :doc_sync, "awareness" => :awareness_message
+    }.freeze
+    private_constant :HANDLERS
+
     def dispatch(session, message)
       return hello(session, message) if message["type"] == "hello"
       raise Refusal.new("invalid-message", "Send hello first.") if session.version.nil?
 
-      case message["type"]
-      when "ping" then session.send_message("type" => "pong", "ref" => message["id"])
-      when "join" then join(session, message)
-      when "leave" then leave_message(session, message)
-      when "write" then write(session, message)
-      when "doc-update"
-        store_update(session, message["room"], message["doc"], message["update"])
-      when "doc-sync" then doc_sync(session, message)
-      when "awareness" then awareness_message(session, message)
-      end
+      handler = HANDLERS[message["type"]]
+      __send__(handler, session, message) if handler
     end
+
+    def ping(session, message) = session.send_message("type" => "pong", "ref" => message["id"])
 
     def leave_message(session, message)
       leave(session, message["room"])
       session.send_message("type" => "ack", "ref" => message["id"])
     end
 
+    def doc_update(session, message)
+      store_update(session, *message.values_at("room", "doc", "update"))
+    end
+
+    # Step 2 is an update. Step 1 asks for the updates.
     def doc_sync(session, message)
-      if message["step"] == 2
-        store_update(session, message["room"], message["doc"], message["update"])
-      else
-        joined!(session, message["room"])
-        sync(session, message["room"], message["doc"])
-      end
+      return doc_update(session, message) if message["step"] == 2
+
+      joined!(session, message["room"])
+      sync(session, message["room"], message["doc"])
     end
 
     def awareness_message(session, message)
@@ -336,23 +344,33 @@ module Dovetail
       raise Refusal.new("invalid-message", "Send hello once.") unless session.version.nil?
 
       version = Protocol.negotiate_version(message["versions"])
-      unless version
-        session.send_message("type" => "error", "code" => "unsupported-version",
-                             "message" => "This server speaks the versions #{Protocol::SUPPORTED_VERSIONS.join(', ')}.")
-        return session.close(1002, "unsupported version")
-      end
-      if @authenticate
-        user = authenticate(message["token"])
-        unless user
-          session.send_message("type" => "error", "code" => "unauthorized", "message" => "The token is not valid.")
-          return session.close(1008, "unauthorized")
-        end
-        session.user = user
-      end
+      return refuse_version(session) unless version
+      return unless sign_in(session, message["token"])
+
       session.version = version
       welcome = { "type" => "welcome", "version" => version, "session" => session.id }
       welcome["user"] = { "id" => user_id(session.user) } if session.user
       session.send_message(welcome)
+    end
+
+    def refuse_version(session)
+      session.send_message("type" => "error", "code" => "unsupported-version",
+                           "message" => "This server speaks the versions #{Protocol::SUPPORTED_VERSIONS.join(', ')}.")
+      session.close(1002, "unsupported version")
+    end
+
+    # Gives the session its user. False when it closed the session, because the token has no user.
+    def sign_in(session, token)
+      return true unless @authenticate
+
+      user = authenticate(token)
+      if user
+        session.user = user
+        return true
+      end
+      session.send_message("type" => "error", "code" => "unauthorized", "message" => "The token is not valid.")
+      session.close(1008, "unauthorized")
+      false
     end
 
     def join(session, message)
@@ -399,39 +417,49 @@ module Dovetail
 
       result = @handle_write&.call(user: session.user, session: session.id, id: message["id"], room: room,
                                    op: message["op"]) || { ok: true }
-      unless result[:ok]
-        return session.send_message("type" => "reject", "ref" => message["id"], "status" => result[:status],
-                                    "errors" => result[:errors])
-      end
+      return ack_write(session, message, result[:document]) if result[:ok]
 
-      document = result[:document]
+      session.send_message("type" => "reject", "ref" => message["id"], "status" => result[:status],
+                           "errors" => result[:errors])
+    end
+
+    # Feeds an accepted write to the other members, with the document of the host when there is one.
+    def ack_write(session, message, document)
       op = document ? { "op" => "upsert", "document" => document } : message["op"]
-      ack = { "type" => "ack", "ref" => message["id"], "cursor" => feed(room, [op], except: session.id) }
+      cursor = feed(message["room"], [op], except: session.id)
+      ack = { "type" => "ack", "ref" => message["id"], "cursor" => cursor }
       ack["document"] = document if document
       session.send_message(ack)
     end
 
     # A write to the own per-user room changes the read, seen and archived times only.
     def notification_write(session, message)
-      op = message["op"]
-      data = op["op"] == "upsert" ? op["document"]["data"] : nil
-      unless data.is_a?(Hash) && data["type"] == Protocol::NOTIFICATION_TYPE
-        return reject(session, message, 422, "A per-user room takes only notification upserts.")
-      end
+      data = notification_of(message["op"])
+      return reject(session, message, 422, "A per-user room takes only notification upserts.") unless data
 
-      # A time goes from nil to a value only once. So a queued write with old values does not
-      # undo a newer change (for example, a mark read with `archivedAt: nil` after an archive).
-      stored = @notifications.get(user_id(session.user), data["id"])
-      return reject(session, message, 404, "Not found") unless stored
-
-      changes = (data["attributes"] || {}).slice("readAt", "seenAt", "archivedAt")
-                                           .select { |key, value| value.is_a?(String) && stored["attributes"][key].nil? }
-      changed = @notifications.update(user_id(session.user), data["id"], changes)
+      changed = set_times(user_id(session.user), data)
       return reject(session, message, 404, "Not found") unless changed
 
       document = { "data" => changed }
       cursor = feed(message["room"], [{ "op" => "upsert", "document" => document }], except: session.id)
       session.send_message("type" => "ack", "ref" => message["id"], "cursor" => cursor, "document" => document)
+    end
+
+    # The notification of an upsert, or nil for another op or another document.
+    def notification_of(op)
+      data = op["document"]["data"] if op["op"] == "upsert"
+      data if data.is_a?(Hash) && data["type"] == Protocol::NOTIFICATION_TYPE
+    end
+
+    # Writes the new times of a notification, and gives the stored notification, or nil when there
+    # is none. A time goes from nil to a value only once. So a queued write with old values does not
+    # undo a newer change (for example, a mark read with `archivedAt: nil` after an archive).
+    def set_times(user, data)
+      stored = @notifications.get(user, data["id"]) or return
+      changes = (data["attributes"] || {}).slice("readAt", "seenAt", "archivedAt").select do |key, value|
+        value.is_a?(String) && stored["attributes"][key].nil?
+      end
+      @notifications.update(user, data["id"], changes)
     end
 
     def reject(session, message, status, title)
@@ -457,25 +485,26 @@ module Dovetail
     def valid_update?(session, room, doc, update)
       @validate_update.call(update.unpack1("m"), { user: session.user, session: session.id, room: room, doc: doc }) == true
     rescue StandardError => e
-      @on_error&.call(e)
+      report(e)
       false
     end
 
     def sync(session, room, doc)
       updates = @docs.load(room, doc)
-      if updates.empty?
-        updates = [""]
-      elsif updates.size > 1 && @merge_updates
-        begin
-          updates = [[@merge_updates.call(updates.map { |u| u.unpack1("m") })].pack("m0")]
-        rescue StandardError => e
-          # One bad stored update must not make the doc unloadable: send them one by one.
-          @on_error&.call(e)
-        end
-      end
+      updates = [""] if updates.empty?
+      updates = merged(updates) if updates.size > 1 && @merge_updates
       updates.each do |update|
         session.send_message("type" => "doc-sync", "room" => room, "doc" => doc, "step" => 2, "update" => update)
       end
+    end
+
+    # The updates as one update. One bad stored update must not make the doc unloadable: then it
+    # gives them one by one.
+    def merged(updates)
+      [[@merge_updates.call(updates.map { |update| update.unpack1("m") })].pack("m0")]
+    rescue StandardError => e
+      report(e)
+      updates
     end
 
     # The state to relay: the one of `authorize_awareness`, or the state with the user id.

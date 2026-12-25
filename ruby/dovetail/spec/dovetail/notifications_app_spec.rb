@@ -45,6 +45,22 @@ RSpec.describe Dovetail::NotificationsApp do
   it "answers 400 for an unknown filter, and 404 for an unknown path" do
     expect(call("GET", "/", "filter=nope").first).to eq(400)
     expect(call("GET", "/nope").first).to eq(404)
+    expect(call("POST", "/").first).to eq(404)
+    expect(call("GET", "/read-all").first).to eq(404)
+  end
+
+  it "answers 400 for a query with raw bytes that are not ASCII, and takes the default for a bad limit" do
+    expect(call("GET", "/", "before=\u00e9").first).to eq(400)
+    expect(call("GET", "/", "limit=many").first).to eq(200)
+  end
+
+  it "needs a Bearer header, and takes a user with an id method" do
+    user = Struct.new(:id).new(2)
+    users = described_class.new(Dovetail::Server.new(authenticate: ->(_t) { user }, on_warning: ->(_m) {}))
+    env = { "REQUEST_METHOD" => "GET", "PATH_INFO" => "/" }
+    expect(users.call(env.merge("HTTP_AUTHORIZATION" => "Bearer t")).first).to eq(200)
+    expect(users.call(env.merge("HTTP_AUTHORIZATION" => "Basic t")).first).to eq(401)
+    expect(users.call(env).first).to eq(401)
   end
 
   it "takes a proc that gives the server, so a Rails app can mount it before the server starts" do

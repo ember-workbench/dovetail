@@ -28,7 +28,7 @@ module Dovetail
 
       user_id = (user.respond_to?(:id) ? user.id : user[:id] || user["id"]).to_s
       case [env["REQUEST_METHOD"], env["PATH_INFO"].to_s.delete_suffix("/")]
-      in ["GET", ""] then list(server, user_id, URI.decode_www_form(env["QUERY_STRING"].to_s).to_h)
+      in ["GET", ""] then list(server, user_id, env["QUERY_STRING"].to_s)
       in ["POST", "/read-all"] then answer(200, { "meta" => { "updated" => server.mark_all_read(user_id) } })
       else error(404, "Not found")
       end
@@ -36,7 +36,11 @@ module Dovetail
 
     private
 
-    def list(server, user_id, query)
+    def list(server, user_id, text)
+      # A query must be ASCII: a client encodes each other character.
+      return error(400, "Bad query") unless text.ascii_only?
+
+      query = URI.decode_www_form(text).to_h
       filter = query.fetch("filter", "all")
       return error(400, "Unknown filter") unless FILTERS.include?(filter)
 
