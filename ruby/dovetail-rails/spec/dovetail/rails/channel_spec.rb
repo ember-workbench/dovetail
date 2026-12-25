@@ -57,6 +57,42 @@ RSpec.describe Dovetail::Channel do
     channel&.unsubscribe_from_channel
   end
 
+  it "streams a room one time for two joins, and acks each join when the stream is live" do
+    channel, connection, subscriptions = live_subscribe
+    channel.receive({ "frame" => '{"type":"hello","versions":[1]}' })
+    %w[j1 j2].each { |id| channel.receive({ "frame" => %({"type":"join","id":"#{id}","room":"note:1"}) }) }
+    expect(subscriptions.size).to eq(1)
+    expect(frames(connection).map { |f| f["ref"] }).to eq([nil])
+    subscriptions.each(&:call)
+    channel.receive({ "frame" => '{"type":"join","id":"j3","room":"note:1"}' })
+    expect(subscriptions.size).to eq(1)
+    expect(frames(connection).map { |f| f["ref"] }).to eq([nil, "j1", "j2", "j3"])
+    channel.receive({ "frame" => '{"type":"leave","id":"l","room":"note:1"}' })
+    expect(ActionCable.server.pubsub).to have_received(:unsubscribe).once
+    channel.receive({ "frame" => '{"type":"join","id":"j4","room":"note:1"}' })
+    expect(subscriptions.size).to eq(2)
+    expect(frames(connection).last).to include("ref" => "l")
+    subscriptions.last.call
+    expect(frames(connection).last).to include("ref" => "j4")
+  ensure
+    channel&.unsubscribe_from_channel
+  end
+
+  it "subscribes again at the next join when the pubsub adapter failed" do
+    channel, connection, subscriptions = live_subscribe
+    channel.receive({ "frame" => '{"type":"hello","versions":[1]}' })
+    allow(ActionCable.server.pubsub).to receive(:subscribe).and_raise("the adapter is down")
+    channel.receive({ "frame" => '{"type":"join","id":"j1","room":"note:1"}' })
+    expect(frames(connection).last).to include("ref" => "j1", "code" => "internal")
+    expect(channel.__send__(:streams)).to be_empty
+    allow(ActionCable.server.pubsub).to receive(:subscribe) { |*, on_success| subscriptions << on_success }
+    channel.receive({ "frame" => '{"type":"join","id":"j2","room":"note:1"}' })
+    subscriptions.each(&:call)
+    expect(frames(connection).last).to include("type" => "ack", "ref" => "j2")
+  ensure
+    channel&.unsubscribe_from_channel
+  end
+
   it "has `receive` as its only action, so a client cannot call the callbacks or the sink" do
     expect(described_class.action_methods).to eq(Set["receive"])
   end

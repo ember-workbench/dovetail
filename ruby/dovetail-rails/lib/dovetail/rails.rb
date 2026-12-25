@@ -41,10 +41,17 @@ module Dovetail
       # The server of this process. It starts on first use, with the configuration, and with
       # one awareness sweep for the process (not one for each subscription).
       def server
-        @server ||= Dovetail::Server.new(**config.to_h).tap do |made|
-          @sweeper = Concurrent::TimerTask.execute(execution_interval: SWEEP_EVERY) { made.sweep_awareness }
+        @server || SERVER_LOCK.synchronize do
+          @server ||= Dovetail::Server.new(**config.to_h).tap do |made|
+            @sweeper = Concurrent::TimerTask.execute(execution_interval: SWEEP_EVERY) { made.sweep_awareness }
+          end
         end
       end
+
+      # Two requests can ask for the server at the same time. A Monitor, because a hook that the
+      # configuration calls can ask for it too.
+      SERVER_LOCK = Monitor.new
+      private_constant :SERVER_LOCK
 
       # The timer of the awareness sweep, after the server started.
       attr_reader :sweeper
