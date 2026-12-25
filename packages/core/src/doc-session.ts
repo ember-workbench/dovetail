@@ -172,6 +172,8 @@ export class DocSession {
       })
     }
     await this.#confirm(async () => {
+      // An append that waits can still fail.
+      await this.#chain
       for (const update of this.#unsaved) this.#send(update)
       const stored = await this.#store(() => this.#storage.load(this.room, this.doc))
       for (const update of stored) this.#send(update)

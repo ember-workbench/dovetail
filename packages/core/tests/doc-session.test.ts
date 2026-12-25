@@ -138,6 +138,28 @@ describe.each([
     expect(a.connection.rooms).toEqual(['note:1'])
   })
 
+  it('sends an edit whose storage fails while the room is joined again', async () => {
+    const w = world(engine)
+    const storage = new MemoryDocStorage()
+    const a = await w.client(storage)
+    await settle(w.clock)
+    let fail = () => {}
+    storage.append = () =>
+      new Promise((_, reject) => (fail = () => reject(new Error('the disk is full'))))
+    w.network.set('offline')
+    await settle(w.clock)
+    a.map.set('title', 'Offline')
+    w.network.set('online')
+    await settle(w.clock, 1000)
+    expect(a.connection.isOpen).toBe(true)
+    fail()
+    await settle(w.clock)
+    const b = await w.client()
+    await settle(w.clock)
+    expect(b.map.get('title')).toBe('Offline')
+    expect(a.session.synced).toBe(true)
+  })
+
   it('sends an offline edit that the storage could not keep', async () => {
     const w = world(engine)
     const storage = new MemoryDocStorage()
