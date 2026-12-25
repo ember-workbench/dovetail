@@ -202,6 +202,12 @@ interface Pending {
   timer: unknown
 }
 
+/** The wait of one handshake for its welcome. */
+interface WelcomeWait {
+  resolve(): void
+  reject(error: Error): void
+}
+
 interface RoomEntry {
   cursor: string | undefined
   joined: boolean
@@ -247,7 +253,7 @@ export class Connection implements ConnectionHost {
   readonly #network: NetworkSignal
   readonly #clock: Timers
   #transport: ClientTransport | undefined
-  #welcome: { resolve(): void; reject(error: Error): void } | undefined
+  #welcome: WelcomeWait | undefined
   #pending = new Map<string, Pending>()
   #rooms = new Map<string, RoomEntry>()
   #listeners = new Map<string, Set<(message: ServerMessage) => void>>()
@@ -509,11 +515,13 @@ export class Connection implements ConnectionHost {
 
   /** @internal */
   async handshake(signal: AbortSignal): Promise<void> {
+    let own: WelcomeWait | undefined
     try {
       const token = await this.#options.getToken?.()
       if (signal.aborted) return
       const transport = this.#newTransport()
-      const welcome = new Promise<void>((resolve, reject) => (this.#welcome = { resolve, reject }))
+      const welcome = new Promise<void>((resolve, reject) => (own = { resolve, reject }))
+      this.#welcome = own
       // A teardown can reject it before the await below. The await still sees the rejection.
       welcome.catch(() => {})
       await transport.open()
@@ -533,7 +541,8 @@ export class Connection implements ConnectionHost {
         this.machine.dropped()
       }
     } finally {
-      this.#welcome = undefined
+      // After a close and a connect, the next handshake can wait for its own welcome now.
+      if (this.#welcome === own) this.#welcome = undefined
     }
   }
 
@@ -563,8 +572,9 @@ export class Connection implements ConnectionHost {
       ...(token === undefined ? {} : { token }),
       ...(this.#options.client ? { client: this.#options.client } : {}),
     })
+    const own = this.#welcome
     const timer = this.#clock.setTimeout(
-      () => this.#welcome?.reject(new NetworkError('no welcome in time')),
+      () => own?.reject(new NetworkError('no welcome in time')),
       this.#options.ackTimeout ?? 15_000,
     )
     await welcome.finally(() => this.#clock.clearTimeout(timer))

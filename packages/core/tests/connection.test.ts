@@ -174,6 +174,31 @@ describe('Connection life cycle', () => {
     expect(connection.state).toBe(ConnectionState.Open)
   })
 
+  it.each(['close', 'network'])('opens again when a %s ends the wait for a welcome', async how => {
+    const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
+    let silent = true
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      if (silent) transport.onMessage = () => () => {}
+      silent = false
+      return transport
+    })
+    connection.connect()
+    await settle(clock)
+    expect(server.sent('hello')).toHaveLength(1)
+    // The new handshake starts before the old one ends.
+    if (how === 'close') {
+      connection.close()
+      connection.connect()
+    } else {
+      server.network.set('offline')
+      server.network.set('online')
+    }
+    await settle(clock)
+    expect(connection.state).toBe(ConnectionState.Open)
+  })
+
   it('gives each handshake its own time for the welcome', async () => {
     const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
     connection.connect()
