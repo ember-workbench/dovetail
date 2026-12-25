@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { JsonApiDocument, Resource, ResourceIdentifier } from '@dovetail-ts/protocol'
+import type {
+  JsonApiDocument,
+  JsonObject,
+  JsonValue,
+  Resource,
+  ResourceIdentifier,
+} from '@dovetail-ts/protocol'
 import type { JsonApiDocument as StoreDocument } from '@warp-drive/core/types/spec/json-api-raw'
 import { OptimisticLedger } from '@dovetail-ts/core'
 import type { Store } from '@warp-drive/core'
@@ -78,6 +84,64 @@ describe('storeSink', () => {
     })
     sink.apply({ op: 'upsert', document: doc('1', 'A') })
     expect(store.pushed).toEqual([{ ...doc('1', 'A'), meta: { decoded: true } }])
+  })
+
+  it('keeps the links that WarpDrive takes, and drops the others', () => {
+    const store = new FakeStore()
+    const push = (links: JsonObject | undefined) => {
+      storeSink(store).apply({
+        op: 'upsert',
+        document: { data: { type: 'note', id: '1', ...(links ? { links } : {}) } },
+      })
+      return store.pushed.at(-1)?.data
+    }
+    const note = { type: 'note', id: '1' }
+    expect(push(undefined)).toEqual(note)
+    expect(push({ self: '/notes/1', related: '/notes' })).toEqual({
+      ...note,
+      links: { self: '/notes/1', related: '/notes' },
+    })
+    expect(push({ self: { href: '/notes/1' } })).toEqual({
+      ...note,
+      links: { self: { href: '/notes/1' } },
+    })
+    expect(push({ self: { href: '/notes/1', meta: { count: 1 }, title: 'x' } })).toEqual({
+      ...note,
+      links: { self: { href: '/notes/1', meta: { count: 1 } } },
+    })
+    for (const meta of ['x', null, [1]])
+      expect(push({ self: { href: '/notes/1', meta } })).toEqual({
+        ...note,
+        links: { self: { href: '/notes/1' } },
+      })
+    const noLinks: JsonValue[] = [null, 1, ['/notes/1'], {}, { href: 1 }]
+    for (const self of noLinks)
+      expect(push({ self, related: '/notes' })).toEqual({ ...note, links: { related: '/notes' } })
+    expect(push({ describedby: '/schema' })).toEqual({ ...note, links: {} })
+  })
+
+  it('pushes the relationships, the included resources and the meta of a document', () => {
+    const store = new FakeStore()
+    const author = { type: 'user', id: 'u1' }
+    const document: JsonApiDocument = {
+      data: [
+        {
+          type: 'note',
+          id: '1',
+          meta: { rev: 2 },
+          relationships: {
+            author: { data: author, links: { related: '/notes/1/author' }, meta: { a: 1 } },
+            tags: { data: [{ type: 'tag', id: 't1' }] },
+            parent: { data: null },
+          },
+        },
+      ],
+      included: [{ ...author, attributes: { name: 'Ada' } }],
+      meta: { total: 1 },
+    }
+    storeSink(store).apply({ op: 'upsert', document })
+    storeSink(store).apply({ op: 'upsert', document: { data: null } })
+    expect(store.pushed).toEqual([document, { data: null }])
   })
 
   it('peeks the resource of a record from the cache', () => {
