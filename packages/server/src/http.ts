@@ -2,9 +2,9 @@
 // notification endpoints (ADR 0012). `nodeServer` gives them as a Node HTTP server with `ws`, for
 // a Vercel Function (ADR 0028), and `listen` serves them on a port.
 import { createHash } from 'node:crypto'
-import type { Server as HttpServer } from 'node:http'
+import type { Server as HttpServer, ServerResponse } from 'node:http'
 import { createAdaptorServer, upgradeWebSocket } from '@hono/node-server'
-import type { ServerType } from '@hono/node-server'
+import type { HttpBindings, ServerType } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -38,6 +38,17 @@ function every(ms: number, run: () => void): ReturnType<typeof setInterval> {
 const FILTERS = ['unread', 'all', 'archived'] as const
 /** A comment line keeps an idle SSE stream open through proxies. */
 const HEARTBEAT_MS = 15_000
+
+/** The time in ms for the client to read the end of an SSE stream that the server closed. */
+const LINGER_MS = 5000
+
+/** Ends the socket of a response when the client does not read the end of it. */
+function endLater(outgoing: ServerResponse | undefined): void {
+  if (!outgoing || outgoing.closed) return
+  const timer = setTimeout(() => outgoing.destroy(), LINGER_MS)
+  timer.unref?.()
+  outgoing.once('close', () => clearTimeout(timer))
+}
 
 /** The SHA-256 (hex) of an `Authorization` header. The streams and the bus keep only this. */
 const digest = (header: string) => createHash('sha256').update(header).digest('hex')
@@ -142,6 +153,7 @@ export function dovetailRoutes<U extends User>(server: DovetailServer<U>): Hono 
       await stream.writeSSE({ event: 'open', data: JSON.stringify({ connection: id }) })
       const heartbeat = every(HEARTBEAT_MS, () => void stream.write(': ping\n\n'))
       await ended
+      endLater((c.env as Partial<HttpBindings> | undefined)?.outgoing)
       clearInterval(heartbeat)
       streams.delete(id)
       if (streams.size === 0) {
@@ -268,15 +280,21 @@ export interface Listening {
   close(): Promise<void>
 }
 
-/** Serves the routes of `server` on Node. */
+/** Serves the routes of `server` on Node. Rejects when it cannot listen, as on a port in use. */
 export function listen<U extends User>(
   server: DovetailServer<U>,
   options: ListenOptions = {},
 ): Promise<Listening> {
   const path = options.path ?? '/'
   const { http, stop } = build(server, options)
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
+    const failed = (error: Error) => {
+      stop()
+      reject(error)
+    }
+    http.once('error', failed)
     http.listen(options.port ?? 3000, options.hostname, () => {
+      http.off('error', failed)
       const address = http.address()
       const port = typeof address === 'object' && address ? address.port : (options.port ?? 3000)
       const base = `http://${options.hostname ?? 'localhost'}:${port}`
