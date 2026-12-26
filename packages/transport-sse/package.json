@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/transport-sse",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "The SSE transport. It uses parseSse and readText from @ember-marquetry/sse.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
