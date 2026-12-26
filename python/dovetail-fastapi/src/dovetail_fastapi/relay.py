@@ -64,6 +64,48 @@ class Notify(BaseModel):
     attributes: dict[str, Any] | None = None
 
 
+class _Upstream:
+    """The app behind the relay. Its methods are the hooks of the server."""
+
+    def __init__(self, base: str, bearer: str, client: Any, authorize_ttl: float) -> None:
+        self._base = base
+        self._bearer = bearer
+        self._client = client
+        self._ttl = authorize_ttl
+        self._grants: dict[tuple[str, str, str], tuple[bool, float]] = {}
+
+    async def _ask(self, route: str, body: dict[str, Any]) -> Any:
+        """One request to the app. A failure raises, so the client gets an error, not a refusal."""
+        response = await self._client.post(
+            f"{self._base}/{route}", json=body, headers={"Authorization": self._bearer}
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def authenticate(self, token: str | None) -> Any:
+        return (await self._ask("authenticate", {"token": token})).get("user")
+
+    async def authorize(self, user: Any, room: str, action: str) -> bool:
+        key = ("" if user is None else user_id_of(user), room, action)
+        kept = self._grants.get(key)
+        if kept and kept[1] > time.monotonic():
+            return kept[0]
+        answer = await self._ask("authorize", {"user": user, "room": room, "action": action})
+        allow = answer.get("allow") is True
+        if self._ttl > 0:
+            self._keep(key, allow)
+        return allow
+
+    def _keep(self, key: tuple[str, str, str], allow: bool) -> None:
+        if len(self._grants) >= MAX_GRANTS:
+            self._grants.clear()
+        self._grants[key] = (allow, time.monotonic() + self._ttl)
+
+    async def handle_write(self, write: dict[str, Any]) -> Any:
+        return await self._ask("write", write)
+
+
+# skillsaw-exempt CQ-PARAM: a public function, and each parameter is a keyword option of the relay
 def create_relay(
     *,
     upstream: str,
@@ -89,58 +131,46 @@ def create_relay(
         raise ValueError("dovetail: a relay needs a secret")
     base = upstream.rstrip("/")
     bearer = f"Bearer {secret}"
-    owned = client is None
+    owned = None
     if client is None:
         import httpx2
 
-        client = httpx2.AsyncClient(timeout=timeout)
-
-    async def ask(route: str, body: dict[str, Any]) -> Any:
-        """One request to the app. A failure raises, so the client gets an error, not a refusal."""
-        response = await client.post(f"{base}/{route}", json=body, headers={"Authorization": bearer})
-        response.raise_for_status()
-        return response.json()
-
-    async def ask_user(token: str | None) -> Any:
-        return (await ask("authenticate", {"token": token})).get("user")
-
-    grants: dict[tuple[str, str, str], tuple[bool, float]] = {}
-
-    async def authorize(user: Any, room: str, action: str) -> bool:
-        key = ("" if user is None else user_id_of(user), room, action)
-        kept = grants.get(key)
-        if kept and kept[1] > time.monotonic():
-            return kept[0]
-        allow = (await ask("authorize", {"user": user, "room": room, "action": action})).get("allow") is True
-        if authorize_ttl > 0:
-            if len(grants) >= MAX_GRANTS:
-                grants.clear()
-            grants[key] = (allow, time.monotonic() + authorize_ttl)
-        return allow
-
-    async def handle_write(write: dict[str, Any]) -> Any:
-        return await ask("write", write)
-
-    hooks: dict[str, Any] = {
-        "authenticate": {"token": lambda token: verify_token(token, secret), "upstream": ask_user}.get(
-            authenticate, authenticate
-        ),
-        "authorize": authorize,
-        "handle_write": handle_write,
-    }
-    if not callable(hooks["authenticate"]):
-        raise ValueError('dovetail: authenticate is "token", "upstream" or a hook')
+        client = owned = httpx2.AsyncClient(timeout=timeout)
+    hooks = _hooks(_Upstream(base, bearer, client, authorize_ttl), authenticate, secret)
     server = Server(**{**hooks, **server_options})
+    # No OpenAPI pages: they show the private routes on the public address of the relay.
+    app = FastAPI(lifespan=_closing(owned), docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.server = server
+    _add_routes(app, server, bearer)
+    app.add_middleware(DovetailMiddleware, server=server, path=path, **(endpoints or {}))
+    return app
+
+
+def _hooks(
+    upstream: _Upstream, authenticate: str | Callable[[str | None], Any], secret: str
+) -> dict[str, Any]:
+    """The hooks of the server. ``server_options`` can replace ``authorize`` and ``handle_write``."""
+    known = {"token": lambda token: verify_token(token, secret), "upstream": upstream.authenticate}
+    hook = known.get(authenticate, authenticate)
+    if not callable(hook):
+        raise ValueError('dovetail: authenticate is "token", "upstream" or a hook')
+    return {"authenticate": hook, "authorize": upstream.authorize, "handle_write": upstream.handle_write}
+
+
+def _closing(client: Any) -> Callable[[FastAPI], Any]:
+    """A lifespan that closes the client of the relay. ``None`` closes nothing: the caller has it."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
-        if owned:
+        if client is not None:
             await client.aclose()
 
-    # No OpenAPI pages: they show the private routes on the public address of the relay.
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.server = server
+    return lifespan
+
+
+def _add_routes(app: FastAPI, server: Server, bearer: str) -> None:
+    """The routes that the app sends to, with the secret, and the health route."""
 
     def checked(authorization: str | None = Header(None)) -> None:
         if not hmac.compare_digest((authorization or "").encode(), bearer.encode()):
@@ -166,8 +196,6 @@ def create_relay(
         return {"ok": True}
 
     app.include_router(router)
-    app.add_middleware(DovetailMiddleware, server=server, path=path, **(endpoints or {}))
-    return app
 
 
 async def _valid(work: Any) -> Any:

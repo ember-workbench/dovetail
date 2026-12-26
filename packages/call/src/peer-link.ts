@@ -186,10 +186,15 @@ export class PeerLink {
   get remoteTracks(): RemoteTrack[] {
     const tracks: RemoteTrack[] = []
     for (const { stream, track } of this.#remote) {
-      const kind = this.#remoteMedia[stream] ?? (track.kind === 'audio' ? 'audio' : undefined)
+      const kind = this.#kindOf(stream) ?? (track.kind === 'audio' ? 'audio' : undefined)
       if (kind) tracks.push({ peer: this.remote, kind, track })
     }
     return tracks
+  }
+
+  /** The kind that the other peer gave to a stream. The peer also makes the stream id. */
+  #kindOf(stream: string): TrackKind | undefined {
+    return Object.hasOwn(this.#remoteMedia, stream) ? this.#remoteMedia[stream] : undefined
   }
 
   /** Sends a local track to the other peer. A second track of the same kind replaces the first. */
@@ -255,9 +260,11 @@ export class PeerLink {
   }
 
   async #receiveDescription(description: DescriptionInit): Promise<void> {
+    const { signalingState } = this.connection
+    // The other side answers an offer that it got two times two times.
+    if (description.type === 'answer' && signalingState !== 'have-local-offer') return
     const collision =
-      description.type === 'offer' &&
-      (this.#makingOffer || this.connection.signalingState !== 'stable')
+      description.type === 'offer' && (this.#makingOffer || signalingState !== 'stable')
     this.#ignoreOffer = !this.polite && collision
     if (this.#ignoreOffer) {
       this.ignored++
@@ -266,13 +273,16 @@ export class PeerLink {
     const first = this.connection.remoteDescription === null
     // On the polite side, an offer in `have-local-offer` rolls back the local offer first.
     await this.connection.setRemoteDescription(description)
-    if (description.type === 'offer') {
-      await this.connection.setLocalDescription()
-      this.#sendDescription()
-      // The first answer of the polite side: an offer of its own sends its tracks for sure.
-      if (this.polite && first && this.#published.size > 0) void this.#offer()
-    }
+    if (description.type === 'offer') await this.#answer(first)
     this.#options.onChange()
+  }
+
+  /** Answers the offer that the connection has now. `first` is true for the first offer. */
+  async #answer(first: boolean): Promise<void> {
+    await this.connection.setLocalDescription()
+    this.#sendDescription()
+    // The first answer of the polite side: an offer of its own sends its tracks for sure.
+    if (this.polite && first && this.#published.size > 0) void this.#offer()
   }
 
   async #receiveCandidate(candidate: CandidateInit | null): Promise<void> {
@@ -289,8 +299,7 @@ export class PeerLink {
     const before = this.#remote.length
     for (let i = this.#remote.length - 1; i >= 0; i--) {
       const entry = this.#remote[i]
-      if (entry && entry.stream !== '' && !(entry.stream in this.#remoteMedia))
-        this.#remote.splice(i, 1)
+      if (entry && entry.stream !== '' && !this.#kindOf(entry.stream)) this.#remote.splice(i, 1)
     }
     if (this.#remote.length !== before) this.#options.onChange()
   }

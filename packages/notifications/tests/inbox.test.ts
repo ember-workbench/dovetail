@@ -409,4 +409,119 @@ describe('NotificationInbox', () => {
     expect(inbox.items).toHaveLength(2)
     expect(requests).toEqual(['/notifications?filter=unread&limit=1'])
   })
+
+  /** An inbox with the 2 newest of `count` notifications, and the requests that it sends. */
+  async function partInbox(count: number, fails: () => boolean = () => false) {
+    const ids: string[] = []
+    for (let i = 0; i < count; i++) ids.push((await w.notify('commented', `n${i}`)).id)
+    const requests: string[] = []
+    const { inbox } = await w.tab({
+      pageSize: 2,
+      fetch: (path, init) => {
+        requests.push(path)
+        return fails() ? Promise.resolve(new Response('', { status: 500 })) : w.fetch(path, init)
+      },
+    })
+    requests.length = 0
+    return { inbox, requests, ids }
+  }
+
+  it('sends one count request for the changes of one feed', async () => {
+    const { inbox, requests, ids } = await partInbox(12)
+    expect(inbox.unread).toBe(12)
+    await w.server.markAllRead('u1')
+    await settle(w.clock)
+    expect(inbox.unread).toBe(0)
+    expect(requests).toEqual(['/notifications?filter=unread&limit=1'])
+    const old = await w.server.notifications.get('u1', ids[0]!)
+    w.rawFeed('user:u1', [w.upsert({ data: old! })])
+    await settle(w.clock)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('keeps the error of a page when a count request succeeds', async () => {
+    let fail = false
+    const { inbox, ids } = await partInbox(4, () => fail)
+    fail = true
+    await inbox.loadMore()
+    fail = false
+    await w.server.notifications.update('u1', ids[0]!, { readAt: '2026-12-03T10:00:00.000Z' })
+    const old = await w.server.notifications.get('u1', ids[0]!)
+    w.rawFeed('user:u1', [w.upsert({ data: old! })])
+    await settle(w.clock)
+    expect(inbox.unread).toBe(3)
+    expect(inbox.state).toBe('error')
+    await inbox.retry()
+    expect(inbox.items).toHaveLength(4)
+    expect(inbox.state).toBe('idle')
+  })
+
+  it('removes the error of a count request when its retry succeeds', async () => {
+    let fail = false
+    const { inbox, ids } = await partInbox(4, () => fail)
+    fail = true
+    await w.server.notifications.update('u1', ids[0]!, { readAt: '2026-12-03T10:00:00.000Z' })
+    const old = await w.server.notifications.get('u1', ids[0]!)
+    w.rawFeed('user:u1', [w.upsert({ data: old! })])
+    await settle(w.clock)
+    expect(inbox.state).toBe('error')
+    fail = false
+    await inbox.retry()
+    expect(inbox.unread).toBe(3)
+    expect(inbox.error).toBeUndefined()
+    expect(inbox.state).toBe('idle')
+  })
+
+  /** Starts a mark all read of one notification. `fail` ends it with a 500. */
+  async function heldReadAll() {
+    const { id } = await w.notify()
+    let release = () => {}
+    let held = false
+    const { inbox } = await w.tab({
+      fetch: async (path, init) => {
+        if (!held) return w.fetch(path, init)
+        await new Promise<void>(resolve => (release = resolve))
+        return new Response('', { status: 500 })
+      },
+    })
+    held = true
+    const all = inbox.markAllRead()
+    await settle(w.clock)
+    const fail = async () => {
+      release()
+      await all
+      expect(inbox.state).toBe('error')
+    }
+    return { id, inbox, fail }
+  }
+
+  it('keeps an archive that the server acked while a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    await inbox.archive(id)
+    await settle(w.clock)
+    await fail()
+    expect(inbox.items).toEqual([])
+  })
+
+  it('rolls back an archive that the server rejects after a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    w.network.set('offline')
+    await settle(w.clock)
+    await inbox.archive(id)
+    await fail()
+    expect(inbox.items).toEqual([])
+    w.server.notifications.update = async () => null
+    w.network.set('online')
+    await settle(w.clock, 1000)
+    expect(inbox.items.map(n => [n.id, n.verb, n.read])).toEqual([[id, 'commented', false]])
+  })
+
+  it('keeps the read time that another tab gave while a mark all read failed', async () => {
+    const { id, inbox, fail } = await heldReadAll()
+    w.clock.tick(5000)
+    await w.server.markAllRead('u1')
+    await settle(w.clock)
+    await fail()
+    expect(inbox.items.map(n => [n.id, n.read])).toEqual([[id, true]])
+  })
 })

@@ -179,6 +179,26 @@ describe('ChannelPresence', () => {
     expect(w.rtc.made.flatMap(pc => pc.dataChannels.flatMap(c => c.sent))).toEqual([])
   })
 
+  it('counts the messages of each channel, for a peer that comes back with the same id', async () => {
+    const w = world()
+    await settle(w.clock)
+    w.b.server.relay('s-a', ann())
+    for (const n of [1, 2, 3]) w.a.awareness.setLocalState(ann({ n }))
+    await settle(w.clock)
+    expect(w.b.awareness.getStates().get('s-a')).toEqual(ann({ n: 3 }))
+    // Peer a loads its page again: a new link and a new count, with the same peer id.
+    w.b.roster.set([])
+    await settle(w.clock, 10_000)
+    w.b.roster.set([{ peer: 'a', session: 's-a2' }])
+    w.b.server.relay('s-a2', ann())
+    const channel = w.rtc.made.at(-1)?.dataChannels[0]
+    const other = w.rtc.create({ iceServers: [] }).createDataChannel('dovetail')
+    channel?.connect(other)
+    other.send(JSON.stringify({ t: 'awareness', seq: 1, state: ann({ n: 4 }) }))
+    await settle(w.clock)
+    expect(w.b.awareness.getStates().get('s-a2')).toEqual(ann({ n: 4 }))
+  })
+
   it('stops at destroy', async () => {
     const w = world()
     await settle(w.clock)

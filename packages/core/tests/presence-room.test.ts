@@ -172,6 +172,13 @@ describe('PresenceRoom', () => {
     expect(readPresence({ user: { ...bob } })?.user).toEqual(bob)
   })
 
+  it('reads a pointer only when it has two finite numbers', () => {
+    const read = (pointer: unknown) => readPresence({ user: { ...bob }, pointer } as never)?.pointer
+    expect(read({ x: 1, y: 2, z: 3 })).toEqual({ x: 1, y: 2 })
+    for (const pointer of [undefined, null, 'x', [1, 2], { x: 1 }, { y: 1 }, { x: 1, y: '2' }])
+      expect(read(pointer)).toBeNull()
+  })
+
   it('accepts the same hex colors as the components, and no other value', () => {
     for (const color of ['#abc', '#abcd', '#a0b1c2', '#A0B1C2d3']) {
       expect(isHexColor(color)).toBe(true)

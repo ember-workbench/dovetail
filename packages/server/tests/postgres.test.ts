@@ -400,6 +400,22 @@ describe('pgListener', () => {
     expect(clients).toEqual([])
   })
 
+  it('gives the error of a failed first connection to each LISTEN of the channel', async () => {
+    const { clients, state, connect } = fakeConnect()
+    state.down = true
+    const listener = pgListener(connect)
+    const got: string[] = []
+    const both = await Promise.allSettled([
+      listener.listen('dovetail', p => got.push(`1:${p}`)),
+      listener.listen('dovetail', p => got.push(`2:${p}`)),
+    ])
+    expect(both.map(result => result.status)).toEqual(['rejected', 'rejected'])
+    state.down = false
+    await listener.listen('dovetail', p => got.push(`3:${p}`))
+    clients[0]?.notify('dovetail', 'a')
+    expect(got).toEqual(['3:a'])
+  })
+
   it('gives the error of a failed first connection to the LISTEN', async () => {
     const { state, connect } = fakeConnect()
     state.down = true

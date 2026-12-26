@@ -73,8 +73,13 @@ export const yjsBinding: EditorBinding = {
     const sync = syncState(state)
     if (!sync) return null
     const { doc, type, mapping } = sync
-    const position = Y.createRelativePositionFromJSON(anchor)
-    return relativePositionToAbsolutePosition(doc, type, position, mapping)
+    try {
+      const position = Y.createRelativePositionFromJSON(anchor)
+      return relativePositionToAbsolutePosition(doc, type, position, mapping)
+    } catch {
+      // A peer wrote the anchor, so it can be any JSON.
+      return null
+    }
   },
 
   content(handle, field, schema) {

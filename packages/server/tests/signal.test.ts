@@ -226,6 +226,15 @@ describe('FR-C1: who can signal whom', () => {
     expect(await b.drain()).toEqual([])
   })
 
+  it('allows only true from the signals hook', async () => {
+    const { hub } = setup({ signals: () => undefined as never })
+    const a = await peer(hub, 'u1', ['meet:1'])
+    const b = await peer(hub, 'u2', ['meet:1'])
+    a.send({ type: 'signal', id: 'g1', room: 'meet:1', to: b.session, data: offer })
+    expect(await a.next()).toMatchObject({ type: 'error', ref: 'g1', code: 'forbidden' })
+    expect(await b.drain()).toEqual([])
+  })
+
   it('asks the signals hook for each signal, and refuses with forbidden when it says no', async () => {
     const asked: [string | undefined, string][] = []
     const { hub } = setup({

@@ -1,4 +1,5 @@
 import { modifier } from 'ember-modifier'
+import { hashId } from './go-to.ts'
 
 /**
  * Gives each section heading (h2, h3 with an id) a link to itself, so a section can be shared,
@@ -17,7 +18,7 @@ export function linkHeadings(element: HTMLElement, hash: string): boolean {
     link.textContent = '#'
     heading.append(link)
   }
-  const id = decodeURIComponent(hash.slice(1))
+  const id = hashId(hash)
   const target = id ? element.querySelector(`[id="${CSS.escape(id)}"]`) : null
   target?.scrollIntoView()
   return Boolean(target)

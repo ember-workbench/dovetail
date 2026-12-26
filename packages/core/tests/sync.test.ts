@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Resource, ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
 import { Connection, SyncClient, WriteQueue, openDovetailDB } from '../src/index.ts'
 import type { StoreSink, SyncClientOptions, SyncState } from '../src/index.ts'
@@ -212,6 +212,21 @@ describe('SyncClient', () => {
     await settle(clock, 1000)
     await settle(clock, 1000)
     expect(server.sent('write')).toHaveLength(2)
+    expect(client.state.queued).toBe(0)
+  })
+
+  it('makes the backoff of a write longer after each error', async () => {
+    const { server, clock, client } = await setup({ onWrite: () => ({ error: 'rate-limited' }) })
+    await client.write('note:1', edit('1', 'A'))
+    await settle(clock)
+    const counts = [server.sent('write').length]
+    for (const ms of [100, 100, 100, 200]) {
+      await settle(clock, ms)
+      counts.push(server.sent('write').length)
+    }
+    expect(counts).toEqual([1, 2, 2, 3, 3])
+    server.options.onWrite = () => ({ ack: true })
+    await settle(clock, 1000)
     expect(client.state.queued).toBe(0)
   })
 
@@ -508,6 +523,8 @@ describe('SyncClient', () => {
     expect(client.state.deadLetters).toEqual([])
   })
 
+  /** Stops the subscription of `note:1` in `resetSetup`. */
+  let leave = () => {}
   /** A server that answers each join with `since` with a reset, and a store with two rooms. */
   async function resetSetup(reload: SyncClientOptions['reload']) {
     const o = await setup(
@@ -520,7 +537,7 @@ describe('SyncClient', () => {
       },
       { reload },
     )
-    o.client.subscribe('note:1')
+    leave = o.client.subscribe('note:1')
     o.client.subscribe('list:1')
     await settle(o.clock)
     o.server.push({
@@ -564,6 +581,36 @@ describe('SyncClient', () => {
     expect(client.state.queued).toBe(0)
   })
 
+  it('keeps a loaded record of a complete set, and drops the answer after the last unsubscribe', async () => {
+    const finish: (() => void)[] = []
+    const { server, clock, client, sink } = await resetSetup(
+      () =>
+        new Promise(resolve =>
+          finish.push(() =>
+            resolve({
+              documents: [{ data: { type: 'note', id: '1', attributes: { title: 'Loaded' } } }],
+              complete: true,
+            }),
+          ),
+        ),
+    )
+    const stop = client.subscribe('note:1')
+    server.peer.close(1011, 'restart')
+    await settle(clock, 1000)
+    finish[0]?.()
+    await settle(clock)
+    expect([...sink.records.keys()].sort()).toEqual(['note:1', 'note:2'])
+    expect(sink.title('1')).toBe('Loaded')
+    stop()
+    sink.apply(edit('1', 'Local store'))
+    server.peer.close(1011, 'restart')
+    await settle(clock, 1000)
+    leave()
+    finish[1]?.()
+    await settle(clock)
+    expect(sink.title('1')).toBe('Local store')
+  })
+
   it('keeps the records that the reload does not have when the set is not complete', async () => {
     const { server, clock, sink } = await resetSetup(async () => ({
       documents: [{ data: { type: 'note', id: '1', attributes: { title: 'Server' } } }],
@@ -597,6 +644,28 @@ describe('SyncClient', () => {
     expect(sink.title('1')).toBe('Newer')
   })
 
+  it('drops the answer of a reload when a later reset started a new one', async () => {
+    const finish: ((title: string) => void)[] = []
+    const { server, clock, sink } = await resetSetup(
+      () =>
+        new Promise(resolve =>
+          finish.push(title =>
+            resolve({ documents: [{ data: { type: 'note', id: '1', attributes: { title } } }] }),
+          ),
+        ),
+    )
+    for (let i = 0; i < 2; i++) {
+      server.peer.close(1011, 'restart')
+      await settle(clock, 1000)
+    }
+    expect(finish).toHaveLength(2)
+    finish[1]?.('Second')
+    await settle(clock)
+    finish[0]?.('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Second')
+  })
+
   it('does not wait in stop() for a reload that does not end', async () => {
     let finish: () => void = () => {}
     const { server, clock, client, sink } = await resetSetup(
@@ -617,6 +686,158 @@ describe('SyncClient', () => {
     finish()
     await settle(clock)
     expect(sink.title('1')).toBe('Old')
+  })
+
+  /** Two resets of `note:1`, each with a reload that waits. `between` is the feed between them. */
+  async function twoReloads(between: Record<string, string> = {}) {
+    const reloads: { answer(title: string): void; fail(): void }[] = []
+    const o = await resetSetup(
+      () =>
+        new Promise((resolve, reject) =>
+          reloads.push({
+            answer: title => {
+              const note = (id: string) => ({ data: { type: 'note', id, attributes: { title } } })
+              resolve({ documents: [note('1'), note('4')] })
+            },
+            fail: () => reject(new Error('offline')),
+          }),
+        ),
+    )
+    const feed = (id: string, title: string) =>
+      o.server.push({ type: 'feed', room: 'note:1', cursor: 'c7', ops: [edit(id, title)] })
+    for (let i = 0; i < 2; i++) {
+      if (i === 1) for (const [id, title] of Object.entries(between)) feed(id, title)
+      await settle(o.clock)
+      o.server.peer.close(1011, 'restart')
+      await settle(o.clock, 1000)
+    }
+    const [first, second] = reloads
+    if (!first || !second) throw new Error('there are not two reloads')
+    return { ...o, first, second, feed }
+  }
+
+  it('keeps the answer of the first of two reloads when the second one fails', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('First')
+    feed('3', 'Feed')
+    second.fail()
+    await settle(clock)
+    expect([sink.title('1'), sink.title('3')]).toEqual(['First', 'Feed'])
+    expect(errors).toHaveBeenCalledWith(new Error('offline'))
+    errors.mockRestore()
+  })
+
+  it('takes the first answer after the second reload failed', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads()
+    second.fail()
+    await settle(clock)
+    first.answer('First')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('4')]).toEqual(['First', 'First'])
+    errors.mockRestore()
+  })
+
+  it('gives the feed to the store after the newest reload, when an older one still waits', async () => {
+    const { clock, sink, first, second, feed } = await twoReloads()
+    feed('3', 'Feed')
+    second.answer('Second')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Second', 'Feed'])
+    feed('1', 'Later')
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Later')
+  })
+
+  it('gives the feed that comes after a failed reload to the store after the older answer', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    second.fail()
+    await settle(clock)
+    feed('1', 'Later')
+    await settle(clock)
+    first.answer('First')
+    await settle(clock)
+    expect([sink.title('1'), sink.title('4')]).toEqual(['Later', 'First'])
+    errors.mockRestore()
+  })
+
+  it.each([
+    ['the first one answers, then the second one fails', ['first', 'second']],
+    ['the second one fails, then the first one answers', ['second', 'first']],
+  ] as const)('keeps the feed between two resets when %s', async (_name, order) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads({ 1: 'Between', 3: 'Between' })
+    for (const turn of order) {
+      if (turn === 'first') first.answer('First')
+      else second.fail()
+      await settle(clock)
+    }
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Between', 'Between'])
+    expect(sink.title('4')).toBe('First')
+    errors.mockRestore()
+  })
+
+  it.each([
+    ['the second one answers, then the first one fails', ['second', 'first']],
+    ['the first one fails, then the second one answers', ['first', 'second']],
+  ] as const)('keeps the feed between two resets when %s', async (_name, order) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second } = await twoReloads({ 1: 'Between', 3: 'Between' })
+    for (const turn of order) {
+      if (turn === 'second') second.answer('Second')
+      else first.fail()
+      await settle(clock)
+    }
+    // The second answer is newer than the feed, and it does not have record 3.
+    expect([sink.title('1'), sink.title('3')]).toEqual(['Second', 'Between'])
+    errors.mockRestore()
+  })
+
+  it('gives the feed that waits to the store at the last unsubscribe, and not later', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { clock, sink, first, second, feed } = await twoReloads()
+    feed('1', 'Feed')
+    await settle(clock)
+    leave()
+    expect(sink.title('1')).toBe('Feed')
+    sink.apply(edit('1', 'Newer'))
+    second.fail()
+    first.answer('First')
+    await settle(clock)
+    expect(sink.title('1')).toBe('Newer')
+    errors.mockRestore()
+  })
+
+  it('rolls back a write that the queue cannot store', async () => {
+    const queue = new WriteQueue(await openDovetailDB())
+    const { client, sink } = await setup({}, { queue })
+    sink.apply(edit('1', 'Server'))
+    queue.add = () => Promise.reject(new Error('the disk is full'))
+    await expect(client.write('note:1', edit('1', 'A'))).rejects.toThrow('the disk is full')
+    expect(sink.title('1')).toBe('Server')
+    expect(client.ledger.pending).toBe(0)
+  })
+
+  it('sends the writes when a state listener throws, and calls the other listeners', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { server, clock, client } = await setup()
+    const queued: number[] = []
+    client.onChange(() => {
+      throw new Error('bad listener')
+    })
+    client.onChange(state => queued.push(state.queued))
+    await client.write('note:1', edit('1', 'A'))
+    await client.write('note:1', edit('2', 'B'))
+    await settle(clock)
+    expect(server.sent('write')).toHaveLength(2)
+    expect(queued.at(-1)).toBe(0)
+    expect(errors).toHaveBeenCalledWith(new Error('bad listener'))
+    errors.mockRestore()
   })
 
   it('calls the state listeners', async () => {
@@ -697,6 +918,34 @@ describe('SyncClient in two tabs', () => {
     expect(b.sink.records.has('note:tmp-1')).toBe(false)
     expect(b.client.state.deadLetters.map(d => d.id)).toEqual([id])
     expect(b.client.state.errors.map(e => e.id)).toEqual([id])
+  })
+
+  it('takes an answer that comes while a new tab reads the queue', async () => {
+    const o = origin({ onWrite: () => 'none' })
+    const a = await o.tab()
+    await settle(o.clock)
+    await a.client.write('note:1', edit('1', 'A'))
+    await settle(o.clock)
+    const queue = new WriteQueue(await openDovetailDB())
+    const read = queue.writes.bind(queue)
+    let first = true
+    queue.writes = async () => {
+      const writes = await read()
+      if (first) {
+        first = false
+        // The leader gets the ack after this tab read the queue.
+        const [write] = o.server.sent('write')
+        o.server.push({ type: 'ack', ref: write?.id ?? '' })
+        await settle(o.clock)
+      }
+      return writes
+    }
+    const b = await o.tab({ queue })
+    open = o.tabs
+    await settle(o.clock)
+    expect(a.client.state.queued).toBe(0)
+    expect(b.client.ledger.pending).toBe(0)
+    expect(b.sink.title('1')).toBe('A')
   })
 
   it('makes the follower the leader when the leader tab closes', async () => {

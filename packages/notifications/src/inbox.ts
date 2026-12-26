@@ -142,6 +142,8 @@ export class NotificationInbox {
   #listeners = new Set<(item: NotificationItem) => void>()
   /** The number of pages in progress. */
   #pages = 0
+  /** True while a count request waits for the end of the current feed. */
+  #countWaits = false
   readonly #machine: Interpreter
   /** The request that failed last, for `retry()`. */
   #failedRequest: (() => Promise<void>) | undefined
@@ -294,7 +296,7 @@ export class NotificationInbox {
       await this.#request('POST', '/notifications/read-all')
       this.#done()
     } catch (error) {
-      this.#receive(before)
+      this.#undoRead(before, at)
       this.hiddenUnread = hidden
       this.#failed(error, () => this.markAllRead())
     }
@@ -341,7 +343,7 @@ export class NotificationInbox {
   }
 
   /** Puts server records through the ledger, so they rebase on the pending writes. */
-  #receive(resources: NotificationResource[]): void {
+  #receive(resources: Resource[]): void {
     this.#paging = true
     try {
       this.#trust(() => {
@@ -356,6 +358,22 @@ export class NotificationInbox {
     }
   }
 
+  /**
+   * Removes the read time `at` from the notifications of `before`. The records have only the verb
+   * and that time, so each other change that came after `before`, for example an archive, stays.
+   */
+  #undoRead(before: NotificationResource[], at: string): void {
+    this.#receive(
+      before
+        .filter(({ id }) => this.records.get(id)?.attributes.readAt === at)
+        .map(({ type, id, attributes: { verb } }) => ({
+          type,
+          id,
+          attributes: { verb, readAt: null },
+        })),
+    )
+  }
+
   /** Runs `work` with the trust of the per-user room: it can add and delete notifications. */
   #trust(work: () => void): void {
     const before = this.#trusted
@@ -367,15 +385,30 @@ export class NotificationInbox {
     }
   }
 
-  /** The unread count of the server, after a change to a notification that is not loaded. */
-  async #refreshCount(): Promise<void> {
+  /**
+   * Gets the unread count again, after a change to a notification that is not loaded. The changes
+   * of one feed make one request.
+   */
+  #refreshCount(): void {
+    if (this.#countWaits) return
+    this.#countWaits = true
+    queueMicrotask(() => {
+      this.#countWaits = false
+      void this.#loadCount()
+    })
+  }
+
+  /** Loads the unread count of the server. */
+  async #loadCount(): Promise<void> {
     try {
       const page = (await (
         await this.#request('GET', '/notifications?filter=unread&limit=1')
       ).json()) as Page
       this.hiddenUnread = Math.max(0, page.meta.unread - this.unreadItems.length)
+      // The error of another request stays, with its retry.
+      if (!this.#failedRequest) this.#done()
     } catch (error) {
-      this.#failed(error, () => this.#refreshCount())
+      this.#failed(error, () => this.#loadCount())
     }
   }
 
@@ -446,7 +479,7 @@ export class NotificationInbox {
     if (!before && !trusted) return false
     if (!before && !this.#paging && this.#isOld(resource)) {
       // A change to a notification of a page that is not loaded: only the count changes.
-      void this.#refreshCount()
+      this.#refreshCount()
       return false
     }
     // Outside the trust, only the times change: the local writes, their acks and rollbacks

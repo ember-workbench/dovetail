@@ -87,7 +87,8 @@ export interface ConnectionOptions {
   client?: { name: string; version: string }
   /**
    * The time in ms to wait for the answer to a request (a write, a join, a leave or a ping).
-   * After it, the request fails with a NetworkError, which the caller can retry. Default 15 000.
+   * After it, the request fails with a NetworkError, which the caller can retry. A hello with no
+   * welcome in this time moves the connection to Reconnecting. Default 15 000.
    */
   ackTimeout?: number
   /**
@@ -201,6 +202,12 @@ interface Pending {
   timer: unknown
 }
 
+/** The wait of one handshake for its welcome. */
+interface WelcomeWait {
+  resolve(): void
+  reject(error: Error): void
+}
+
 interface RoomEntry {
   cursor: string | undefined
   joined: boolean
@@ -246,7 +253,7 @@ export class Connection implements ConnectionHost {
   readonly #network: NetworkSignal
   readonly #clock: Timers
   #transport: ClientTransport | undefined
-  #welcome: { resolve(): void; reject(error: Error): void } | undefined
+  #welcome: WelcomeWait | undefined
   #pending = new Map<string, Pending>()
   #rooms = new Map<string, RoomEntry>()
   #listeners = new Map<string, Set<(message: ServerMessage) => void>>()
@@ -416,7 +423,8 @@ export class Connection implements ConnectionHost {
     this.#joins.set(room, set)
     if (this.isOpen && this.#rooms.get(room)?.joined) {
       queueMicrotask(() => {
-        if (set.has(listener) && this.isOpen && this.#rooms.get(room)?.joined) listener()
+        if (set.has(listener) && this.isOpen && this.#rooms.get(room)?.joined)
+          this.#call(listener, undefined)
       })
     }
     return () => set.delete(listener)
@@ -448,7 +456,16 @@ export class Connection implements ConnectionHost {
   /** Sends a message. Throws a NetworkError when the connection is not open. */
   send(message: ClientMessage): void {
     if (!this.isOpen || !this.#transport) throw new NetworkError('the connection is not open')
-    this.#transport.send(message)
+    this.#transmit(this.#transport, message)
+  }
+
+  /** Sends on `transport`. A transport that closes now can throw: that is a NetworkError too. */
+  #transmit(transport: ClientTransport, message: ClientMessage): void {
+    try {
+      transport.send(message)
+    } catch (error) {
+      throw new NetworkError(error instanceof Error ? error.message : String(error))
+    }
   }
 
   /** True when the session can send and get signals (protocol version 2, ADR 0033). */
@@ -470,7 +487,7 @@ export class Connection implements ConnectionHost {
     this.#signals.add(id)
     // Keep the ids of the last 256 signals only. A refusal comes soon after its signal.
     if (this.#signals.size > 256) this.#signals.delete(this.#signals.values().next().value ?? '')
-    this.#transport.send({ type: 'signal', id, room, to, data })
+    this.#transmit(this.#transport, { type: 'signal', id, room, to, data })
     return id
   }
 
@@ -498,20 +515,13 @@ export class Connection implements ConnectionHost {
 
   /** @internal */
   async handshake(signal: AbortSignal): Promise<void> {
+    let own: WelcomeWait | undefined
     try {
       const token = await this.#options.getToken?.()
       if (signal.aborted) return
-      const transport = this.#options.transport()
-      this.#transport = transport
-      transport.onMessage(message => {
-        if (this.#transport === transport) this.#receive(message)
-      })
-      transport.onClose(() => {
-        if (this.#transport !== transport) return
-        this.#transport = undefined
-        if (this.machine.can.dropped) this.machine.dropped()
-      })
-      const welcome = new Promise<void>((resolve, reject) => (this.#welcome = { resolve, reject }))
+      const transport = this.#newTransport()
+      const welcome = new Promise<void>((resolve, reject) => (own = { resolve, reject }))
+      this.#welcome = own
       // A teardown can reject it before the await below. The await still sees the rejection.
       welcome.catch(() => {})
       await transport.open()
@@ -520,13 +530,7 @@ export class Connection implements ConnectionHost {
         transport.close(1000, 'closed by the client')
         return
       }
-      transport.send({
-        type: 'hello',
-        versions: [...SUPPORTED_VERSIONS],
-        ...(token === undefined ? {} : { token }),
-        ...(this.#options.client ? { client: this.#options.client } : {}),
-      })
-      await welcome
+      await this.#hello(transport, token, welcome)
       if (!signal.aborted) this.machine.opened()
     } catch (error) {
       if (signal.aborted) return
@@ -537,8 +541,43 @@ export class Connection implements ConnectionHost {
         this.machine.dropped()
       }
     } finally {
-      this.#welcome = undefined
+      // After a close and a connect, the next handshake can wait for its own welcome now.
+      if (this.#welcome === own) this.#welcome = undefined
     }
+  }
+
+  #newTransport(): ClientTransport {
+    const transport = this.#options.transport()
+    this.#transport = transport
+    transport.onMessage(message => {
+      if (this.#transport === transport) this.#receive(message)
+    })
+    transport.onClose(() => {
+      if (this.#transport !== transport) return
+      this.#transport = undefined
+      if (this.machine.can.dropped) this.machine.dropped()
+    })
+    return transport
+  }
+
+  /** Sends the hello, and waits for the welcome. */
+  async #hello(
+    transport: ClientTransport,
+    token: string | undefined,
+    welcome: Promise<void>,
+  ): Promise<void> {
+    transport.send({
+      type: 'hello',
+      versions: [...SUPPORTED_VERSIONS],
+      ...(token === undefined ? {} : { token }),
+      ...(this.#options.client ? { client: this.#options.client } : {}),
+    })
+    const own = this.#welcome
+    const timer = this.#clock.setTimeout(
+      () => own?.reject(new NetworkError('no welcome in time')),
+      this.#options.ackTimeout ?? 15_000,
+    )
+    await welcome.finally(() => this.#clock.clearTimeout(timer))
   }
 
   /** @internal */
@@ -603,22 +642,21 @@ export class Connection implements ConnectionHost {
 
   #receive(message: ServerMessage): void {
     if (this.#welcome) this.#handshakeMessage(message)
-    else if (
-      (message.type === 'ack' || message.type === 'reject' || message.type === 'pong') &&
-      this.#pending.has(message.ref)
-    ) {
+    else if (message.type === 'error') this.#error(message)
+    else if (message.type === 'feed') this.#feed(message)
+    else if (message.type === 'ack' || message.type === 'reject' || message.type === 'pong')
       this.#settle(message.ref, pending => pending.resolve(message))
-    } else if (message.type === 'error') {
-      this.#error(message)
-    } else if (message.type === 'feed') {
-      const entry = this.#rooms.get(message.room)
-      if (entry) entry.cursor = message.cursor
-      for (const listener of [...(this.#feeds.get(message.room) ?? [])])
-        this.#call(listener, message)
-    }
-    for (const listener of [...(this.#listeners.get(message.type) ?? [])]) {
-      this.#call(listener, message)
-    }
+    this.#callAll(this.#listeners.get(message.type), message)
+  }
+
+  #feed(message: FeedMessage): void {
+    const entry = this.#rooms.get(message.room)
+    if (entry) entry.cursor = message.cursor
+    this.#callAll(this.#feeds.get(message.room), message)
+  }
+
+  #callAll<T>(listeners: ReadonlySet<(value: T) => void> | undefined, value: T): void {
+    for (const listener of [...(listeners ?? [])]) this.#call(listener, value)
   }
 
   /** Calls one listener. An error goes to `onError`, so the other listeners still run. */
@@ -706,20 +744,7 @@ export class Connection implements ConnectionHost {
       answer => {
         if (!current()) return
         entry.joining = undefined
-        if (answer.type === 'reject') {
-          const error = new ProtocolError('forbidden', answer.errors[0]?.detail ?? 'join refused')
-          for (const waiter of entry.waiters.splice(0)) waiter.reject(error)
-          return
-        }
-        const reset = answer.type === 'ack' && answer.reset === true
-        if (answer.type === 'ack') this.#joinCursor(entry, since, answer.cursor, reset)
-        entry.joined = true
-        entry.failures = 0
-        if (reset)
-          for (const listener of [...(this.#resets.get(room) ?? [])])
-            this.#call(listener, undefined)
-        for (const waiter of entry.waiters.splice(0)) waiter.resolve()
-        for (const listener of [...(this.#joins.get(room) ?? [])]) this.#call(listener, undefined)
+        this.#joinAnswer(room, entry, since, answer)
       },
       (error: unknown) => {
         // A drop: the waiters wait, and the next open joins again.
@@ -731,6 +756,22 @@ export class Connection implements ConnectionHost {
         this.#retryJoin(room, entry)
       },
     )
+  }
+
+  /** Handles the answer to the newest join of a room. */
+  #joinAnswer(room: string, entry: RoomEntry, since: string | undefined, answer: Answer): void {
+    if (answer.type === 'reject') {
+      const error = new ProtocolError('forbidden', answer.errors[0]?.detail ?? 'join refused')
+      for (const waiter of entry.waiters.splice(0)) waiter.reject(error)
+      return
+    }
+    const reset = answer.type === 'ack' && answer.reset === true
+    if (answer.type === 'ack') this.#joinCursor(entry, since, answer.cursor, reset)
+    entry.joined = true
+    entry.failures = 0
+    if (reset) this.#callAll(this.#resets.get(room), undefined)
+    for (const waiter of entry.waiters.splice(0)) waiter.resolve()
+    this.#callAll(this.#joins.get(room), undefined)
   }
 
   /**
@@ -779,7 +820,11 @@ export class Connection implements ConnectionHost {
         reject(new NetworkError(`no answer to ${message.type} ${id} in time`))
       }, this.#options.ackTimeout ?? 15_000)
       this.#pending.set(id, pending)
-      transport.send(message)
+      try {
+        this.#transmit(transport, message)
+      } catch (error) {
+        this.#settle(id, () => reject(error))
+      }
     })
   }
 

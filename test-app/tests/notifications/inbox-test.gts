@@ -148,6 +148,14 @@ module('Notifications | Inbox', function (hooks) {
     await h.focused.should.equal('Mark as read: Bo mentioned on note-2')
   })
 
+  test('keeps the focus in the row after a mark as read in the All tab', async function () {
+    const { h } = await start({ seed: SEED })
+    await h.showAll()
+    await h.markRead(1)
+    await h.notifications.should.have.length(3)
+    await h.focused.should.equal('Archive: Bo mentioned on note-2')
+  })
+
   test('moves the focus to the next item after an archive', async function () {
     const { h } = await start({ seed: SEED })
     await h.showAll()

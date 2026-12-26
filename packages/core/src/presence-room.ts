@@ -110,7 +110,6 @@ export function readPresence(state: JsonObject): Presence | null {
   if (!isObject(user)) return null
   const { id, name, color, avatarUrl } = user
   if (typeof id !== 'string' || typeof name !== 'string' || typeof color !== 'string') return null
-  const pointer = state['pointer']
   // `fromEntries` defines own keys, so a `__proto__` key cannot set the prototype.
   const extra: JsonObject = Object.fromEntries(
     Object.entries(state).filter(([key]) => !FIELDS.includes(key) && !UNSAFE.includes(key)),
@@ -124,12 +123,16 @@ export function readPresence(state: JsonObject): Presence | null {
     },
     status: state['status'] === 'away' ? 'away' : 'online',
     typing: state['typing'] === true,
-    pointer:
-      isObject(pointer) && Number.isFinite(pointer['x']) && Number.isFinite(pointer['y'])
-        ? { x: pointer['x'] as number, y: pointer['y'] as number }
-        : null,
+    pointer: readPointer(state['pointer']),
     extra,
   }
+}
+
+function readPointer(value: JsonValue | undefined): PresencePointer | null {
+  if (!isObject(value)) return null
+  const { x, y } = value
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x: x as number, y: y as number }
 }
 
 function isObject(value: JsonValue | undefined): value is JsonObject {

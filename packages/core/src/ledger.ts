@@ -238,34 +238,35 @@ export class OptimisticLedger {
    */
   ack(id: string, document?: JsonApiDocument, op?: StoreOp): void {
     const change = this.#take(id)
-    if (!change) {
-      // The write of another tab. Keep its new id, so a later write of this tab can use it.
-      const mapping = document && op ? tempIdMapping(op, document) : undefined
-      if (mapping) this.#ids.set(...mapping)
-      if (document) this.receive({ op: 'upsert', document })
-      else if (op) this.receive(op)
-      return
-    }
+    if (!change) return this.#ackOther(document, op)
     const keys = new Set(refsOf(change.op).map(keyOf))
     const acked = new Set<string>()
     if (document) {
       this.#mapIds(change.op, document)
       for (const resource of resourcesOf(document)) {
         const key = keyOf(resource)
-        const before = this.#base.has(key) ? (this.#base.get(key) ?? null) : null
-        this.#base.set(key, merge(before, resource))
+        this.#base.set(key, merge(this.#base.get(key) ?? null, resource))
         keys.add(key)
         acked.add(key)
       }
     }
     // A record that the ack document does not have keeps the local change.
     const local = remapOp(change.op, this.#ids)
-    for (const key of refsOf(local).map(keyOf)) {
-      if (!acked.has(key)) this.#base.set(key, step(this.#base.get(key) ?? null, local, key))
-    }
+    const kept = refsOf(local).map(keyOf)
+    for (const key of kept.filter(key => !acked.has(key)))
+      this.#base.set(key, step(this.#base.get(key) ?? null, local, key))
     for (const key of keys) this.#render(key)
     this.#collect()
     this.#changed()
+  }
+
+  /** The ack of a write of another tab. */
+  #ackOther(document: JsonApiDocument | undefined, op: StoreOp | undefined): void {
+    // Keep its new id, so a later write of this tab can use it.
+    const mapping = document && op ? tempIdMapping(op, document) : undefined
+    if (mapping) this.#ids.set(...mapping)
+    if (document) this.receive({ op: 'upsert', document })
+    else if (op) this.receive(op)
   }
 
   /** The server rejected the write `id`. Its change rolls back, and the error is recorded. */

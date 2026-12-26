@@ -17,7 +17,7 @@ import {
 } from 'loro-prosemirror'
 import type { LoroDocType, LoroNode, LoroNodeMapping } from 'loro-prosemirror'
 import { LoroDocHandle } from '@dovetail-ts/crdt-loro'
-import type { DocHandle } from '@dovetail-ts/crdt'
+import type { DocHandle, JsonValue } from '@dovetail-ts/crdt'
 import type { EditorBinding } from './binding'
 
 function loroHandle(handle: DocHandle): LoroDocHandle {
@@ -63,6 +63,26 @@ function caret(store: CursorEphemeralStore, peer: PeerID): HTMLElement {
   // The word joiners keep the caret on the line of the text.
   element.append('\u2060', label, '\u2060')
   return element
+}
+
+/**
+ * Puts the carets of a peer in the store. A peer sent the bytes, and one cursor that is not valid
+ * in the store stops the drawing of all carets. So a store of its own reads them first.
+ */
+function applyCarets(store: CursorEphemeralStore, value: JsonValue | undefined): void {
+  if (!Array.isArray(value)) return
+  const bytes = Uint8Array.from(value.filter(byte => typeof byte === 'number'))
+  if (bytes.length !== value.length) return
+  const check = new CursorEphemeralStore('0')
+  try {
+    check.apply(bytes)
+    check.getAll()
+  } catch {
+    return
+  } finally {
+    check.destroy()
+  }
+  store.apply(bytes)
 }
 
 /** The binding of `@dovetail-ts/crdt-loro` documents. */
@@ -143,14 +163,13 @@ export const loroBinding: EditorBinding = {
             awareness.onChange(change => {
               if (change.local) return
               const states = awareness.getStates()
-              for (const id of [...change.added, ...change.updated]) {
-                const bytes = states.get(id)?.[CURSOR_FIELD]
-                if (Array.isArray(bytes) && bytes.every(byte => typeof byte === 'number')) {
-                  store.apply(Uint8Array.from(bytes))
-                }
-              }
+              for (const id of [...change.added, ...change.updated])
+                applyCarets(store, states.get(id)?.[CURSOR_FIELD])
             }),
           )
+          // The peers that were there before the editor.
+          for (const [id, state] of awareness.getStates())
+            if (id !== awareness.clientId) applyCarets(store, state[CURSOR_FIELD])
         },
 
         onDestroy() {
@@ -173,7 +192,12 @@ export const loroBinding: EditorBinding = {
     const sync = syncState(state)
     if (!sync || !Array.isArray(anchor)) return null
     const bytes = Uint8Array.from(anchor.filter((byte): byte is number => typeof byte === 'number'))
-    return cursorToAbsolutePosition(Cursor.decode(bytes), sync.doc, sync.mapping)
+    try {
+      return cursorToAbsolutePosition(Cursor.decode(bytes), sync.doc, sync.mapping)
+    } catch {
+      // A peer wrote the anchor, so the bytes can be no cursor.
+      return null
+    }
   },
 
   content(handle, field, schema) {
@@ -192,7 +216,8 @@ export const loroBinding: EditorBinding = {
 }
 
 // The two functions below come from `loro-prosemirror` 0.4.4 (`src/cursor/common.ts`, MIT
-// license). The package does not export them.
+// license). The package does not export them. One change: a block can have more than one text, as
+// with a line break, so a position after the first text is in a later one.
 
 function containerOf(mapping: LoroNodeMapping, node: Node): ContainerID | undefined {
   for (const [id, value] of mapping) if (value === node) return id
@@ -209,17 +234,62 @@ function absolutePositionToCursor(
   const id = containerOf(mapping, resolved.node(resolved.depth))
   if (!id) return undefined
   const children = (doc.getMap(id) as unknown as LoroNode).get(CHILDREN_KEY)
-  if (children.length === 0) return children.getCursor(0)
-  let index = resolved.parentOffset
-  for (let childIndex = 0; index >= 0 && childIndex < children.length;) {
-    const child = children.get(childIndex)
-    childIndex += 1
-    if (child instanceof LoroText) return child.getCursor(index)
-    // An embed (an image or a rule) takes one position.
-    if (index === 0 && childIndex < children.length) index += 1
-    index -= 1
+  return children.length === 0
+    ? children.getCursor(0)
+    : cursorInTexts(children, resolved.parentOffset)
+}
+
+/** The cursor at `offset` in the texts of a block. An embed (an image or a rule) takes one position. */
+function cursorInTexts(children: LoroList, offset: number): Cursor | undefined {
+  let index = offset
+  for (const child of children.toArray()) {
+    if (child instanceof LoroText) {
+      if (index <= child.length) return child.getCursor(index)
+      index -= child.length
+    } else if (index > 0) index -= 1
   }
   return undefined
+}
+
+/** A container, the node that has it, and the position of the cursor in the container. */
+interface Place {
+  target: ContainerID
+  node: LoroNode | undefined
+  index: number
+}
+
+/** The place of a cursor in the document, or null when its text or its block is gone. */
+function placeOf(cursor: Cursor, doc: LoroDoc): Place | null {
+  const containerId = cursor.containerId()
+  if (containerId.endsWith('List')) {
+    const list = doc.getContainerById(containerId)
+    const parent = list instanceof LoroList && !list.isDeleted() ? list.parent() : undefined
+    if (!parent) return null
+    return { target: parent.id, node: nodeAbove(parent), index: 0 }
+  }
+  const position = doc.getCursorPos(cursor)
+  if (!position) return null
+  const text = doc.getText(containerId)
+  if (text.isDeleted()) return null
+  return { target: text.id, node: nodeAbove(text), index: position.offset - 1 }
+}
+
+/** The node that has `container` in its children. */
+const nodeAbove = (container: Pick<LoroNode, 'parent'>) =>
+  container.parent()?.parent() as LoroNode | undefined
+
+/** The size of the children of `node` before `target`, or null when the editor does not have one. */
+function sizeBefore(node: LoroNode, target: ContainerID, mapping: LoroNodeMapping): number | null {
+  const children = node.get(CHILDREN_KEY)
+  if (!(children instanceof LoroList)) return null
+  let size = 0
+  for (const child of children.toArray() as LoroNode[]) {
+    if (child.id === target) break
+    const mapped = mapping.get(child.id)
+    if (mapped === undefined) return null
+    for (const each of Array.isArray(mapped) ? mapped : [mapped]) size += each.nodeSize
+  }
+  return size
 }
 
 function cursorToAbsolutePosition(
@@ -227,37 +297,15 @@ function cursorToAbsolutePosition(
   doc: LoroDoc,
   mapping: LoroNodeMapping,
 ): number | null {
-  const containerId = cursor.containerId()
-  let index = -1
-  let target: ContainerID
-  let node: LoroNode | undefined
-  if (containerId.endsWith('List')) {
-    const list = doc.getContainerById(containerId)
-    const parent = list instanceof LoroList ? list.parent() : undefined
-    if (!parent) return null
-    target = parent.id
-    node = parent.parent()?.parent() as LoroNode | undefined
-    index = 0
-  } else {
-    const position = doc.getCursorPos(cursor)
-    if (!position) return null
-    const text = doc.getText(containerId)
-    index += position.offset
-    target = text.id
-    node = text.parent()?.parent() as LoroNode | undefined
-  }
+  const place = placeOf(cursor, doc)
+  if (!place) return null
+  let { target, node, index } = place
   while (node) {
-    const children = node.get(CHILDREN_KEY)
-    if (!(children instanceof LoroList)) return null
-    for (const child of children.toArray() as LoroNode[]) {
-      if (child.id === target) break
-      const mapped = mapping.get(child.id)
-      if (mapped === undefined) return null
-      for (const each of Array.isArray(mapped) ? mapped : [mapped]) index += each.nodeSize
-    }
+    const size = sizeBefore(node, target, mapping)
+    if (size === null) return null
+    index += size + 1
     target = node.id
-    node = node.parent()?.parent() as LoroNode | undefined
-    index += 1
+    node = nodeAbove(node)
   }
   return index
 }

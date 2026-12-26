@@ -1,5 +1,6 @@
-import { createHighlighterCore, type HighlighterCore } from 'shiki/core'
+import { createHighlighterCore } from 'shiki/core'
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
+import { loadOnce } from './load-once.ts'
 
 /**
  * GitHub's high-contrast themes: every token meets WCAG AA contrast on the guide's code
@@ -10,11 +11,9 @@ export const THEMES = { light: 'github-light-high-contrast', dark: 'github-dark-
 /** Shiki has no Django template grammar; Jinja is the closest. */
 export const LANG_ALIAS = { django: 'jinja' }
 
-let instance: Promise<HighlighterCore> | undefined
-
 /** One Shiki instance for the pages and the example frames. */
-export function highlighter(): Promise<HighlighterCore> {
-  return (instance ??= createHighlighterCore({
+export const highlighter = loadOnce(() =>
+  createHighlighterCore({
     themes: [
       import('shiki/themes/github-light-high-contrast.mjs'),
       import('shiki/themes/github-dark-high-contrast.mjs'),
@@ -38,13 +37,5 @@ export function highlighter(): Promise<HighlighterCore> {
       import('shiki/langs/jinja.mjs'),
     ],
     engine: createOnigurumaEngine(() => import('shiki/wasm')),
-  }))
-}
-
-export async function highlight(code: string, lang = 'glimmer-ts'): Promise<string> {
-  return (await highlighter()).codeToHtml(code.trimEnd(), {
-    lang,
-    themes: THEMES,
-    defaultColor: 'light-dark()',
-  })
-}
+  }),
+)

@@ -36,11 +36,15 @@ BASE64 = re.compile(r"\A(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]
 DATE_TIME = re.compile(
     r"\A\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))\Z", re.ASCII
 )
+# The hour 24 is only the end of a day: 24:00:00.
+AFTER_MIDNIGHT = re.compile(r"T24:(?!00:00(?:\.0+)?[Z+-])")
 # The range of each field of DATE_TIME, as ``Date.parse`` of JavaScript checks it.
 DATE_TIME_RANGES = ((1, 12), (1, 31), (0, 24), (0, 59), (0, 59), (0, 23), (0, 59))
 # The nesting that the JSON text can have above ``max_depth``: the fields that ``json`` checks are
 # at most 7 levels below the root (feed, ops, op, document, included, resource, relationships).
 WRAPPER_DEPTH = 8
+# A string of a JSON text (also one with no end), or a bracket outside the strings.
+STRING_OR_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?\Z)|[\[{\]}]', re.DOTALL)
 USER_ROOM_PREFIX = "user:"
 
 
@@ -85,15 +89,7 @@ def parse(value: Any, *, sender: str | None = None, limits: dict[str, int] | Non
         if isinstance(value, bytes | bytearray):
             checker.fail("", "is not valid UTF-8")
         parsed = checker.json_text(value) if isinstance(value, str) else value
-        message = checker.object(parsed, "")
-        types = {"client": CLIENT_TYPES, "server": SERVER_TYPES}.get(
-            sender or "", tuple(dict.fromkeys(CLIENT_TYPES + SERVER_TYPES))
-        )
-        kind = message.get("type")
-        if not isinstance(kind, str) or kind not in types:
-            checker.fail("type", f"is not a {sender or 'known'} message type")
-        getattr(checker, "check_" + kind.replace("-", "_"))(message)
-        return Result(message, None)
+        return Result(checker.message(parsed, sender), None)
     except Failure as failure:
         where = failure.path or "the message"
         return Result(None, ParseError(failure.code, failure.path, f"{where} {failure}"))
@@ -105,7 +101,7 @@ def parse(value: Any, *, sender: str | None = None, limits: dict[str, int] | Non
 def is_date_time(text: str) -> bool:
     """True when the text is an ISO 8601 date-time with each field in range."""
     match = DATE_TIME.match(text)
-    if not match:
+    if not match or AFTER_MIDNIGHT.search(text):
         return False
     return all(
         value is None or low <= int(value) <= high
@@ -147,27 +143,22 @@ def _utf16_length(text: str) -> int:
 def _nesting(text: str) -> int:
     """The deepest nesting of arrays and objects in a JSON text."""
     depth = deepest = 0
-    in_string = escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
-        elif char in "[{":
+    for match in STRING_OR_BRACKET.finditer(text):
+        token = match.group()
+        if token in "[{":
             depth += 1
             deepest = max(deepest, depth)
-        elif char in "]}":
+        elif token in "]}":
             depth -= 1
     return deepest
 
 
 def _refuse_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
+
+
+_TYPES = {"client": CLIENT_TYPES, "server": SERVER_TYPES}
+_ALL_TYPES = CLIENT_TYPES + SERVER_TYPES
 
 
 class Checker:
@@ -180,6 +171,15 @@ class Checker:
 
     def fail(self, path: str, message: str, code: str = "invalid-message") -> Any:
         raise Failure(path, message, code)
+
+    def message(self, value: Any, sender: str | None) -> dict[str, Any]:
+        """A message that ``sender`` can send, with the check of its type."""
+        message = self.object(value, "")
+        kind = message.get("type")
+        if not isinstance(kind, str) or kind not in _TYPES.get(sender or "", _ALL_TYPES):
+            self.fail("type", f"is not a {sender or 'known'} message type")
+        getattr(self, "check_" + kind.replace("-", "_"))(message)
+        return message
 
     def json_text(self, text: str) -> Any:
         maximum = self.limits["max_message_bytes"]
@@ -248,23 +248,25 @@ class Checker:
 
     def json(self, value: Any, path: str, depth: int = 0) -> None:
         """Any JSON value, within ``max_depth``."""
+        if not isinstance(value, list | dict):
+            return self.json_scalar(value, path)
+        if depth >= self.limits["max_depth"]:
+            self.fail(path, f"is nested deeper than {self.limits['max_depth']}", "too-large")
+        if isinstance(value, list):
+            for index, item in enumerate(value):
+                self.json(item, self.join(path, index), depth + 1)
+        else:
+            for key, item in value.items():
+                self.json(item, self.join(path, str(key)), depth + 1)
+        return None
+
+    def json_scalar(self, value: Any, path: str) -> None:
         if isinstance(value, str):
             self.string(value, path)
-        elif value is None or isinstance(value, bool | int):
-            return
         elif isinstance(value, float):
             if not math.isfinite(value):
                 self.fail(path, "must be a finite number")
-        elif isinstance(value, list | dict):
-            if depth >= self.limits["max_depth"]:
-                self.fail(path, f"is nested deeper than {self.limits['max_depth']}", "too-large")
-            if isinstance(value, list):
-                for index, item in enumerate(value):
-                    self.json(item, self.join(path, index), depth + 1)
-            else:
-                for key, item in value.items():
-                    self.json(item, self.join(path, str(key)), depth + 1)
-        else:
+        elif value is not None and not isinstance(value, bool | int):
             self.fail(path, "must be a JSON value")
 
     def json_object(self, value: Any, path: str) -> None:
@@ -286,38 +288,30 @@ class Checker:
         self.name(resource.get("id"), self.join(path, "id"))
         self.optional_json_object(resource, "attributes", path)
         if "relationships" in resource:
-            relationships = self.object(resource["relationships"], self.join(path, "relationships"))
-            for key, relationship in relationships.items():
-                at = self.join(self.join(path, "relationships"), key)
-                data = self.object(relationship, at).get("data")
-                if isinstance(data, list):
-                    for index, ref in enumerate(data):
-                        self.identifier(ref, self.join(self.join(at, "data"), index))
-                elif data is not None:
-                    self.identifier(data, self.join(at, "data"))
-                self.json(relationship, at)
+            at = self.join(path, "relationships")
+            for key, relationship in self.object(resource["relationships"], at).items():
+                self.relationship(relationship, self.join(at, key))
         self.optional_json_object(resource, "links", path)
         self.optional_json_object(resource, "meta", path)
         if kind == NOTIFICATION_TYPE:
             self.notification(resource, path)
 
+    def relationship(self, value: Any, path: str) -> None:
+        data = self.object(value, path).get("data")
+        at = self.join(path, "data")
+        if isinstance(data, list):
+            for index, ref in enumerate(data):
+                self.identifier(ref, self.join(at, index))
+        elif data is not None:
+            self.identifier(data, at)
+        self.json(value, path)
+
     def notification(self, resource: dict[str, Any], path: str) -> None:
         """A partial notification (a client write to the per-user room) can leave out each field."""
         if self.partial and "attributes" not in resource:
             return
-        attributes = self.object(resource.get("attributes"), f"{path}.attributes")
-        if not (self.partial and "verb" not in attributes):
-            self.name(attributes.get("verb"), f"{path}.attributes.verb")
-        times = {"createdAt": False, "readAt": True, "seenAt": True, "archivedAt": True}
-        for key, nullable in times.items():
-            value = attributes.get(key)
-            if self.partial and key not in attributes:
-                continue
-            if nullable and value is None:
-                continue
-            text = self.string(value, f"{path}.attributes.{key}")
-            if not is_date_time(text):
-                self.fail(f"{path}.attributes.{key}", "must be an ISO 8601 date-time")
+        at = f"{path}.attributes"
+        self.notification_attributes(self.object(resource.get("attributes"), at), at)
         if self.partial and "relationships" not in resource:
             return
         relationships = self.object(resource.get("relationships"), f"{path}.relationships")
@@ -325,21 +319,36 @@ class Checker:
             relationship = self.object(relationships.get(key), f"{path}.relationships.{key}")
             self.identifier(relationship.get("data"), f"{path}.relationships.{key}.data")
 
+    def notification_attributes(self, attributes: dict[str, Any], path: str) -> None:
+        if not self.partial or "verb" in attributes:
+            self.name(attributes.get("verb"), f"{path}.verb")
+        if not self.partial or "createdAt" in attributes:
+            self.date_time(attributes.get("createdAt"), f"{path}.createdAt")
+        # These times can be null.
+        for key in ("readAt", "seenAt", "archivedAt"):
+            if attributes.get(key) is not None:
+                self.date_time(attributes[key], f"{path}.{key}")
+
+    def date_time(self, value: Any, path: str) -> None:
+        if not is_date_time(self.string(value, path)):
+            self.fail(path, "must be an ISO 8601 date-time")
+
     def document(self, value: Any, path: str) -> None:
         document = self.object(value, path)
         if "data" not in document:
             self.fail(self.join(path, "data"), "is required")
         data = document["data"]
         if isinstance(data, list):
-            for index, item in enumerate(data):
-                self.resource(item, self.join(self.join(path, "data"), index))
+            self.resources(data, self.join(path, "data"))
         elif data is not None:
             self.resource(data, self.join(path, "data"))
         if "included" in document:
-            included = self.array(document["included"], self.join(path, "included"))
-            for index, item in enumerate(included):
-                self.resource(item, self.join(self.join(path, "included"), index))
+            self.resources(document["included"], self.join(path, "included"))
         self.optional_json_object(document, "meta", path)
+
+    def resources(self, value: Any, path: str) -> None:
+        for index, item in enumerate(self.array(value, path)):
+            self.resource(item, self.join(path, index))
 
     def store_op(self, value: Any, path: str) -> None:
         op = self.object(value, path)

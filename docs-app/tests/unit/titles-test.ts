@@ -14,6 +14,11 @@ module('Unit | title', function () {
     assert.strictEqual(title('node-server.md'), 'Node Server')
   })
 
+  test('a name that each object has is a name like the others', function (assert) {
+    assert.strictEqual(title('constructor.md'), 'Constructor')
+    assert.strictEqual(title('the-constructor.md'), 'The Constructor')
+  })
+
   test('the Benchdog names are gone', function (assert) {
     assert.strictEqual(title('next.md'), 'Next')
     assert.strictEqual(title('openfeature'), 'Openfeature')

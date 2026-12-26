@@ -152,6 +152,103 @@ describe('Connection life cycle', () => {
     expect(connection.state).toBe(ConnectionState.Open)
   })
 
+  it('reconnects when the server sends no welcome in the ack timeout', async () => {
+    const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
+    let silent = true
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      if (silent) transport.onMessage = () => () => {}
+      return transport
+    })
+    connection.connect()
+    await settle(clock, 4999)
+    expect(connection.state).toBe(ConnectionState.Connecting)
+    clock.tick(1)
+    await settle(clock)
+    expect(connection.state).toBe(ConnectionState.Reconnecting)
+    silent = false
+    await settle(clock, 100)
+    expect(connection.state).toBe(ConnectionState.Open)
+    await settle(clock, 5000)
+    expect(connection.state).toBe(ConnectionState.Open)
+  })
+
+  it.each(['close', 'network'])('opens again when a %s ends the wait for a welcome', async how => {
+    const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
+    let silent = true
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      if (silent) transport.onMessage = () => () => {}
+      silent = false
+      return transport
+    })
+    connection.connect()
+    await settle(clock)
+    expect(server.sent('hello')).toHaveLength(1)
+    // The new handshake starts before the old one ends.
+    if (how === 'close') {
+      connection.close()
+      connection.connect()
+    } else {
+      server.network.set('offline')
+      server.network.set('online')
+    }
+    await settle(clock)
+    expect(connection.state).toBe(ConnectionState.Open)
+  })
+
+  it('gives each handshake its own time for the welcome', async () => {
+    const { server, clock, connection } = setup({}, { ackTimeout: 5000 })
+    connection.connect()
+    await settle(clock)
+    await settle(clock, 4000)
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      transport.onMessage = () => () => {}
+      return transport
+    })
+    server.peer.close(1011, 'restart')
+    await settle(clock, 100)
+    expect(connection.state).toBe(ConnectionState.Connecting)
+    // The time of the first hello ends here.
+    await settle(clock, 1000)
+    expect(connection.state).toBe(ConnectionState.Connecting)
+    connection.close()
+  })
+
+  it('ignores the messages and the close of an old transport', async () => {
+    const { server, clock, connection } = setup()
+    const late: (() => void)[] = []
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      const { onMessage, onClose } = transport
+      transport.onMessage = listener => {
+        late.push(() => listener(feed('a', 'c9')))
+        return onMessage.call(transport, listener)
+      }
+      transport.onClose = listener => {
+        late.push(() => listener({ code: 1006, reason: 'late', wasClean: false }))
+        return onClose.call(transport, listener)
+      }
+      return transport
+    })
+    const feeds: string[] = []
+    connection.onFeed('a', message => feeds.push(message.cursor))
+    connection.connect()
+    await settle(clock)
+    server.peer.close(1011, 'restart')
+    await settle(clock, 100)
+    expect(connection.state).toBe(ConnectionState.Open)
+    expect(late).toHaveLength(4)
+    for (const run of late.slice(0, 2)) run()
+    expect(feeds).toEqual([])
+    expect(connection.state).toBe(ConnectionState.Open)
+  })
+
   it('closes the transport on close(), and does not reconnect', async () => {
     const { server, clock, connection } = setup()
     connection.connect()
@@ -370,6 +467,25 @@ describe('Connection rooms', () => {
     expect(server.sent('hello')).toHaveLength(1)
   })
 
+  it('starts the join backoff again after a join that worked', async () => {
+    let errors = 2
+    const { server, clock, connection } = setup({
+      onJoin: (): JoinAnswer => (errors-- > 0 ? { error: 'rate-limited' } : {}),
+    })
+    connection.retain('note:1')
+    connection.connect()
+    await settle(clock)
+    await settle(clock, 100)
+    await settle(clock, 200)
+    expect(server.sent('join')).toHaveLength(3)
+    errors = 1
+    server.peer.close(1011, 'restart')
+    await settle(clock, 100)
+    expect(server.sent('join')).toHaveLength(4)
+    await settle(clock, 100)
+    expect(server.sent('join')).toHaveLength(5)
+  })
+
   it('joins a held room again after a join with no answer in time', async () => {
     let silent = 1
     const { server, clock, connection } = setup(
@@ -550,6 +666,28 @@ describe('Connection writes', () => {
     await expect(connection.write('w1', 'note:1', op)).rejects.toBeInstanceOf(NetworkError)
   })
 
+  it('fails with a NetworkError when the transport cannot send', async () => {
+    const { server, clock, connection } = setup()
+    let broken = false
+    const connect = server.hub.connect.bind(server.hub)
+    vi.spyOn(server.hub, 'connect').mockImplementation(() => {
+      const transport = connect()
+      const send = transport.send.bind(transport)
+      transport.send = message => {
+        if (broken) throw new Error('the socket closes now')
+        send(message)
+      }
+      return transport
+    })
+    connection.connect()
+    await settle(clock)
+    broken = true
+    await expect(connection.write('w1', 'a', op)).rejects.toBeInstanceOf(NetworkError)
+    expect(() => connection.send({ type: 'awareness', room: 'a', state: null })).toThrow(
+      NetworkError,
+    )
+  })
+
   it('fails with a NetworkError when the connection drops before the answer', async () => {
     const { clock, connection } = setup({ onWrite: () => 'drop' })
     connection.connect()
@@ -700,6 +838,19 @@ describe('Connection room holds', () => {
     stop()
     connection.retain('note:3')
     expect(changes).toHaveLength(5)
+  })
+
+  it('gives the error of a late join listener to onError', async () => {
+    const errors: unknown[] = []
+    const { clock, connection } = setup({}, { onError: error => errors.push(error) })
+    connection.connect()
+    void connection.join('a')
+    await settle(clock)
+    connection.onJoin('a', () => {
+      throw new Error('bad listener')
+    })
+    await settle(clock)
+    expect(errors).toEqual([new Error('bad listener')])
   })
 
   it('calls the join listeners of a room after each join ack, also after a reconnect', async () => {
