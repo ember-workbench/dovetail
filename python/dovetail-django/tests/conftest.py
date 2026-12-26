@@ -25,13 +25,13 @@ def database():
 def clean():
     from channels.layers import channel_layers
 
-    from dovetail_django.models import Notification
+    from dovetail_django.models import AuditEvent, Notification
     from tests.app import hooks
-    from tests.app.models import Comment, Note, User
+    from tests.app.models import Comment, Draft, Invoice, Note, User
 
     yield
     dovetail_django.reset()
-    for model in (Comment, Note, User, Notification):
+    for model in (Comment, Note, Invoice, Draft, User, Notification, AuditEvent):
         model.objects.all().delete()
     caches["default"].clear()
     channel_layers.backends.clear()

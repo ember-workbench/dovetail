@@ -7,7 +7,6 @@ function.
 
 from __future__ import annotations
 
-import datetime
 import re
 import time
 import uuid
@@ -16,6 +15,9 @@ from collections.abc import Callable
 from typing import Any
 
 from . import protocol
+from ._extensions import Extensions
+from ._notifications import new_notification, set_times
+from ._shared import iso
 from .awareness import AwarenessStates
 from .docs import DocStore
 from .messages import error_message, has_notification, reject_message
@@ -104,6 +106,7 @@ class Server:
         self._authorize_awareness = authorize_awareness
         self._awareness = AwarenessStates()
         self._sessions = 0
+        self._extensions = Extensions(self.limits, self._report)
 
     def connect(self, sink: Sink) -> Session:
         """Serves one connection."""
@@ -131,6 +134,27 @@ class Server:
             await self._report(error)
             return None
 
+    def guard(self, rule: Callable[[Any, str, str], Any]) -> Callable[[], None]:
+        """Adds a room guard: the rule of a module for its own rooms.
+
+        ``rule(user, room, action)`` gives True to allow and False to refuse, and the host
+        ``authorize`` hook is not asked. None is for a room that the module does not know. The
+        first guard that gives True or False decides, after the rule of the per-user rooms. Thus
+        a module keeps its rooms private with no code of the host. The rule can be a coroutine
+        function. It gives the function that removes the guard.
+        """
+        return self._extensions.add_guard(rule)
+
+    def snapshot(self, provider: Callable[[str, Any], Any]) -> Callable[[], None]:
+        """Adds a snapshot provider: ``(room, user)`` gives the documents that are the state of the
+        room now, or None. It can be a coroutine function.
+
+        A member that joins a room with no ``since``, or that gets ``reset``, gets these documents
+        in a feed after the ack. Thus a client that loads the page later sees the state that the
+        room has now. It gives the function that removes the provider.
+        """
+        return self._extensions.add_provider(provider)
+
     async def publish(self, room: str, document: dict[str, Any]) -> str:
         """Sends a JSON:API document to the store feed of a room. Gives the cursor after it."""
         if not protocol.is_user_room(room) and has_notification(document):
@@ -153,19 +177,10 @@ class Server:
         attributes: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Makes a notification for a user, stores it and sends it to the per-user room (ADR 0009)."""
-        notification = {
-            "type": protocol.NOTIFICATION_TYPE,
-            "id": id or str(uuid.uuid4()),
-            "attributes": {
-                **(attributes or {}),
-                "verb": verb,
-                "createdAt": self._now(),
-                "readAt": None,
-                "seenAt": None,
-                "archivedAt": None,
-            },
-            "relationships": {"actor": {"data": actor}, "target": {"data": target}},
-        }
+        given = {**(attributes or {}), "verb": verb}
+        notification = new_notification(
+            id or str(uuid.uuid4()), self._now(), given, actor=actor, target=target
+        )
         room = protocol.user_room(str(user_id))
         self._check(room, [{"op": "upsert", "document": {"data": notification}}])
         await call(self.notifications.add, str(user_id), notification)
@@ -238,8 +253,7 @@ class Server:
             return
 
     def _now(self) -> str:
-        at = datetime.datetime.fromtimestamp(self._clock(), datetime.UTC)
-        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return iso(self._clock())
 
     async def _change(self, user_id: Any, id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
         changed = await call(self.notifications.update, str(user_id), id, changes)
@@ -260,9 +274,24 @@ class Server:
         )
         return cursor
 
+    async def allows(self, user: Any, room: str, action: str) -> bool:
+        """True when ``user`` can do ``action`` (``"join"`` or ``"write"``) in ``room``.
+
+        It is the rule of the per-user rooms, then the room guards of the modules, then the host
+        ``authorize`` hook. A module with an HTTP endpoint uses it.
+        """
+        return await self._allowed(user, room, action)
+
+    async def guarded(self, user: Any, room: str, action: str) -> bool | None:
+        """The answer of the room guards of the modules. None when no guard knows the room."""
+        return await self._extensions.guarded(user, room, action)
+
     async def _allowed(self, user: Any, room: str, action: str) -> bool:
         if protocol.is_user_room(room) and (user is None or room != protocol.user_room(user_id_of(user))):
             return False
+        decided = await self.guarded(user, room, action)
+        if decided is not None:
+            return decided
         if self._authorize is None:
             return True
         return (await call(self._authorize, user, room, action)) is True
@@ -319,17 +348,22 @@ class Server:
             session.send_message(error_message({}, "unsupported-version", text))
             await session.close(1002, "unsupported version")
             return
-        if self._authenticate:
-            session.user = await self.authenticate(message.get("token"))
-            if session.user is None:
-                session.send_message(error_message({}, "unauthorized", "The token is not valid."))
-                await session.close(1008, "unauthorized")
-                return
+        if self._authenticate and not await self._identify(session, message):
+            return
         session.version = version
         welcome: Message = {"type": "welcome", "version": version, "session": session.id}
         if session.user is not None:
             welcome["user"] = {"id": user_id_of(session.user)}
         session.send_message(welcome)
+
+    async def _identify(self, session: Session, message: Message) -> bool:
+        """Sets the user of the token. False when there is none: the session then closes."""
+        session.user = await self.authenticate(message.get("token"))
+        if session.user is not None:
+            return True
+        session.send_message(error_message({}, "unauthorized", "The token is not valid."))
+        await session.close(1008, "unauthorized")
+        return False
 
     async def _join(self, session: Session, message: Message) -> None:
         room = message["room"]
@@ -359,14 +393,16 @@ class Server:
             "ref": message["id"],
             "cursor": await call(self._feed_log.cursor, room),
         }
-        entries: list[tuple[int, dict[str, Any]]] | None = []
+        entries: list[tuple[int, dict[str, Any]]] | None = None
         if "since" in message:
             entries = await self._entries_after(room, message["since"])
         # The log cannot give each op after ``since``: the client must load the room again.
-        if entries is None:
+        if "since" in message and entries is None:
             ack["reset"] = True
         session.send_message(ack)
-        if entries:
+        if entries is None:
+            await self._extensions.send_snapshot(session, room, ack["cursor"])
+        elif entries:
             self._replay(session, room, entries)
 
     async def _entries_after(self, room: str, since: str) -> list[tuple[int, dict[str, Any]]] | None:
@@ -411,12 +447,15 @@ class Server:
             answer = {key: result.get(key) for key in ("status", "errors")}
             session.send_message({"type": "reject", "ref": message["id"], **answer})
             return
-        document = result.get("document")
-        fed = {"op": "upsert", "document": document} if document else op
+        await self._accept(session, message, result.get("document"))
+
+    async def _accept(self, session: Session, message: Message, document: Any) -> None:
+        """Sends a write that is taken to the room, and its ack. The host can give its own document."""
+        fed = {"op": "upsert", "document": document} if document else message["op"]
         ack: Message = {
             "type": "ack",
             "ref": message["id"],
-            "cursor": await self._feed(room, [fed], exclude=session.id),
+            "cursor": await self._feed(message["room"], [fed], exclude=session.id),
         }
         if document:
             ack["document"] = document
@@ -439,7 +478,7 @@ class Server:
                 reject_message(message, 422, "A per-user room takes only notification upserts.")
             )
             return
-        changed = await self._set_times(user_id_of(session.user), data)
+        changed = await set_times(self.notifications, user_id_of(session.user), data)
         if not changed:
             session.send_message(reject_message(message, 404, "Not found"))
             return
@@ -448,21 +487,6 @@ class Server:
             message["room"], [{"op": "upsert", "document": document}], exclude=session.id
         )
         session.send_message({"type": "ack", "ref": message["id"], "cursor": cursor, "document": document})
-
-    async def _set_times(self, user_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
-        """Sets the times of a notification that have no value yet. None when it does not exist."""
-        stored = await call(self.notifications.get, user_id, data["id"])
-        if not stored:
-            return None
-        # A time goes from null to a value only once. So a queued write with old values does not
-        # undo a newer change (for example, a mark read with ``archivedAt: null`` after an archive).
-        attributes = data.get("attributes") or {}
-        changes = {
-            key: attributes[key]
-            for key in ("readAt", "seenAt", "archivedAt")
-            if isinstance(attributes.get(key), str) and stored["attributes"].get(key) is None
-        }
-        return await call(self.notifications.update, user_id, data["id"], changes)
 
     async def _store_update(self, session: Session, room: str, doc: str, update: str) -> None:
         await self._writable(session, room)

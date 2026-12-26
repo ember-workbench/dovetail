@@ -1,0 +1,27 @@
+# frozen_string_literal: true
+
+# The webhook inbox and outbox of Dovetail: one row for each delivery, and one row for each
+# room of a delivery. The unique index of `uid` makes the inbox take a webhook only once.
+class CreateDovetailWebhooks < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
+  def change
+    create_table :dovetail_webhooks do |t|
+      t.string :uid, null: false
+      t.string :direction, null: false
+      t.string :state, null: false
+      t.datetime :next_attempt_at
+      t.datetime :expires_at
+      t.text :payload, null: false
+      t.text :body, null: false
+      t.datetime :created_at, null: false
+    end
+    add_index :dovetail_webhooks, :uid, unique: true
+    add_index :dovetail_webhooks, %i[direction state next_attempt_at], name: "index_dovetail_webhooks_on_due"
+
+    create_table :dovetail_webhook_rooms do |t|
+      t.string :room, null: false
+      t.bigint :webhook_id, null: false
+    end
+    add_index :dovetail_webhook_rooms, %i[room webhook_id], unique: true
+    add_index :dovetail_webhook_rooms, :webhook_id
+  end
+end

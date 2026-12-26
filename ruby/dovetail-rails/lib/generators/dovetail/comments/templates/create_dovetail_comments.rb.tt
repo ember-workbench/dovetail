@@ -1,0 +1,16 @@
+# frozen_string_literal: true
+
+# The comments of Dovetail: one row for each comment, on a record of any type.
+class CreateDovetailComments < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
+  def change
+    create_table :dovetail_comments do |t|
+      t.string :uid, null: false
+      t.string :target_type, null: false
+      t.string :target_id, null: false
+      t.text :payload, null: false
+      t.datetime :created_at, null: false
+    end
+    add_index :dovetail_comments, :uid, unique: true
+    add_index :dovetail_comments, %i[target_type target_id id], name: "index_dovetail_comments_on_target"
+  end
+end

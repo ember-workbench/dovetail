@@ -112,14 +112,26 @@
     "type": "addon",
     "main": "addon-main.cjs",
     "app-js": {
+      "./components/dovetail/ai-response.js": "./dist/_app_/components/dovetail/ai-response.js",
+      "./components/dovetail/audit-trail.js": "./dist/_app_/components/dovetail/audit-trail.js",
       "./components/dovetail/avatar-stack.js": "./dist/_app_/components/dovetail/avatar-stack.js",
+      "./components/dovetail/comments.js": "./dist/_app_/components/dovetail/comments.js",
       "./components/dovetail/connection-badge.js": "./dist/_app_/components/dovetail/connection-badge.js",
       "./components/dovetail/dead-letters.js": "./dist/_app_/components/dovetail/dead-letters.js",
       "./components/dovetail/editor.js": "./dist/_app_/components/dovetail/editor.js",
+      "./components/dovetail/field-presence.js": "./dist/_app_/components/dovetail/field-presence.js",
+      "./components/dovetail/job-list.js": "./dist/_app_/components/dovetail/job-list.js",
+      "./components/dovetail/job-progress.js": "./dist/_app_/components/dovetail/job-progress.js",
       "./components/dovetail/live-cursors.js": "./dist/_app_/components/dovetail/live-cursors.js",
       "./components/dovetail/presence.js": "./dist/_app_/components/dovetail/presence.js",
+      "./components/dovetail/record-lock.js": "./dist/_app_/components/dovetail/record-lock.js",
+      "./components/dovetail/support-chat.js": "./dist/_app_/components/dovetail/support-chat.js",
+      "./components/dovetail/support-inbox.js": "./dist/_app_/components/dovetail/support-inbox.js",
       "./components/dovetail/sync-status.js": "./dist/_app_/components/dovetail/sync-status.js",
+      "./components/dovetail/tile-grid.js": "./dist/_app_/components/dovetail/tile-grid.js",
+      "./components/dovetail/tile.js": "./dist/_app_/components/dovetail/tile.js",
       "./components/dovetail/typing.js": "./dist/_app_/components/dovetail/typing.js",
+      "./components/dovetail/webhook-log.js": "./dist/_app_/components/dovetail/webhook-log.js",
       "./services/dovetail.js": "./dist/_app_/services/dovetail.js"
     }
   }

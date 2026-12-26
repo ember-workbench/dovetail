@@ -28,10 +28,25 @@ import type {
   SyncClientOptions,
 } from '@dovetail-ts/core'
 import type { DocCache, DocEngine, DocStorage } from '@dovetail-ts/crdt'
-import type { StoreOp } from '@dovetail-ts/protocol'
+import type { ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
+import { WEBHOOK_ROOM } from '@dovetail-ts/protocol'
+import { SharedObjects } from '../-private/shared-objects.ts'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
+import { LiveAudit } from '../audit.ts'
+import { LiveAiResponses } from '../ai.ts'
+import type { LiveAiResponsesOptions } from '../ai.ts'
+import { LiveComments } from '../comments.ts'
+import type { LiveCommentsOptions } from '../comments.ts'
+import { LiveLock } from '../locks.ts'
+import type { LiveLockOptions } from '../locks.ts'
+import { LiveJobs } from '../jobs.ts'
+import { LiveSupport, LiveSupportInbox } from '../support.ts'
+import type { LiveSupportOptions } from '../support.ts'
+import { LiveTiles } from '../tiles.ts'
+import { LiveWebhooks } from '../webhooks.ts'
+import type { LiveWebhooksOptions } from '../webhooks.ts'
 
 /** The presence timings: the options of `PresenceRoom` without the room and the user. */
 export type PresenceTimings = Pick<
@@ -70,40 +85,38 @@ export interface DovetailConfig {
   sync?: Omit<SyncClientOptions, 'connection' | 'sink' | 'queue'>
   /** The timings of each presence room. */
   presence?: PresenceTimings
+  /**
+   * The record locks: the URL of the lock endpoint of the server (as `/dovetail/locks`), and
+   * `fetch` when the requests do not use the global one. `recordLock()` needs it.
+   */
+  recordLocks?: Pick<LiveLockOptions, 'url' | 'fetch' | 'clock'>
+  /**
+   * The comments: the URL of the comment endpoint of the server (as `/dovetail/comments`), and
+   * `fetch` when the requests do not use the global one. `comments()` needs it.
+   */
+  comments?: Pick<LiveCommentsOptions, 'url' | 'fetch'>
+  /**
+   * The support chat: the URL of the support endpoint of the server (as `/dovetail/support`),
+   * and `fetch` when the requests do not use the global one. `support()` and `supportInbox()`
+   * need it.
+   */
+  support?: Pick<LiveSupportOptions, 'url' | 'fetch'>
+  /**
+   * The streamed AI responses: the URL of the AI endpoint of the server (as `/dovetail/ai`), and
+   * `fetch` when the requests do not use the global one. Only the Stop button needs it.
+   */
+  ai?: Pick<LiveAiResponsesOptions, 'url' | 'fetch'>
+  /**
+   * The webhook inbox and outbox: the URL of the webhook endpoint of the server (as
+   * `/dovetail/webhooks`), and `fetch` when the app has its own. `retry` needs the URL.
+   */
+  webhooks?: Pick<LiveWebhooksOptions, 'url' | 'fetch'>
 }
 
 /** The options of `doc()`. */
 export interface DocOptions {
   /** The name of the document in the room. The default is `body`. */
   doc?: string
-}
-
-interface Shared<T> {
-  value: T
-  count: number
-}
-
-/** Counts the owners of a shared object, and calls `release` when the last owner goes. */
-function hold<T>(
-  map: Map<string, Shared<T>>,
-  key: string,
-  owner: object,
-  make: () => T,
-  release: (value: T) => void,
-): T {
-  let entry = map.get(key)
-  if (!entry) {
-    entry = { value: make(), count: 0 }
-    map.set(key, entry)
-  }
-  entry.count++
-  const held = entry
-  registerDestructor(owner, () => {
-    if (--held.count > 0) return
-    map.delete(key)
-    release(held.value)
-  })
-  return held.value
 }
 
 export default class DovetailService extends Service {
@@ -124,8 +137,12 @@ export default class DovetailService extends Service {
   #db: Promise<DovetailDB> | undefined
   #cacheDb: Promise<DocCacheDB> | undefined
   #stops: (() => void)[] = []
-  #presences = new Map<string, Shared<LivePresence>>()
-  #docs = new Map<string, Shared<LiveDoc>>()
+  #presences = new SharedObjects<LivePresence>(live => live.destroy())
+  #docs = new SharedObjects<LiveDoc>(live => {
+    const closing = live.destroy()
+    this.#closing.add(closing)
+    void closing.finally(() => this.#closing.delete(closing))
+  })
   /** The documents that stop. The database closes after them. */
   #closing = new Set<Promise<void>>()
 
@@ -198,25 +215,148 @@ export default class DovetailService extends Service {
   }
 
   /**
+   * The lock of one record, live, until `owner` is destroyed. It gives the lock back then, when
+   * the local user has it. A server keeps the locks (`recordLocks`), and `<Dovetail::RecordLock>`
+   * shows the lock. Set `recordLocks.url` in `configure()` first.
+   */
+  recordLock(owner: object, target: ResourceIdentifier): LiveLock {
+    const config = this.#configured()
+    if (!config.recordLocks)
+      throw new Error('Dovetail: set `recordLocks.url` in configure() before recordLock().')
+    const live = new LiveLock(this.#connection(), target, {
+      ...config.recordLocks,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The comments of one record, live, until `owner` is destroyed. A server keeps the comments
+   * (`recordComments`), and `<Dovetail::Comments>` shows them. Set `comments.url` in
+   * `configure()` first.
+   */
+  comments(owner: object, target: ResourceIdentifier): LiveComments {
+    const config = this.#configured()
+    if (!config.comments)
+      throw new Error('Dovetail: set `comments.url` in configure() before comments().')
+    const live = new LiveComments(this.#connection(), target, {
+      ...config.comments,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The AI responses of one or more rooms, live, until `owner` is destroyed. A server sends them
+   * (`aiResponses`), and `<Dovetail::AiResponse>` shows each one. Set `ai.url` in `configure()`
+   * to let a user stop a response.
+   */
+  aiResponses(owner: object, rooms: string | readonly string[]): LiveAiResponses {
+    const config = this.#configured()
+    const live = new LiveAiResponses(this.#connection(), rooms, {
+      ...config.ai,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The audit events of one or more rooms, live, until `owner` is destroyed. A server records
+   * them (`auditTrail`), and `<Dovetail::AuditTrail>` shows them.
+   */
+  audit(owner: object, rooms: string | readonly string[]): LiveAudit {
+    const live = new LiveAudit(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The support conversation of the local user, live, until `owner` is destroyed. A server
+   * keeps the conversations (`supportChat`), and `<Dovetail::SupportChat>` shows this one. Set
+   * `support.url` in `configure()` first.
+   */
+  support(owner: object): LiveSupport {
+    const live = new LiveSupport(this.#connection(), this.#supportOptions('support()'))
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The conversations of each customer, live, for a support agent, until `owner` is destroyed.
+   * `<Dovetail::SupportInbox>` shows them. The server lets only an agent join (`isAgent`).
+   */
+  supportInbox(owner: object): LiveSupportInbox {
+    const live = new LiveSupportInbox(this.#connection(), this.#supportOptions('supportInbox()'))
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  #supportOptions(method: string): LiveSupportOptions {
+    const config = this.#configured()
+    if (!config.support)
+      throw new Error(`Dovetail: set \`support.url\` in configure() before ${method}.`)
+    return {
+      ...config.support,
+      userId: config.user.id,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    }
+  }
+
+  /**
+   * The tiles of one or more rooms, live, until `owner` is destroyed. A server sets them
+   * (`tiles`), and `<Dovetail::TileGrid>` shows them. The room of a dashboard is
+   * `tileRoom('sales')` of `@dovetail-ts/protocol`.
+   */
+  tiles(owner: object, rooms: string | readonly string[]): LiveTiles {
+    const live = new LiveTiles(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The jobs of one or more rooms, live, until `owner` is destroyed. A server tracks them
+   * (`trackJobs`), and `<Dovetail::JobList>` shows them.
+   */
+  jobs(owner: object, rooms: string | readonly string[]): LiveJobs {
+    const live = new LiveJobs(this.#connection(), rooms)
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
+   * The webhook deliveries of one or more rooms, live, until `owner` is destroyed. A server
+   * keeps them (`webhooks`), and `<Dovetail::WebhookLog>` shows them. Set `webhooks.url` in
+   * `configure()` to let a user ask for one more attempt.
+   */
+  webhooks(owner: object, rooms: string | readonly string[] = WEBHOOK_ROOM): LiveWebhooks {
+    const config = this.#configured()
+    const live = new LiveWebhooks(this.#connection(), rooms, {
+      ...config.webhooks,
+      ...(config.getToken ? { getToken: config.getToken } : {}),
+    })
+    registerDestructor(owner, () => live.destroy())
+    return live
+  }
+
+  /**
    * The presence of `room` until `owner` is destroyed. All owners of a room share one presence
    * room. When a `doc()` of the room exists, the presence uses the awareness of its document,
    * so call `doc()` first for a room with a document.
    */
   presence(owner: object, room: string): LivePresence {
-    return hold(
-      this.#presences,
-      room,
-      owner,
-      () => {
-        const config = this.#configured()
-        const doc = [...this.#docs.values()].find(entry => entry.value.room === room)?.value
-        const options: PresenceRoomOptions = doc
-          ? { ...config.presence, user: config.user, awareness: doc.handle.awareness }
-          : { ...config.presence, user: config.user, connection: this.#connection(), room }
-        return new LivePresence(room, new PresenceRoom(options))
-      },
-      live => live.destroy(),
-    )
+    return this.#presences.hold(owner, room, () => {
+      const config = this.#configured()
+      const doc = this.#docs.values.find(live => live.room === room)
+      const options: PresenceRoomOptions = doc
+        ? { ...config.presence, user: config.user, awareness: doc.handle.awareness }
+        : { ...config.presence, user: config.user, connection: this.#connection(), room }
+      return new LivePresence(room, new PresenceRoom(options))
+    })
   }
 
   /**
@@ -225,35 +365,25 @@ export default class DovetailService extends Service {
    */
   doc(owner: object, room: string, engine: DocEngine, options: DocOptions = {}): LiveDoc {
     const name = options.doc ?? 'body'
-    return hold(
-      this.#docs,
-      `${room}\n${name}`,
-      owner,
-      () => {
-        const config = this.#configured()
-        const connection = this.#connection()
-        const handle = engine.create()
-        // The session listens to the document at once, so an edit before the database opens
-        // waits in the storage and is not lost.
-        const storage = config.docStorage ?? new IndexedDBDocStorage(this.#database())
-        const cache =
-          config.docCache === true ? new IndexedDBDocCache(this.#cacheDatabase()) : config.docCache
-        const session = new DocSession({
-          connection,
-          room,
-          doc: name,
-          handle,
-          storage,
-          ...(cache ? { cache } : {}),
-        })
-        return new LiveDoc(room, handle, () => Promise.resolve(session))
-      },
-      live => {
-        const closing = live.destroy()
-        this.#closing.add(closing)
-        void closing.finally(() => this.#closing.delete(closing))
-      },
-    )
+    return this.#docs.hold(owner, `${room}\n${name}`, () => {
+      const config = this.#configured()
+      const connection = this.#connection()
+      const handle = engine.create()
+      // The session listens to the document at once, so an edit before the database opens
+      // waits in the storage and is not lost.
+      const storage = config.docStorage ?? new IndexedDBDocStorage(this.#database())
+      const cache =
+        config.docCache === true ? new IndexedDBDocCache(this.#cacheDatabase()) : config.docCache
+      const session = new DocSession({
+        connection,
+        room,
+        doc: name,
+        handle,
+        storage,
+        ...(cache ? { cache } : {}),
+      })
+      return new LiveDoc(room, handle, () => Promise.resolve(session))
+    })
   }
 
   willDestroy(): void {
@@ -268,7 +398,7 @@ export default class DovetailService extends Service {
     void waitForPromise(
       (async () => {
         await sync?.stop()
-        for (const { value } of this.#docs.values()) this.#closing.add(value.destroy())
+        for (const live of this.#docs.values) this.#closing.add(live.destroy())
         await Promise.allSettled([...this.#closing])
         connection?.close()
         ;(await db)?.close()

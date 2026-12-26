@@ -137,6 +137,34 @@ describe('rooms and the store feed', () => {
     expect(authorize).toHaveBeenCalledWith({ id: 'u1' }, 'secret', 'join')
   })
 
+  it('lets a room guard decide a room before the authorize hook', async () => {
+    const authorize = vi.fn(() => true)
+    const { hub, server } = setup({ authorize })
+    const stop = server.guard((user, room, action) => {
+      if (!room.startsWith('desk:')) return undefined
+      return action === 'join' && user?.id === 'agent'
+    })
+    const agent = await joined(hub, 'desk:1', 'agent')
+    expect(authorize).not.toHaveBeenCalled()
+    agent.send({ type: 'write', id: 'w1', room: 'desk:1', op: note('a') })
+    expect(await agent.next()).toMatchObject({ type: 'error', ref: 'w1', code: 'forbidden' })
+    const other = await joined(hub, 'note:1', 'u1')
+    expect(authorize).toHaveBeenCalledWith({ id: 'u1' }, 'note:1', 'join')
+    other.send({ type: 'join', id: 'j2', room: 'desk:1' })
+    expect(await other.next()).toMatchObject({ type: 'error', ref: 'j2', code: 'forbidden' })
+    expect(await server.allows({ id: 'agent' }, 'desk:2', 'join')).toBe(true)
+    expect(await server.allows({ id: 'agent' }, 'user:u2', 'join')).toBe(false)
+    stop()
+    expect(await server.allows({ id: 'u1' }, 'desk:2', 'join')).toBe(true)
+  })
+
+  it('lets a room guard allow a room when the host has no authorize hook', async () => {
+    const { server } = setup()
+    server.guard((_user, room) => (room === 'desk' ? false : undefined))
+    expect(await server.allows({ id: 'u1' }, 'desk', 'join')).toBe(false)
+    expect(await server.allows({ id: 'u1' }, 'note:1', 'join')).toBe(true)
+  })
+
   it('lets a user join only the own per-user room', async () => {
     const { hub } = setup({ authorize: () => true })
     const a = await joined(hub, 'user:u1', 'u1')
@@ -216,6 +244,106 @@ describe('rooms and the store feed', () => {
     a.send({ type: 'join', id: 'j2', room: 'note:1', since: 'c1' })
     expect(await a.next()).toEqual({ type: 'ack', ref: 'j2', cursor: 'c2' })
     expect(await a.next()).toMatchObject({ type: 'feed', cursor: 'c2', ops: [{ op: 'delete' }] })
+  })
+
+  it('sends the snapshot of a room after the ack of a join with no `since`', async () => {
+    const { hub, server } = setup({ limits: { maxOps: 2 } })
+    const seen: unknown[] = []
+    const stop = server.snapshot((room, user) => {
+      seen.push([room, user?.id])
+      return room === 'job:1' ? ['a', 'b', 'c'].map(id => ({ data: { type: 'job', id } })) : []
+    })
+    server.snapshot(room =>
+      Promise.resolve(room === 'job:1' ? [{ data: { type: 'job', id: 'd' } }] : []),
+    )
+    server.publish('job:1', { data: { type: 'job', id: 'a' } })
+    const a = await client(hub)
+    a.send({ type: 'hello', versions: [1], token: 'u1' })
+    await a.next()
+    a.send({ type: 'join', id: 'j1', room: 'job:1' })
+    expect(await a.next()).toEqual({ type: 'ack', ref: 'j1', cursor: 'c1' })
+    // Chunks of maxOps, each with the cursor of the ack.
+    const ids = []
+    for (let i = 0; i < 2; i++) {
+      const feed = await a.next()
+      expect(feed).toMatchObject({ type: 'feed', room: 'job:1', cursor: 'c1' })
+      if (feed.type === 'feed')
+        for (const op of feed.ops) if (op.op === 'upsert') ids.push(op.document.data)
+    }
+    expect(ids).toEqual(['a', 'b', 'c', 'd'].map(id => ({ type: 'job', id })))
+    expect(seen).toEqual([['job:1', 'u1']])
+    // A room with no snapshot gets no feed.
+    a.send({ type: 'join', id: 'j2', room: 'note:1' })
+    expect(await a.next()).toMatchObject({ type: 'ack', ref: 'j2' })
+    expect(await a.quiet()).toBe(true)
+    // A provider that is removed gives nothing more.
+    stop()
+    a.send({ type: 'join', id: 'j3', room: 'job:1' })
+    expect(await a.next()).toMatchObject({ type: 'ack', ref: 'j3' })
+    expect(await a.next()).toMatchObject({
+      type: 'feed',
+      ops: [{ document: { data: { id: 'd' } } }],
+    })
+  })
+
+  it('sends a change that comes during the snapshot read after the snapshot', async () => {
+    const { hub, server } = setup()
+    let ready: (documents: { data: { type: string; id: string } }[]) => void = () => {}
+    let asked: () => void = () => {}
+    const reading = new Promise<void>(resolve => (asked = resolve))
+    server.snapshot(
+      () =>
+        new Promise(resolve => {
+          ready = resolve
+          asked()
+        }),
+    )
+    const a = await client(hub)
+    a.send({ type: 'hello', versions: [1], token: 'u1' })
+    await a.next()
+    a.send({ type: 'join', id: 'j1', room: 'lock:1' })
+    expect(await a.next()).toMatchObject({ type: 'ack', ref: 'j1' })
+    await reading
+    // The provider read the lock, and then the lock ended before the snapshot went out.
+    server.remove('lock:1', { type: 'lock', id: 'a' })
+    server.publish('other:1', { data: { type: 'job', id: 'b' } })
+    ready([{ data: { type: 'lock', id: 'a' } }])
+    // The old state first, then the change: the member ends with the newest state.
+    expect(await a.next()).toMatchObject({ type: 'feed', ops: [{ op: 'upsert' }] })
+    expect(await a.next()).toMatchObject({ type: 'feed', ops: [{ op: 'delete' }] })
+    // A later change goes out at once.
+    server.publish('lock:1', { data: { type: 'lock', id: 'c' } })
+    expect(await a.next()).toMatchObject({ type: 'feed', ops: [{ op: 'upsert' }] })
+  })
+
+  it('sends the snapshot after a reset, and not after a replay', async () => {
+    const { hub, server } = setup()
+    server.snapshot(() => [{ data: { type: 'job', id: 'a' } }])
+    const a = await joined(hub, 'job:1')
+    expect(await a.next()).toMatchObject({ type: 'feed', cursor: 'c0' })
+    server.publish('job:1', { data: { type: 'job', id: 'b' } })
+    await a.next()
+    a.send({ type: 'join', id: 'j2', room: 'job:1', since: 'c1' })
+    expect(await a.next()).toEqual({ type: 'ack', ref: 'j2', cursor: 'c1' })
+    expect(await a.quiet()).toBe(true)
+    a.send({ type: 'join', id: 'j3', room: 'job:1', since: 'c9' })
+    expect(await a.next()).toEqual({ type: 'ack', ref: 'j3', cursor: 'c1', reset: true })
+    expect(await a.next()).toMatchObject({ type: 'feed', cursor: 'c1', ops: [{ op: 'upsert' }] })
+  })
+
+  it('reports a snapshot provider that throws, and still sends the other snapshots', async () => {
+    const onError = vi.fn()
+    const { hub, server } = setup({ onError })
+    server.snapshot(() => {
+      throw new Error('hunter2')
+    })
+    server.snapshot(() => [{ data: { type: 'job', id: 'a' } }])
+    const a = await joined(hub, 'job:1')
+    expect(await a.next()).toMatchObject({
+      type: 'feed',
+      ops: [{ document: { data: { id: 'a' } } }],
+    })
+    expect(onError).toHaveBeenCalledTimes(1)
   })
 
   it('refuses a notification outside the per-user room, in a write and in publish', async () => {
@@ -502,6 +630,20 @@ describe('an onError hook that throws', () => {
     expect(ended).toHaveBeenCalledTimes(1)
     expect(rejections).not.toHaveBeenCalled()
     process.off('unhandledRejection', rejections)
+  })
+
+  it('does not stop the feed of a room after a snapshot provider that throws', async () => {
+    const { hub, server } = setup({
+      onError: () => {
+        throw new Error('the log is down')
+      },
+    })
+    server.snapshot(() => {
+      throw new Error('the database is down')
+    })
+    const a = await joined(hub, 'job:1')
+    server.publish('job:1', { data: { type: 'job', id: 'a' } })
+    expect(await a.next()).toMatchObject({ type: 'feed', room: 'job:1' })
   })
 })
 
