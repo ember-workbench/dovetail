@@ -161,7 +161,7 @@ def keeper() -> Keeper:
             hook = given.pop(setting, None)
             if hook is not None:
                 arguments[argument] = _load(hook) if isinstance(hook, str) else hook
-        built["locks"] = Keeper(built["server"], store=store, **arguments, **given)
+        built["locks"] = Keeper(state.module_server(), store=store, **arguments, **given)
     return built["locks"]
 
 

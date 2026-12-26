@@ -14,28 +14,33 @@ A project on a WSGI server, as Gunicorn, cannot hold a connection. Run the relay
     urlpatterns = [path("dovetail-hooks/", include("dovetail_django.relay"))]
 
 The relay calls the hook routes of this module. ``publish``, ``remove`` and ``notify`` of
-``dovetail_django``, and the model decorators, then send through the relay. ``token_for`` signs
-the token that the client gives in ``getToken()``. A hook gets the user as the dict of the token.
+``dovetail_django``, the model decorators and the modules (``jobs``, ``audit``, ``locks``,
+``comments``, ``ai``, ``webhooks``, ``tiles`` and ``support``) then send through the relay.
+``token_for`` signs the token that the client gives in ``getToken()``. A hook gets the user as the
+dict of the token, and so does ``IS_AGENT`` of the support chat.
 """
 
 from __future__ import annotations
 
 import hmac
 import json
+import logging
 from collections.abc import Callable
 from typing import Any
 
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
-from dovetail_sync.relay import RelayClient, sign_token
+from dovetail_sync.relay import RelayClient, RelayError, sign_token
 
-from . import conf
+from . import conf, state
 
-__all__ = ["client", "send", "setting", "token_for", "urlpatterns"]
+__all__ = ["ModuleServer", "client", "send", "setting", "token_for", "urlpatterns"]
+
+log = logging.getLogger("dovetail_django")
 
 
 def setting() -> dict[str, Any] | None:
@@ -65,6 +70,37 @@ def send(name: str, *args: Any, **kwargs: Any) -> Any:
     """``publish``, ``remove`` or ``notify`` through the relay. It gives what the server method gives."""
     result = getattr(client(), name)(*args, **kwargs)
     return result["notification" if name == "notify" else "cursor"]
+
+
+class ModuleServer:
+    """The server of this process for the modules, with each send through the relay.
+
+    A module keeps its data in its store before it sends. Thus a relay that is down does not stop
+    the work of the module: the error goes to the log ``dovetail_django``.
+    """
+
+    def __init__(self, server: Any) -> None:
+        self._server = server
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._server, name)
+
+    async def publish(self, room: str, document: dict[str, Any]) -> str | None:
+        return await self._send("publish", room, document)
+
+    async def remove(self, room: str, ref: dict[str, str]) -> str | None:
+        return await self._send("remove", room, ref)
+
+    async def notify(self, user_id: str, **options: Any) -> dict[str, Any] | None:
+        return await self._send("notify", user_id, **options)
+
+    async def _send(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            # The client of the relay blocks, so it runs in a thread.
+            return await sync_to_async(send, thread_sensitive=False)(name, *args, **kwargs)
+        except RelayError:
+            log.exception("dovetail: a module did not send through the relay")
+            return None
 
 
 def token_for(user: Any, *, ttl: float = 3600, **claims: Any) -> str:
@@ -119,6 +155,10 @@ def _authenticate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _authorize(body: dict[str, Any]) -> dict[str, Any]:
+    # The relay does not have the room guards of the modules, as the rule of the support rooms.
+    decided = _run(state.server().guarded, body["user"], body["room"], body["action"])
+    if decided is not None:
+        return {"allow": decided}
     hook = _hook("AUTHORIZE")
     # The relay cannot see a missing hook, so no hook refuses.
     return {"allow": bool(hook) and _run(hook, body["user"], body["room"], body["action"]) is True}

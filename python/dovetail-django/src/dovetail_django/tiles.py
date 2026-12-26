@@ -134,7 +134,7 @@ def board() -> Board:
 
         given = {key.lower(): value for key, value in (options().get("TILES") or {}).items()}
         store = _object(given.pop("store", None)) or CacheTileStore()
-        built["tiles"] = Board(built["server"], store=store, timer=_timer, **given)
+        built["tiles"] = Board(state.module_server(), store=store, timer=_timer, **given)
     return built["tiles"]
 
 

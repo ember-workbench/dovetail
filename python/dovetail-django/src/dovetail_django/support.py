@@ -170,7 +170,7 @@ def desk() -> Desk:
                 arguments[setting] = _hook(hook)
         if given.get("name_of") is not None:
             arguments["name_of"] = _load(given.pop("name_of"))
-        built["support"] = Desk(built["server"], **arguments, **given)
+        built["support"] = Desk(state.module_server(), **arguments, **given)
     return built["support"]
 
 

@@ -107,7 +107,7 @@ def board() -> Board:
             hook = given.pop(setting, None)
             if hook is not None:
                 arguments[argument] = _load(hook) if isinstance(hook, str) else hook
-        built["comments"] = Board(built["server"], store=store, **arguments, **given)
+        built["comments"] = Board(state.module_server(), store=store, **arguments, **given)
     return built["comments"]
 
 

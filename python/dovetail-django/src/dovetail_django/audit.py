@@ -121,7 +121,7 @@ def trail() -> Trail:
         store = _object(given.pop("store", None)) or ModelAuditStore()
         if isinstance(given.get("redact"), str):
             given["redact"] = _load(given["redact"])
-        built["audit"] = Trail(built["server"], store=store, **given)
+        built["audit"] = Trail(state.module_server(), store=store, **given)
     return built["audit"]
 
 

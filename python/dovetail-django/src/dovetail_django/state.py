@@ -27,6 +27,17 @@ def server() -> Any:
     return built()["server"]
 
 
+def module_server() -> Any:
+    """The server that the modules send with. With a relay in the settings, they send through it."""
+    made = built()
+    if "module_server" not in made:
+        from . import relay
+
+        in_process = made["server"]
+        made["module_server"] = in_process if relay.setting() is None else relay.ModuleServer(in_process)
+    return made["module_server"]
+
+
 def application(fallback: Any = None) -> Any:
     with _lock:
         made = built()

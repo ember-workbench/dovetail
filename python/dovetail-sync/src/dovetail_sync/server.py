@@ -303,13 +303,20 @@ class Server:
         """
         return await self._allowed(user, room, action)
 
-    async def _allowed(self, user: Any, room: str, action: str) -> bool:
-        if protocol.is_user_room(room) and (user is None or room != protocol.user_room(user_id_of(user))):
-            return False
+    async def guarded(self, user: Any, room: str, action: str) -> bool | None:
+        """The answer of the room guards of the modules. None when no guard knows the room."""
         for rule in list(self._guards):
             decided = await call(rule, user, room, action)
             if decided is not None:
                 return decided is True
+        return None
+
+    async def _allowed(self, user: Any, room: str, action: str) -> bool:
+        if protocol.is_user_room(room) and (user is None or room != protocol.user_room(user_id_of(user))):
+            return False
+        decided = await self.guarded(user, room, action)
+        if decided is not None:
+            return decided
         if self._authorize is None:
             return True
         return (await call(self._authorize, user, room, action)) is True

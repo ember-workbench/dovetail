@@ -139,7 +139,7 @@ def responses() -> Responses:
         hook = given.pop("can_cancel", None)
         if hook is not None:
             given["can_cancel"] = _load(hook)
-        built["ai"] = Responses(built["server"], store=store, **given)
+        built["ai"] = Responses(state.module_server(), store=store, **given)
     return built["ai"]
 
 

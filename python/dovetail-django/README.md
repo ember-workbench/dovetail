@@ -73,9 +73,16 @@ DOVETAIL = {
 urlpatterns = [path("dovetail-hooks/", include("dovetail_django.relay"))]
 ```
 
-`publish`, `remove`, `notify` and the model decorators then send through the relay.
+`publish`, `remove`, `notify`, the model decorators and the modules (`jobs`, `audit`, `locks`,
+`comments`, `ai`, `webhooks`, `tiles` and `support`) then send through the relay.
 `dovetail_django.relay.token_for(user)` signs the token of the client. The hooks get the user as
-the dict of the token.
+the dict of the token, and so does `IS_AGENT` of the support chat.
+
+A module keeps its data before it sends. When the relay is down, the work of the module goes on,
+and the error goes to the log `dovetail_django`. The relay sends no snapshot: a member that joins
+gets only the changes after the join. The HTTP endpoints of the modules, as `POST
+/dovetail/comments`, are in the ASGI app only, so a WSGI project calls the functions of the
+modules in its own views.
 
 ## More than one process
 

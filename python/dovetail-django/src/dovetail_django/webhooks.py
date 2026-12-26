@@ -166,7 +166,7 @@ def hub() -> Webhooks:
             arguments["scheduler"] = lambda id, at: None
         elif scheduler != "loop":
             arguments["scheduler"] = _hook(scheduler)
-        made = Webhooks(built["server"], **arguments, **given)
+        made = Webhooks(state.module_server(), **arguments, **given)
         for name, source in sources.items():
             verify = source.get("VERIFY", "standard")
             if isinstance(verify, str) and "." not in verify:

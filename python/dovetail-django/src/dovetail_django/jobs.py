@@ -131,7 +131,7 @@ def tracker() -> Tracker:
 
         given = {key.lower(): value for key, value in (options().get("JOBS") or {}).items()}
         store = _object(given.pop("store", None)) or CacheJobStore()
-        built["jobs"] = Tracker(built["server"], store=store, **given)
+        built["jobs"] = Tracker(state.module_server(), store=store, **given)
     return built["jobs"]
 
 

@@ -69,8 +69,23 @@ in a span of that trace. A span has ids, names and states. It has no user text a
 Benchdog Observe reads OpenTelemetry, so it shows these spans with no code of its own. A module
 has no dependency on Benchdog.
 
+**The relay mode of Django (2026-12-26).** With `DOVETAIL["RELAY"]` set (ADR 0032), each Django
+module sends `publish`, `remove` and `notify` through the relay:
+
+- The modules get a server from `state.module_server()`. In the relay mode it is a
+  `relay.ModuleServer`, so no module has code for the relay.
+- A module keeps its data in its store before it sends. A send that the relay does not take goes
+  to the log, and the work of the module goes on, as for the model decorators. A direct call of
+  `publish` raises `RelayError`, as before.
+- The hook route `authorize` asks the room guards before the `AUTHORIZE` hook, because the relay
+  has no guard. Thus the rooms of the support agents stay private. `IS_AGENT` gets the user as
+  the dict of the token.
+
 ## Consequences
 
+- A relay has no snapshot providers, so a member that joins through it gets only the changes
+  after the join. The HTTP endpoints of the modules are in the ASGI app, and a relay does not
+  serve them. The two are later work.
 - The jobs of a room are open to each member of the room. The guide tells the developer to use
   the per-user room for the work of one user, and to keep secrets out of a job.
 - The cache stores write the list of the jobs of a room in two steps. Two jobs that start in one
