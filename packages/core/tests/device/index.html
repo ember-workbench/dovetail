@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>File outbox check</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font: 17px/1.5 system-ui;
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+      button,
+      input {
+        font: inherit;
+        min-height: 44px;
+      }
+      video {
+        width: 100%;
+        max-height: 50vh;
+      }
+      li {
+        margin-block: 1rem;
+        overflow-wrap: anywhere;
+      }
+      #result {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>File outbox check</h1>
+    <ol>
+      <li>Choose a video of about 200 MB, or make a test file.</li>
+      <li>Wait for “Saved”.</li>
+      <li>Reload the page. For a harder check, close Safari and open the page again.</li>
+      <li>Tap “Read back”. The result must be PASS, and the video must play.</li>
+    </ol>
+    <p>
+      <label>Video: <input id="pick" type="file" accept="video/*" /></label>
+    </p>
+    <p><button id="make" type="button">Make a 200 MB test file</button></p>
+    <p id="result" role="status">Ready.</p>
+    <ul id="files"></ul>
+    <video id="video" controls playsinline hidden></video>
+    <h2>Send</h2>
+    <p>
+      The page sends nothing until you turn this on. The sender is a fake: no data leaves the
+      device.
+    </p>
+    <p>
+      <label><input id="online" type="checkbox" /> Send the files</label>
+    </p>
+    <p>
+      <label>
+        Answer
+        <select id="answer">
+          <option value="200">200: sent</option>
+          <option value="422">422: dead</option>
+          <option value="500">500: retry</option>
+        </select>
+      </label>
+    </p>
+    <h2>Device</h2>
+    <p id="device"></p>
+    <script type="module" src="./check.ts"></script>
+  </body>
+</html>
