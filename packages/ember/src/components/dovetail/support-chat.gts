@@ -1,10 +1,12 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { htmlSafe } from '@ember/template'
-import { Badge, Button, Empty, Textarea } from '@ember-joinery/ember'
+import { Badge, Button, Textarea } from '@ember-joinery/ember'
 import type { SupportMessageResource } from '@dovetail-ts/protocol'
 import type { LiveSupport } from '../../support.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -45,6 +47,121 @@ const THEIRS = {
   bubble: htmlSafe(`${BUBBLE};background:var(--muted);color:var(--foreground)`),
 }
 
+/** The actions of the side of the user. */
+const ChatButtons: TOC<{ Args: { view: SupportChat } }> = <template>
+  <div style='display:flex;flex-wrap:wrap;gap:0.25rem'>
+    {{#if @view.isOpen}}
+      {{#if @view.isAgent}}
+        {{#if @view.isAssigned}}
+          <Button
+            @variant='ghost'
+            @size='sm'
+            type='button'
+            disabled={{@view.args.chat.pending}}
+            data-test-dovetail-support-unassign
+            {{on 'click' @view.unassign}}
+          >{{@view.t messages.supportUnassign}}</Button>
+        {{else}}
+          <Button
+            @variant='outline'
+            @size='sm'
+            type='button'
+            disabled={{@view.args.chat.pending}}
+            data-test-dovetail-support-assign
+            {{on 'click' @view.assign}}
+          >{{@view.t messages.supportAssign}}</Button>
+        {{/if}}
+      {{/if}}
+      <Button
+        @variant='ghost'
+        @size='sm'
+        type='button'
+        disabled={{@view.args.chat.pending}}
+        data-test-dovetail-support-close
+        {{on 'click' @view.close}}
+      >{{@view.t messages.supportClose}}</Button>
+    {{/if}}
+    {{#if @view.canReopen}}
+      <Button
+        @variant='outline'
+        @size='sm'
+        type='button'
+        disabled={{@view.args.chat.pending}}
+        data-test-dovetail-support-reopen
+        {{on 'click' @view.reopen}}
+      >{{@view.t messages.supportReopen}}</Button>
+    {{/if}}
+  </div>
+</template>
+
+/** The title, the agent of the conversation, and the actions. */
+const ChatHeader: TOC<{ Args: { view: SupportChat } }> = <template>
+  <header
+    style='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.75rem 1rem;border-bottom:1px solid var(--border)'
+  >
+    <div style='display:grid;gap:0.125rem;min-width:0'>
+      <span style='display:flex;align-items:center;gap:0.5rem'>
+        <span
+          style='font-size:0.9375rem;font-weight:600;overflow-wrap:anywhere'
+          data-test-dovetail-support-title
+        >{{@view.title}}</span>
+        {{#if @view.isClosed}}
+          <Badge @variant='outline' data-test-dovetail-support-closed>{{@view.t
+              messages.supportClosed
+            }}</Badge>
+        {{/if}}
+      </span>
+      {{#if @view.assignee}}
+        <span
+          style='font-size:0.8125rem;color:var(--muted-foreground)'
+          data-test-dovetail-support-assignee
+        >{{@view.assignee}}</span>
+      {{/if}}
+    </div>
+    <ChatButtons @view={{@view}} />
+  </header>
+</template>
+
+/** A message of a person, or the text of an event. */
+const ChatMessage: TOC<{ Args: { view: SupportChat; message: SupportMessageResource } }> =
+  <template>
+    {{#if (@view.isSystem @message)}}
+      <li
+        style='align-self:center;font-size:0.75rem;color:var(--muted-foreground);text-align:center'
+        data-test-dovetail-support-message
+        data-state='system'
+        data-mine='false'
+      >
+        <span data-test-dovetail-support-message-body>{{@view.eventText @message}}</span>
+        <time
+          datetime={{@message.attributes.createdAt}}
+          data-test-dovetail-support-message-time
+        >{{@view.time @message.attributes.createdAt}}</time>
+      </li>
+    {{else}}
+      {{#let (@view.side @message) as |side|}}
+        <li
+          style={{side.row}}
+          data-test-dovetail-support-message
+          data-state={{@message.attributes.role}}
+          data-mine={{@view.mine @message}}
+        >
+          <span style='font-size:0.75rem;color:var(--muted-foreground)'>
+            <span data-test-dovetail-support-message-author>{{@view.author @message}}</span>
+            <time
+              datetime={{@message.attributes.createdAt}}
+              data-test-dovetail-support-message-time
+            >{{@view.time @message.attributes.createdAt}}</time>
+          </span>
+          <span
+            style={{side.bubble}}
+            data-test-dovetail-support-message-body
+          >{{@message.attributes.body}}</span>
+        </li>
+      {{/let}}
+    {{/if}}
+  </template>
+
 /**
  * One support conversation: its messages, a field to write, and the actions of the side of the
  * user. A customer writes and closes. An agent also takes the conversation and opens it again.
@@ -70,6 +187,10 @@ export default class SupportChat extends Component<SupportChatSignature> {
 
   get isAgent(): boolean {
     return this.args.chat.role === 'agent'
+  }
+
+  get canReopen(): boolean {
+    return this.isClosed && this.isAgent
   }
 
   get title(): string {
@@ -170,74 +291,7 @@ export default class SupportChat extends Component<SupportChatSignature> {
       {{on 'click' this.read}}
       ...attributes
     >
-      <header
-        style='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.75rem 1rem;border-bottom:1px solid var(--border)'
-      >
-        <div style='display:grid;gap:0.125rem;min-width:0'>
-          <span style='display:flex;align-items:center;gap:0.5rem'>
-            <span
-              style='font-size:0.9375rem;font-weight:600;overflow-wrap:anywhere'
-              data-test-dovetail-support-title
-            >{{this.title}}</span>
-            {{#if this.isClosed}}
-              <Badge @variant='outline' data-test-dovetail-support-closed>{{this.t
-                  messages.supportClosed
-                }}</Badge>
-            {{/if}}
-          </span>
-          {{#if this.assignee}}
-            <span
-              style='font-size:0.8125rem;color:var(--muted-foreground)'
-              data-test-dovetail-support-assignee
-            >{{this.assignee}}</span>
-          {{/if}}
-        </div>
-        <div style='display:flex;flex-wrap:wrap;gap:0.25rem'>
-          {{#if this.isOpen}}
-            {{#if this.isAgent}}
-              {{#if this.isAssigned}}
-                <Button
-                  @variant='ghost'
-                  @size='sm'
-                  type='button'
-                  disabled={{@chat.pending}}
-                  data-test-dovetail-support-unassign
-                  {{on 'click' this.unassign}}
-                >{{this.t messages.supportUnassign}}</Button>
-              {{else}}
-                <Button
-                  @variant='outline'
-                  @size='sm'
-                  type='button'
-                  disabled={{@chat.pending}}
-                  data-test-dovetail-support-assign
-                  {{on 'click' this.assign}}
-                >{{this.t messages.supportAssign}}</Button>
-              {{/if}}
-            {{/if}}
-            <Button
-              @variant='ghost'
-              @size='sm'
-              type='button'
-              disabled={{@chat.pending}}
-              data-test-dovetail-support-close
-              {{on 'click' this.close}}
-            >{{this.t messages.supportClose}}</Button>
-          {{/if}}
-          {{#if this.isClosed}}
-            {{#if this.isAgent}}
-              <Button
-                @variant='outline'
-                @size='sm'
-                type='button'
-                disabled={{@chat.pending}}
-                data-test-dovetail-support-reopen
-                {{on 'click' this.reopen}}
-              >{{this.t messages.supportReopen}}</Button>
-            {{/if}}
-          {{/if}}
-        </div>
-      </header>
+      <ChatHeader @view={{this}} />
       {{#if @chat.messages.length}}
         <div
           role='log'
@@ -248,50 +302,16 @@ export default class SupportChat extends Component<SupportChatSignature> {
             style='display:flex;flex-direction:column;gap:0.75rem;margin:0;padding:1rem;list-style:none'
           >
             {{#each @chat.messages key='id' as |message|}}
-              {{#if (this.isSystem message)}}
-                <li
-                  style='align-self:center;font-size:0.75rem;color:var(--muted-foreground);text-align:center'
-                  data-test-dovetail-support-message
-                  data-state='system'
-                  data-mine='false'
-                >
-                  <span data-test-dovetail-support-message-body>{{this.eventText message}}</span>
-                  <time
-                    datetime={{message.attributes.createdAt}}
-                    data-test-dovetail-support-message-time
-                  >{{this.time message.attributes.createdAt}}</time>
-                </li>
-              {{else}}
-                {{#let (this.side message) as |side|}}
-                  <li
-                    style={{side.row}}
-                    data-test-dovetail-support-message
-                    data-state={{message.attributes.role}}
-                    data-mine={{this.mine message}}
-                  >
-                    <span style='font-size:0.75rem;color:var(--muted-foreground)'>
-                      <span data-test-dovetail-support-message-author>{{this.author message}}</span>
-                      <time
-                        datetime={{message.attributes.createdAt}}
-                        data-test-dovetail-support-message-time
-                      >{{this.time message.attributes.createdAt}}</time>
-                    </span>
-                    <span
-                      style={{side.bubble}}
-                      data-test-dovetail-support-message-body
-                    >{{message.attributes.body}}</span>
-                  </li>
-                {{/let}}
-              {{/if}}
+              <ChatMessage @view={{this}} @message={{message}} />
             {{/each}}
           </ol></div>
       {{else}}
-        <Empty style='flex:1' data-test-dovetail-support-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.supportEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.supportEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.supportEmptyTitle}}
+          @description={{this.t messages.supportEmptyDescription}}
+          style='flex:1'
+          data-test-dovetail-support-empty
+        />
       {{/if}}
       {{#if this.error}}
         <p

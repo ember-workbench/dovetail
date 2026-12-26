@@ -5,6 +5,7 @@ import { tracked } from '@glimmer/tracking'
 import type { Connection } from '@dovetail-ts/core'
 import { TILE_TYPE, isTile } from '@dovetail-ts/protocol'
 import type { StoreOp, TileResource } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
 
 /**
  * The value of a tile for a person: a number with grouped digits and two decimal places at
@@ -83,8 +84,7 @@ export class LiveTiles {
       if (op.ref.type === TILE_TYPE) this.#forget(ids, op.ref.id)
       return
     }
-    const { data } = op.document
-    for (const resource of Array.isArray(data) ? data : data ? [data] : []) {
+    for (const resource of resourcesOf(op.document.data)) {
       if (!isTile(resource)) continue
       ids.add(resource.id)
       this.#latest.set(resource.id, resource)

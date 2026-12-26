@@ -5,7 +5,9 @@
 import { tracked } from '@glimmer/tracking'
 import type { Connection, PresenceState, PresenceUser, Timers } from '@dovetail-ts/core'
 import { LOCK_TYPE, isLock, lockId, lockRoom } from '@dovetail-ts/protocol'
-import type { LockAction, LockResource, ResourceIdentifier } from '@dovetail-ts/protocol'
+import type { LockAction, LockResource, ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
+import { errorText, post } from './-private/request.ts'
 
 export interface LiveLockOptions {
   /** The URL of the lock endpoint of the server, as `/dovetail/locks`. */
@@ -57,15 +59,7 @@ export class LiveLock {
     const room = lockRoom(target)
     this.#stops.push(
       connection.onFeed(room, message => {
-        for (const op of message.ops) {
-          if (op.op === 'delete') {
-            if (op.ref.type === LOCK_TYPE && op.ref.id === this.#id) this.#set(null)
-            continue
-          }
-          const data = op.document.data
-          for (const resource of Array.isArray(data) ? data : data ? [data] : [])
-            if (isLock(resource) && resource.id === this.#id) this.#set(resource)
-        }
+        for (const op of message.ops) this.#receive(op)
       }),
       connection.retain(room),
     )
@@ -111,6 +105,15 @@ export class LiveLock {
     for (const stop of this.#stops.splice(0)) stop()
   }
 
+  #receive(op: StoreOp): void {
+    if (op.op === 'delete') {
+      if (op.ref.type === LOCK_TYPE && op.ref.id === this.#id) this.#set(null)
+      return
+    }
+    for (const resource of resourcesOf(op.document.data))
+      if (isLock(resource) && resource.id === this.#id) this.#set(resource)
+  }
+
   async #take(action: LockAction): Promise<boolean> {
     const result = await this.#run(() => this.#request(action))
     if (!result) return false
@@ -126,7 +129,7 @@ export class LiveLock {
       this.error = null
       return result
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = errorText(error)
       return undefined
     } finally {
       this.pending = false
@@ -137,26 +140,16 @@ export class LiveLock {
     action: LockAction,
     keepalive = false,
   ): Promise<{ ok: boolean; lock: LockResource | null }> {
-    const token = await this.#options.getToken?.()
-    const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
-    const response = await fetch(this.#options.url, {
-      method: 'POST',
-      keepalive,
-      headers: {
-        accept: 'application/vnd.api+json',
-        'content-type': 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ action, target: this.target }),
-    })
-    if (response.status !== 200 && response.status !== 409)
-      throw new Error(`The server answered ${response.status}.`)
+    const { url } = this.#options
+    const response = await post(url, this.#options, { action, target: this.target }, { keepalive })
+    const ok = response.status === 200
+    if (!ok && response.status !== 409) throw new Error(`The server answered ${response.status}.`)
     const body = (await response.json()) as {
       data?: LockResource | null
       meta?: { lock?: LockResource | null }
     }
-    const lock = (response.status === 200 ? body.data : body.meta?.lock) ?? null
-    return { ok: response.status === 200, lock: lock && isLock(lock) ? lock : null }
+    const lock = ok ? body.data : body.meta?.lock
+    return { ok, lock: lock && isLock(lock) ? lock : null }
   }
 
   #set(lock: LockResource | null): void {

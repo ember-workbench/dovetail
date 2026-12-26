@@ -5,6 +5,7 @@ import { tracked } from '@glimmer/tracking'
 import type { Connection } from '@dovetail-ts/core'
 import { auditCanonical, isAuditEvent } from '@dovetail-ts/protocol'
 import type { AuditResource, JsonValue, StoreOp } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
 
 /** One changed field of an event. */
 export interface AuditFieldChange {
@@ -39,27 +40,37 @@ async function hashOf(event: AuditResource): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/**
- * Checks events in the browser: the hash of each event, and the link of each event to the one
- * before it when both are there. Gives the ids of the events that are wrong. It checks only the
- * events that it gets, so an empty result does not say that no event is missing at the ends.
- */
-export async function checkAuditEvents(events: readonly AuditResource[]): Promise<string[]> {
+/** The events of each record, in the order of their numbers. */
+function chainsOf(events: readonly AuditResource[]): AuditResource[][] {
   const chains = new Map<string, AuditResource[]>()
   for (const event of events) {
     const { type, id } = event.relationships.target.data
     const key = `${type}\n${id}`
     chains.set(key, [...(chains.get(key) ?? []), event])
   }
+  return [...chains.values()].map(chain =>
+    chain.sort((a, b) => a.attributes.seq - b.attributes.seq),
+  )
+}
+
+/** True when an event does not agree with the event before it in its chain. */
+function breaksChain(before: AuditResource | undefined, event: AuditResource): boolean {
+  if (!before) return false
+  const step = event.attributes.seq - before.attributes.seq
+  if (step === 0) return true
+  return step === 1 && before.attributes.hash !== event.attributes.previousHash
+}
+
+/**
+ * Checks events in the browser: the hash of each event, and the link of each event to the one
+ * before it when both are there. Gives the ids of the events that are wrong. It checks only the
+ * events that it gets, so an empty result does not say that no event is missing at the ends.
+ */
+export async function checkAuditEvents(events: readonly AuditResource[]): Promise<string[]> {
   const wrong: string[] = []
-  for (const chain of chains.values()) {
-    chain.sort((a, b) => a.attributes.seq - b.attributes.seq)
+  for (const chain of chainsOf(events)) {
     for (const [index, event] of chain.entries()) {
-      const before = chain[index - 1]
-      const follows = before && before.attributes.seq === event.attributes.seq - 1
-      const badLink = follows && before.attributes.hash !== event.attributes.previousHash
-      const duplicate = before && before.attributes.seq === event.attributes.seq
-      if (badLink || duplicate || (await hashOf(event)) !== event.attributes.hash)
+      if (breaksChain(chain[index - 1], event) || (await hashOf(event)) !== event.attributes.hash)
         wrong.push(event.id)
     }
   }
@@ -121,8 +132,7 @@ export class LiveAudit {
   #receive(op: StoreOp): void {
     // An audit trail only grows: a delete of an event is not a change that it takes.
     if (op.op !== 'upsert') return
-    const { data } = op.document
-    for (const resource of Array.isArray(data) ? data : data ? [data] : []) {
+    for (const resource of resourcesOf(op.document.data)) {
       if (!isAuditEvent(resource)) continue
       const known = this.#byId.has(resource.id)
       this.#byId.set(resource.id, resource)

@@ -11,6 +11,8 @@ import {
   mergeAiResponse,
 } from '@dovetail-ts/protocol'
 import type { AiResponseResource, Resource, StoreOp } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
+import { errorText, postAction } from './-private/request.ts'
 
 export interface LiveAiResponsesOptions {
   /** The URL of the AI endpoint of the server, as `/dovetail/ai`. `cancel` needs it. */
@@ -26,6 +28,15 @@ const MAX_EARLY = 256
 
 const oldestFirst = (a: AiResponseResource, b: AiResponseResource) =>
   a.attributes.startedAt.localeCompare(b.attributes.startedAt) || a.id.localeCompare(b.id)
+
+/** The response with the message after it, or null when that message is not in `early`. */
+function after(
+  current: AiResponseResource,
+  early: ReadonlyMap<number, AiResponseResource>,
+): AiResponseResource | null {
+  const next = early.get(current.attributes.seq + 1)
+  return next ? mergeAiResponse(current, next) : null
+}
 
 /** The AI responses of rooms, live. `dovetail.aiResponses(owner, rooms)` of the service makes one. */
 export class LiveAiResponses {
@@ -105,31 +116,13 @@ export class LiveAiResponses {
       return false
     }
     try {
-      const token = await this.#options.getToken?.()
-      const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          accept: 'application/vnd.api+json',
-          'content-type': 'application/json',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ action: 'cancel', id }),
-      })
-      const answer = (await response.json().catch(() => null)) as {
-        data?: Resource
-        errors?: { title?: string }[]
-      } | null
-      if (response.status !== 200)
-        throw new Error(answer?.errors?.[0]?.title || `The server answered ${response.status}.`)
+      const answer = await postAction(url, this.#options, { action: 'cancel', id })
       this.error = null
       // The feed sends the end too. This shows it when the feed is late.
-      const stopped = answer?.data
-      if (stopped && !this.#destroyed && this.#latest.has(id) && this.#take(stopped))
-        this.#publish()
+      this.#takeLate(id, answer?.data)
       return true
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = errorText(error)
       return false
     }
   }
@@ -154,9 +147,14 @@ export class LiveAiResponses {
       if (op.ref.type === AI_RESPONSE_TYPE) this.#forget(ids, op.ref.id)
       return
     }
-    const { data } = op.document
-    for (const resource of Array.isArray(data) ? data : data ? [data] : [])
+    for (const resource of resourcesOf(op.document.data))
       if (this.#take(resource)) ids.add(resource.id)
+  }
+
+  /** Takes the answer of a request, when the response is still here. */
+  #takeLate(id: string, resource: Resource | null | undefined): void {
+    if (!resource || this.#destroyed || !this.#latest.has(id)) return
+    if (this.#take(resource)) this.#publish()
   }
 
   /** Puts a message of the feed into its response. False for a resource that is not a response. */
@@ -164,26 +162,33 @@ export class LiveAiResponses {
     if (!isAiResponse(resource)) return false
     const before = this.#latest.get(resource.id)
     const merged = mergeAiResponse(before, resource)
-    const early = this.#early.get(resource.id) ?? new Map<number, AiResponseResource>()
-    if (merged === null) {
-      // A message can come before an earlier one on a transport that does not keep the order.
-      if (early.size < MAX_EARLY) early.set(resource.attributes.seq, resource)
-      this.#early.set(resource.id, early)
-      return true
-    }
-    let current: AiResponseResource = merged
-    for (;;) {
-      const next = early.get(current.attributes.seq + 1)
-      const after: AiResponseResource | null = next ? mergeAiResponse(current, next) : null
-      if (!after) break
-      current = after
-    }
+    if (merged === null) this.#keepEarly(resource)
+    else this.#show(before, this.#addEarly(merged))
+    return true
+  }
+
+  /** A message can come before an earlier one on a transport that does not keep the order. */
+  #keepEarly(message: AiResponseResource): void {
+    const early = this.#early.get(message.id) ?? new Map<number, AiResponseResource>()
+    if (early.size < MAX_EARLY) early.set(message.attributes.seq, message)
+    this.#early.set(message.id, early)
+  }
+
+  /** Adds the messages that waited for this one, and forgets the messages that have no use now. */
+  #addEarly(response: AiResponseResource): AiResponseResource {
+    const early = this.#early.get(response.id)
+    if (!early) return response
+    let current = response
+    for (let next = after(current, early); next; next = after(current, early)) current = next
     for (const seq of [...early.keys()]) if (seq <= current.attributes.seq) early.delete(seq)
-    if (early.size === 0 || isAiFinished(current.attributes.state)) this.#early.delete(resource.id)
-    this.#latest.set(resource.id, current)
+    if (early.size === 0 || isAiFinished(current.attributes.state)) this.#early.delete(response.id)
+    return current
+  }
+
+  #show(before: AiResponseResource | undefined, current: AiResponseResource): void {
+    this.#latest.set(current.id, current)
     if (before && !isAiFinished(before.attributes.state) && isAiFinished(current.attributes.state))
       for (const listener of [...this.#finishes]) listener(current)
-    return true
   }
 
   /** Removes a response from a room, and from the list when no other room has it. */

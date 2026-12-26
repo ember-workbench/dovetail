@@ -1,12 +1,15 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
 import { htmlSafe } from '@ember/template'
-import { Badge, Button, Empty, Textarea } from '@ember-joinery/ember'
+import { Badge, Button, Textarea } from '@ember-joinery/ember'
 import type { CommentResource } from '@dovetail-ts/protocol'
 import { mentionsIn } from '../../comments.ts'
 import type { CommentPerson, CommentThread, LiveComments } from '../../comments.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
+import { browserTime } from '../../-private/browser-time.ts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -35,13 +38,184 @@ interface Entry {
   reply: boolean
 }
 
-const browserTime = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  )
-
 /** A reply is one step in from the first comment of its thread. */
 const REPLY = htmlSafe('margin-inline-start:1.5rem')
+
+/** The author and the time of a comment. */
+const CommentMeta: TOC<{ Args: { view: Comments; comment: CommentResource } }> = <template>
+  <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;font-size:0.8125rem'>
+    <strong data-test-dovetail-comment-author>{{@view.author @comment}}</strong>
+    <time
+      datetime={{@comment.attributes.createdAt}}
+      style='color:var(--muted-foreground)'
+      data-test-dovetail-comment-time
+    >{{@view.time @comment.attributes.createdAt}}</time>
+    {{#if @comment.attributes.editedAt}}
+      <span style='color:var(--muted-foreground)' data-test-dovetail-comment-edited>{{@view.t
+          messages.commentEdited
+        }}</span>
+    {{/if}}
+  </div>
+</template>
+
+/** The field to change a comment. */
+const CommentEditForm: TOC<{ Args: { view: Comments; comment: CommentResource } }> = <template>
+  <form
+    style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;margin-top:0.25rem'
+    {{on 'submit' (fn @view.submitEdit @comment)}}
+  >
+    <Textarea
+      @value={{@view.editDraft}}
+      @onValueChange={{@view.setEditDraft}}
+      aria-label={{@view.t messages.commentEditLabel}}
+      data-test-dovetail-comment-edit-field
+    />
+    <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
+      <Button
+        @size='sm'
+        type='submit'
+        disabled={{@view.args.comments.pending}}
+        data-test-dovetail-comment-save
+      >{{@view.t messages.commentSave}}</Button>
+      <Button
+        @size='sm'
+        @variant='ghost'
+        type='button'
+        data-test-dovetail-comment-cancel
+        {{on 'click' @view.stopEdit}}
+      >{{@view.t messages.commentCancel}}</Button>
+    </div>
+  </form>
+</template>
+
+/** "Edit" and "Delete" of a comment. */
+const CommentButtons: TOC<{ Args: { view: Comments; comment: CommentResource } }> = <template>
+  <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
+    {{#if (@view.canEdit @comment)}}
+      <Button
+        @size='sm'
+        @variant='ghost'
+        type='button'
+        data-test-dovetail-comment-edit
+        {{on 'click' (fn @view.startEdit @comment)}}
+      >{{@view.t messages.commentEdit}}</Button>
+    {{/if}}
+    <Button
+      @size='sm'
+      @variant='ghost'
+      type='button'
+      disabled={{@view.args.comments.pending}}
+      data-test-dovetail-comment-delete
+      {{on 'click' (fn @view.remove @comment)}}
+    >{{@view.t messages.commentDelete}}</Button>
+  </div>
+</template>
+
+/** The text of a comment, or the field to change it. */
+const CommentBody: TOC<{ Args: { view: Comments; comment: CommentResource } }> = <template>
+  {{#if @comment.attributes.deletedAt}}
+    <p
+      style='margin:0.25rem 0 0;font-style:italic;color:var(--muted-foreground)'
+      data-test-dovetail-comment-body
+    >{{@view.t messages.commentDeleted}}</p>
+  {{else if (@view.isEditing @comment)}}
+    <CommentEditForm @view={{@view}} @comment={{@comment}} />
+  {{else}}
+    <p
+      style='margin:0.25rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere'
+      data-test-dovetail-comment-body
+    >{{@comment.attributes.body}}</p>
+    {{#if (@view.canDelete @comment)}}
+      <CommentButtons @view={{@view}} @comment={{@comment}} />
+    {{/if}}
+  {{/if}}
+</template>
+
+/** One comment of a thread. */
+const CommentItem: TOC<{ Args: { view: Comments; entry: Entry } }> = <template>
+  <li
+    data-test-dovetail-comment
+    data-comment-id={{@entry.comment.id}}
+    data-state={{@view.stateOf @entry.comment}}
+    data-mine={{if (@view.args.comments.isMine @entry.comment) 'true'}}
+    data-mentions-me={{if (@view.args.comments.mentionsMe @entry.comment) 'true'}}
+    style={{if @entry.reply REPLY}}
+  >
+    <CommentMeta @view={{@view}} @comment={{@entry.comment}} />
+    <CommentBody @view={{@view}} @comment={{@entry.comment}} />
+  </li>
+</template>
+
+/** "Reply" and "Resolve" of a thread. */
+const ThreadButtons: TOC<{ Args: { view: Comments; thread: CommentThread } }> = <template>
+  <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
+    {{#if @thread.root.attributes.resolvedAt}}
+      <Badge @variant='secondary' data-test-dovetail-comment-resolved>{{@view.t
+          messages.commentResolved
+        }}</Badge>
+    {{/if}}
+    <Button
+      @size='sm'
+      @variant='outline'
+      type='button'
+      aria-expanded={{if (@view.isReplying @thread) 'true' 'false'}}
+      data-test-dovetail-comment-reply
+      {{on 'click' (fn @view.startReply @thread)}}
+    >{{@view.t messages.commentReply}}</Button>
+    <Button
+      @size='sm'
+      @variant='outline'
+      type='button'
+      disabled={{@view.args.comments.pending}}
+      data-test-dovetail-comment-resolve
+      {{on 'click' (fn @view.toggleResolved @thread)}}
+    >{{if
+        @thread.root.attributes.resolvedAt
+        (@view.t messages.commentReopen)
+        (@view.t messages.commentResolve)
+      }}</Button>
+  </div>
+</template>
+
+/** The field to reply to a thread. */
+const ReplyForm: TOC<{ Args: { view: Comments; thread: CommentThread } }> = <template>
+  <form
+    style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem'
+    {{on 'submit' (fn @view.submitReply @thread)}}
+  >
+    <Textarea
+      @value={{@view.replyDraft}}
+      @onValueChange={{@view.setReplyDraft}}
+      aria-label={{@view.t messages.commentReplyLabel}}
+      data-test-dovetail-comment-reply-field
+    />
+    <Button
+      @size='sm'
+      type='submit'
+      disabled={{@view.args.comments.pending}}
+      data-test-dovetail-comment-reply-submit
+    >{{@view.t messages.commentReply}}</Button>
+  </form>
+</template>
+
+/** A first comment with its replies. */
+const Thread: TOC<{ Args: { view: Comments; thread: CommentThread } }> = <template>
+  <li
+    data-test-dovetail-comment-thread
+    data-state={{if @thread.root.attributes.resolvedAt 'resolved' 'open'}}
+    style='display:flex;flex-direction:column;gap:0.5rem;padding:0.75rem;border:1px solid var(--border);border-radius:var(--radius)'
+  >
+    <ol style='list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0.75rem'>
+      {{#each (@view.entries @thread) key='comment.id' as |entry|}}
+        <CommentItem @view={{@view}} @entry={{entry}} />
+      {{/each}}
+    </ol>
+    <ThreadButtons @view={{@view}} @thread={{@thread}} />
+    {{#if (@view.isReplying @thread)}}
+      <ReplyForm @view={{@view}} @thread={{@thread}} />
+    {{/if}}
+  </li>
+</template>
 
 /**
  * The comments of a record: threads with replies, a field to write a comment, and buttons to
@@ -164,159 +338,15 @@ export default class Comments extends Component<CommentsSignature> {
           style='list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0.75rem'
         >
           {{#each @comments.threads key='root.id' as |thread|}}
-            <li
-              data-test-dovetail-comment-thread
-              data-state={{if thread.root.attributes.resolvedAt 'resolved' 'open'}}
-              style='display:flex;flex-direction:column;gap:0.5rem;padding:0.75rem;border:1px solid var(--border);border-radius:var(--radius)'
-            >
-              <ol
-                style='list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0.75rem'
-              >
-                {{#each (this.entries thread) key='comment.id' as |entry|}}
-                  <li
-                    data-test-dovetail-comment
-                    data-comment-id={{entry.comment.id}}
-                    data-state={{this.stateOf entry.comment}}
-                    data-mine={{if (@comments.isMine entry.comment) 'true'}}
-                    data-mentions-me={{if (@comments.mentionsMe entry.comment) 'true'}}
-                    style={{if entry.reply REPLY}}
-                  >
-                    <div
-                      style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;font-size:0.8125rem'
-                    >
-                      <strong data-test-dovetail-comment-author>{{this.author
-                          entry.comment
-                        }}</strong>
-                      <time
-                        datetime={{entry.comment.attributes.createdAt}}
-                        style='color:var(--muted-foreground)'
-                        data-test-dovetail-comment-time
-                      >{{this.time entry.comment.attributes.createdAt}}</time>
-                      {{#if entry.comment.attributes.editedAt}}
-                        <span
-                          style='color:var(--muted-foreground)'
-                          data-test-dovetail-comment-edited
-                        >{{this.t messages.commentEdited}}</span>
-                      {{/if}}
-                    </div>
-                    {{#if entry.comment.attributes.deletedAt}}
-                      <p
-                        style='margin:0.25rem 0 0;font-style:italic;color:var(--muted-foreground)'
-                        data-test-dovetail-comment-body
-                      >{{this.t messages.commentDeleted}}</p>
-                    {{else if (this.isEditing entry.comment)}}
-                      <form
-                        style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;margin-top:0.25rem'
-                        {{on 'submit' (fn this.submitEdit entry.comment)}}
-                      >
-                        <Textarea
-                          @value={{this.editDraft}}
-                          @onValueChange={{this.setEditDraft}}
-                          aria-label={{this.t messages.commentEditLabel}}
-                          data-test-dovetail-comment-edit-field
-                        />
-                        <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
-                          <Button
-                            @size='sm'
-                            type='submit'
-                            disabled={{@comments.pending}}
-                            data-test-dovetail-comment-save
-                          >{{this.t messages.commentSave}}</Button>
-                          <Button
-                            @size='sm'
-                            @variant='ghost'
-                            type='button'
-                            data-test-dovetail-comment-cancel
-                            {{on 'click' this.stopEdit}}
-                          >{{this.t messages.commentCancel}}</Button>
-                        </div>
-                      </form>
-                    {{else}}
-                      <p
-                        style='margin:0.25rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere'
-                        data-test-dovetail-comment-body
-                      >{{entry.comment.attributes.body}}</p>
-                      {{#if (this.canDelete entry.comment)}}
-                        <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
-                          {{#if (this.canEdit entry.comment)}}
-                            <Button
-                              @size='sm'
-                              @variant='ghost'
-                              type='button'
-                              data-test-dovetail-comment-edit
-                              {{on 'click' (fn this.startEdit entry.comment)}}
-                            >{{this.t messages.commentEdit}}</Button>
-                          {{/if}}
-                          <Button
-                            @size='sm'
-                            @variant='ghost'
-                            type='button'
-                            disabled={{@comments.pending}}
-                            data-test-dovetail-comment-delete
-                            {{on 'click' (fn this.remove entry.comment)}}
-                          >{{this.t messages.commentDelete}}</Button>
-                        </div>
-                      {{/if}}
-                    {{/if}}
-                  </li>
-                {{/each}}
-              </ol>
-              <div style='display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem'>
-                {{#if thread.root.attributes.resolvedAt}}
-                  <Badge @variant='secondary' data-test-dovetail-comment-resolved>{{this.t
-                      messages.commentResolved
-                    }}</Badge>
-                {{/if}}
-                <Button
-                  @size='sm'
-                  @variant='outline'
-                  type='button'
-                  aria-expanded={{if (this.isReplying thread) 'true' 'false'}}
-                  data-test-dovetail-comment-reply
-                  {{on 'click' (fn this.startReply thread)}}
-                >{{this.t messages.commentReply}}</Button>
-                <Button
-                  @size='sm'
-                  @variant='outline'
-                  type='button'
-                  disabled={{@comments.pending}}
-                  data-test-dovetail-comment-resolve
-                  {{on 'click' (fn this.toggleResolved thread)}}
-                >{{if
-                    thread.root.attributes.resolvedAt
-                    (this.t messages.commentReopen)
-                    (this.t messages.commentResolve)
-                  }}</Button>
-              </div>
-              {{#if (this.isReplying thread)}}
-                <form
-                  style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem'
-                  {{on 'submit' (fn this.submitReply thread)}}
-                >
-                  <Textarea
-                    @value={{this.replyDraft}}
-                    @onValueChange={{this.setReplyDraft}}
-                    aria-label={{this.t messages.commentReplyLabel}}
-                    data-test-dovetail-comment-reply-field
-                  />
-                  <Button
-                    @size='sm'
-                    type='submit'
-                    disabled={{@comments.pending}}
-                    data-test-dovetail-comment-reply-submit
-                  >{{this.t messages.commentReply}}</Button>
-                </form>
-              {{/if}}
-            </li>
+            <Thread @view={{this}} @thread={{thread}} />
           {{/each}}
         </ol>
       {{else}}
-        <Empty data-test-dovetail-comments-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.commentsEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.commentsEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.commentsEmptyTitle}}
+          @description={{this.t messages.commentsEmptyDescription}}
+          data-test-dovetail-comments-empty
+        />
       {{/if}}
       {{#if this.error}}
         <p

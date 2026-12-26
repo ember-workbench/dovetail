@@ -10,7 +10,10 @@ import type {
   CommentResource,
   Resource,
   ResourceIdentifier,
+  StoreOp,
 } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
+import { errorText, postAction } from './-private/request.ts'
 
 export interface LiveCommentsOptions {
   /** The URL of the comment endpoint of the server, as `/dovetail/comments`. */
@@ -72,15 +75,7 @@ export class LiveComments {
     const room = commentRoom(target)
     this.#stops.push(
       connection.onFeed(room, message => {
-        for (const op of message.ops) {
-          if (op.op === 'delete') {
-            if (op.ref.type === COMMENT_TYPE) this.#byId.delete(op.ref.id)
-            continue
-          }
-          const data = op.document.data
-          for (const resource of Array.isArray(data) ? data : data ? [data] : [])
-            this.#take(resource)
-        }
+        for (const op of message.ops) this.#receive(op)
         this.#publish()
       }),
       connection.retain(room),
@@ -149,23 +144,7 @@ export class LiveComments {
   ): Promise<CommentResource | undefined> {
     this.pending = true
     try {
-      const token = await this.#options.getToken?.()
-      const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
-      const response = await fetch(this.#options.url, {
-        method: 'POST',
-        headers: {
-          accept: 'application/vnd.api+json',
-          'content-type': 'application/json',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(request),
-      })
-      const answer = (await response.json().catch(() => null)) as {
-        data?: Resource
-        errors?: { title?: string }[]
-      } | null
-      if (response.status !== 200)
-        throw new Error(answer?.errors?.[0]?.title || `The server answered ${response.status}.`)
+      const answer = await postAction(this.#options.url, this.#options, request)
       this.error = null
       // The feed sends the comment too. This shows it when the feed is late.
       const comment = answer?.data
@@ -173,11 +152,19 @@ export class LiveComments {
       this.#publish()
       return comment
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = errorText(error)
       return undefined
     } finally {
       this.pending = false
     }
+  }
+
+  #receive(op: StoreOp): void {
+    if (op.op === 'delete') {
+      if (op.ref.type === COMMENT_TYPE) this.#byId.delete(op.ref.id)
+      return
+    }
+    for (const resource of resourcesOf(op.document.data)) this.#take(resource)
   }
 
   #take(resource: Resource): resource is CommentResource {

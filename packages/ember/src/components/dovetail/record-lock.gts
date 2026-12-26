@@ -1,4 +1,5 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { on } from '@ember/modifier'
 import { Alert, Button } from '@ember-joinery/ember'
 import type { LiveLock } from '../../locks.ts'
@@ -17,6 +18,39 @@ export interface RecordLockSignature {
     canTakeOver?: boolean
   }
 }
+
+const isState = (lock: LiveLock, state: LiveLock['state']): boolean => lock.state === state
+
+/** The action that the state of the lock allows. */
+const LockButton: TOC<{ Args: { view: RecordLock; lock: LiveLock } }> = <template>
+  {{#if (isState @lock 'free')}}
+    <Button
+      @size='sm'
+      type='button'
+      disabled={{@lock.pending}}
+      data-test-dovetail-lock-edit
+      {{on 'click' (@view.run @lock.acquire)}}
+    >{{@view.t messages.lockEdit}}</Button>
+  {{else if (isState @lock 'mine')}}
+    <Button
+      @size='sm'
+      @variant='outline'
+      type='button'
+      disabled={{@lock.pending}}
+      data-test-dovetail-lock-done
+      {{on 'click' (@view.run @lock.release)}}
+    >{{@view.t messages.lockDone}}</Button>
+  {{else if @view.showTakeOver}}
+    <Button
+      @size='sm'
+      @variant='outline'
+      type='button'
+      disabled={{@lock.pending}}
+      data-test-dovetail-lock-take-over
+      {{on 'click' (@view.run @lock.takeOver)}}
+    >{{@view.t messages.lockTakeOver}}</Button>
+  {{/if}}
+</template>
 
 /**
  * The lock of a record: who edits the record, with a button to start the edit ("Edit"), to end
@@ -75,36 +109,8 @@ export default class RecordLock extends Component<RecordLockSignature> {
         >{{this.error}}</a.Description>
       {{/if}}
       <a.Action>
-        {{#if (isState @lock 'free')}}
-          <Button
-            @size='sm'
-            type='button'
-            disabled={{@lock.pending}}
-            data-test-dovetail-lock-edit
-            {{on 'click' (this.run @lock.acquire)}}
-          >{{this.t messages.lockEdit}}</Button>
-        {{else if (isState @lock 'mine')}}
-          <Button
-            @size='sm'
-            @variant='outline'
-            type='button'
-            disabled={{@lock.pending}}
-            data-test-dovetail-lock-done
-            {{on 'click' (this.run @lock.release)}}
-          >{{this.t messages.lockDone}}</Button>
-        {{else if this.showTakeOver}}
-          <Button
-            @size='sm'
-            @variant='outline'
-            type='button'
-            disabled={{@lock.pending}}
-            data-test-dovetail-lock-take-over
-            {{on 'click' (this.run @lock.takeOver)}}
-          >{{this.t messages.lockTakeOver}}</Button>
-        {{/if}}
+        <LockButton @view={{this}} @lock={{@lock}} />
       </a.Action>
     </Alert>
   </template>
 }
-
-const isState = (lock: LiveLock, state: LiveLock['state']): boolean => lock.state === state

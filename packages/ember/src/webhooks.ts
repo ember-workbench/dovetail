@@ -6,6 +6,8 @@ import { tracked } from '@glimmer/tracking'
 import type { Connection } from '@dovetail-ts/core'
 import { WEBHOOK_DELIVERY_TYPE, isWebhookDelivery, isWebhookFinished } from '@dovetail-ts/protocol'
 import type { Resource, StoreOp, WebhookDeliveryResource } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
+import { errorText, postAction } from './-private/request.ts'
 
 export interface LiveWebhooksOptions {
   /** The URL of the webhook endpoint of the server, as `/dovetail/webhooks`. `retry` needs it. */
@@ -109,33 +111,13 @@ export class LiveWebhooks {
       return false
     }
     try {
-      const token = await this.#options.getToken?.()
-      const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          accept: 'application/vnd.api+json',
-          'content-type': 'application/json',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ action: 'retry', id }),
-      })
-      const answer = (await response.json().catch(() => null)) as {
-        data?: Resource
-        errors?: { title?: string }[]
-      } | null
-      if (response.status !== 200)
-        throw new Error(answer?.errors?.[0]?.title || `The server answered ${response.status}.`)
+      const answer = await postAction(url, this.#options, { action: 'retry', id })
       this.error = null
       // The feed sends the result too. This shows it when the feed is late.
-      const after = answer?.data
-      if (after && !this.#destroyed && this.#latest.has(id) && isWebhookDelivery(after)) {
-        this.#latest.set(id, after)
-        this.#publish()
-      }
+      this.#takeLate(id, answer?.data)
       return true
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = errorText(error)
       return false
     }
   }
@@ -152,19 +134,28 @@ export class LiveWebhooks {
       if (op.ref.type === WEBHOOK_DELIVERY_TYPE) this.#forget(ids, op.ref.id)
       return
     }
-    const { data } = op.document
-    for (const resource of Array.isArray(data) ? data : data ? [data] : []) {
+    for (const resource of resourcesOf(op.document.data)) {
       if (!isWebhookDelivery(resource)) continue
-      const previous = this.#latest.get(resource.id)
       ids.add(resource.id)
-      this.#latest.set(resource.id, resource)
-      if (
-        previous &&
-        previous.attributes.state !== 'failed' &&
-        resource.attributes.state === 'failed'
-      )
-        for (const listener of [...this.#fails]) listener(resource)
+      this.#take(resource)
     }
+  }
+
+  /** Takes a delivery of the feed, and tells the listeners when it fails now. */
+  #take(delivery: WebhookDeliveryResource): void {
+    const previous = this.#latest.get(delivery.id)
+    this.#latest.set(delivery.id, delivery)
+    if (!previous || previous.attributes.state === 'failed') return
+    if (delivery.attributes.state !== 'failed') return
+    for (const listener of [...this.#fails]) listener(delivery)
+  }
+
+  /** Takes the answer of a request, when the delivery is still here. It calls no listener. */
+  #takeLate(id: string, resource: Resource | null | undefined): void {
+    if (!resource || this.#destroyed || !this.#latest.has(id)) return
+    if (!isWebhookDelivery(resource)) return
+    this.#latest.set(id, resource)
+    this.#publish()
   }
 
   /** Removes a delivery from a room, and from the list when no other room has it. */

@@ -30,6 +30,7 @@ import type {
 import type { DocCache, DocEngine, DocStorage } from '@dovetail-ts/crdt'
 import type { ResourceIdentifier, StoreOp } from '@dovetail-ts/protocol'
 import { WEBHOOK_ROOM } from '@dovetail-ts/protocol'
+import { SharedObjects } from '../-private/shared-objects.ts'
 import { connectionStatus } from '../status.ts'
 import type { ConnectionStatus } from '../status.ts'
 import { LiveDoc, LivePresence } from '../live.ts'
@@ -118,34 +119,6 @@ export interface DocOptions {
   doc?: string
 }
 
-interface Shared<T> {
-  value: T
-  count: number
-}
-
-/** Counts the owners of a shared object, and calls `release` when the last owner goes. */
-function hold<T>(
-  map: Map<string, Shared<T>>,
-  key: string,
-  owner: object,
-  make: () => T,
-  release: (value: T) => void,
-): T {
-  let entry = map.get(key)
-  if (!entry) {
-    entry = { value: make(), count: 0 }
-    map.set(key, entry)
-  }
-  entry.count++
-  const held = entry
-  registerDestructor(owner, () => {
-    if (--held.count > 0) return
-    map.delete(key)
-    release(held.value)
-  })
-  return held.value
-}
-
 export default class DovetailService extends Service {
   /** The state of the connection: `idle`, `connecting`, `open`, `reconnecting`, `offline` or `closed`. */
   @tracked connectionState = 'idle'
@@ -164,8 +137,12 @@ export default class DovetailService extends Service {
   #db: Promise<DovetailDB> | undefined
   #cacheDb: Promise<DocCacheDB> | undefined
   #stops: (() => void)[] = []
-  #presences = new Map<string, Shared<LivePresence>>()
-  #docs = new Map<string, Shared<LiveDoc>>()
+  #presences = new SharedObjects<LivePresence>(live => live.destroy())
+  #docs = new SharedObjects<LiveDoc>(live => {
+    const closing = live.destroy()
+    this.#closing.add(closing)
+    void closing.finally(() => this.#closing.delete(closing))
+  })
   /** The documents that stop. The database closes after them. */
   #closing = new Set<Promise<void>>()
 
@@ -372,20 +349,14 @@ export default class DovetailService extends Service {
    * so call `doc()` first for a room with a document.
    */
   presence(owner: object, room: string): LivePresence {
-    return hold(
-      this.#presences,
-      room,
-      owner,
-      () => {
-        const config = this.#configured()
-        const doc = [...this.#docs.values()].find(entry => entry.value.room === room)?.value
-        const options: PresenceRoomOptions = doc
-          ? { ...config.presence, user: config.user, awareness: doc.handle.awareness }
-          : { ...config.presence, user: config.user, connection: this.#connection(), room }
-        return new LivePresence(room, new PresenceRoom(options))
-      },
-      live => live.destroy(),
-    )
+    return this.#presences.hold(owner, room, () => {
+      const config = this.#configured()
+      const doc = this.#docs.values.find(live => live.room === room)
+      const options: PresenceRoomOptions = doc
+        ? { ...config.presence, user: config.user, awareness: doc.handle.awareness }
+        : { ...config.presence, user: config.user, connection: this.#connection(), room }
+      return new LivePresence(room, new PresenceRoom(options))
+    })
   }
 
   /**
@@ -394,35 +365,25 @@ export default class DovetailService extends Service {
    */
   doc(owner: object, room: string, engine: DocEngine, options: DocOptions = {}): LiveDoc {
     const name = options.doc ?? 'body'
-    return hold(
-      this.#docs,
-      `${room}\n${name}`,
-      owner,
-      () => {
-        const config = this.#configured()
-        const connection = this.#connection()
-        const handle = engine.create()
-        // The session listens to the document at once, so an edit before the database opens
-        // waits in the storage and is not lost.
-        const storage = config.docStorage ?? new IndexedDBDocStorage(this.#database())
-        const cache =
-          config.docCache === true ? new IndexedDBDocCache(this.#cacheDatabase()) : config.docCache
-        const session = new DocSession({
-          connection,
-          room,
-          doc: name,
-          handle,
-          storage,
-          ...(cache ? { cache } : {}),
-        })
-        return new LiveDoc(room, handle, () => Promise.resolve(session))
-      },
-      live => {
-        const closing = live.destroy()
-        this.#closing.add(closing)
-        void closing.finally(() => this.#closing.delete(closing))
-      },
-    )
+    return this.#docs.hold(owner, `${room}\n${name}`, () => {
+      const config = this.#configured()
+      const connection = this.#connection()
+      const handle = engine.create()
+      // The session listens to the document at once, so an edit before the database opens
+      // waits in the storage and is not lost.
+      const storage = config.docStorage ?? new IndexedDBDocStorage(this.#database())
+      const cache =
+        config.docCache === true ? new IndexedDBDocCache(this.#cacheDatabase()) : config.docCache
+      const session = new DocSession({
+        connection,
+        room,
+        doc: name,
+        handle,
+        storage,
+        ...(cache ? { cache } : {}),
+      })
+      return new LiveDoc(room, handle, () => Promise.resolve(session))
+    })
   }
 
   willDestroy(): void {
@@ -437,7 +398,7 @@ export default class DovetailService extends Service {
     void waitForPromise(
       (async () => {
         await sync?.stop()
-        for (const { value } of this.#docs.values()) this.#closing.add(value.destroy())
+        for (const live of this.#docs.values) this.#closing.add(live.destroy())
         await Promise.allSettled([...this.#closing])
         connection?.close()
         ;(await db)?.close()

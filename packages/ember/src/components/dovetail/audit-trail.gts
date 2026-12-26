@@ -1,10 +1,13 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
-import { Button, Empty, Item, ItemGroup } from '@ember-joinery/ember'
+import { Button, Item, ItemGroup } from '@ember-joinery/ember'
 import type { AuditResource, ResourceIdentifier } from '@dovetail-ts/protocol'
 import { auditChanges, auditValue } from '../../audit.ts'
 import type { AuditFieldChange } from '../../audit.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
+import { browserTime } from '../../-private/browser-time.ts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -30,10 +33,51 @@ export interface AuditTrailSignature {
   }
 }
 
-const browserTime = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  )
+/** The value of each changed field, before and after. */
+const AuditChanges: TOC<{ Args: { view: AuditTrail; event: AuditResource } }> = <template>
+  {{#let (@view.changes @event) as |changes|}}
+    {{#if changes.length}}
+      <ul
+        style='margin:0.25rem 0 0;padding:0;list-style:none;font-size:0.8125rem;overflow-wrap:anywhere'
+      >
+        {{#each changes key='field' as |change|}}
+          <li data-test-dovetail-audit-change>{{@view.change @event change}}</li>
+        {{/each}}
+      </ul>
+    {{/if}}
+  {{/let}}
+</template>
+
+/** One event of the trail. */
+const AuditEvent: TOC<{ Args: { view: AuditTrail; event: AuditResource } }> = <template>
+  <Item
+    @as='li'
+    @size='sm'
+    data-test-dovetail-audit-event
+    data-state={{if (@view.isBroken @event) 'broken' 'ok'}}
+    as |i|
+  >
+    <i.Content>
+      <i.Title data-test-dovetail-audit-title>{{@view.title @event}}</i.Title>
+      <i.Description>
+        <time datetime={{@event.attributes.at}} data-test-dovetail-audit-time>{{@view.time
+            @event.attributes.at
+          }}</time>
+        {{#if @event.attributes.summary}}
+          <span data-test-dovetail-audit-summary> · {{@event.attributes.summary}}</span>
+        {{/if}}
+      </i.Description>
+      <AuditChanges @view={{@view}} @event={{@event}} />
+      {{#if (@view.isBroken @event)}}
+        <p
+          role='alert'
+          style='margin:0.25rem 0 0;font-size:0.8125rem;color:var(--destructive)'
+          data-test-dovetail-audit-broken
+        >{{@view.t messages.auditBroken}}</p>
+      {{/if}}
+    </i.Content>
+  </Item>
+</template>
 
 /**
  * The audit trail of a record: who did what, and when, with the value of each changed field
@@ -96,52 +140,15 @@ export default class AuditTrail extends Component<AuditTrailSignature> {
       {{#if @events.length}}
         <ItemGroup @as='ol' style='list-style:none;padding:0;margin:0'>
           {{#each @events key='id' as |event|}}
-            <Item
-              @as='li'
-              @size='sm'
-              data-test-dovetail-audit-event
-              data-state={{if (this.isBroken event) 'broken' 'ok'}}
-              as |i|
-            >
-              <i.Content>
-                <i.Title data-test-dovetail-audit-title>{{this.title event}}</i.Title>
-                <i.Description>
-                  <time datetime={{event.attributes.at}} data-test-dovetail-audit-time>{{this.time
-                      event.attributes.at
-                    }}</time>
-                  {{#if event.attributes.summary}}
-                    <span data-test-dovetail-audit-summary> · {{event.attributes.summary}}</span>
-                  {{/if}}
-                </i.Description>
-                {{#let (this.changes event) as |changes|}}
-                  {{#if changes.length}}
-                    <ul
-                      style='margin:0.25rem 0 0;padding:0;list-style:none;font-size:0.8125rem;overflow-wrap:anywhere'
-                    >
-                      {{#each changes key='field' as |change|}}
-                        <li data-test-dovetail-audit-change>{{this.change event change}}</li>
-                      {{/each}}
-                    </ul>
-                  {{/if}}
-                {{/let}}
-                {{#if (this.isBroken event)}}
-                  <p
-                    role='alert'
-                    style='margin:0.25rem 0 0;font-size:0.8125rem;color:var(--destructive)'
-                    data-test-dovetail-audit-broken
-                  >{{this.t messages.auditBroken}}</p>
-                {{/if}}
-              </i.Content>
-            </Item>
+            <AuditEvent @view={{this}} @event={{event}} />
           {{/each}}
         </ItemGroup>
       {{else}}
-        <Empty data-test-dovetail-audit-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.auditEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.auditEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.auditEmptyTitle}}
+          @description={{this.t messages.auditEmptyDescription}}
+          data-test-dovetail-audit-empty
+        />
       {{/if}}
       {{#if @hasMore}}
         <Button

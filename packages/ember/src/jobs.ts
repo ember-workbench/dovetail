@@ -5,6 +5,7 @@ import { tracked } from '@glimmer/tracking'
 import type { Connection } from '@dovetail-ts/core'
 import { JOB_TYPE, isFinished, isJob } from '@dovetail-ts/protocol'
 import type { JobResource, StoreOp } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
 
 /** The part of a job that is done, as a whole number from 0 to 100. Null when the job cannot tell. */
 export function jobPercent(job: JobResource): number | null {
@@ -109,8 +110,7 @@ export class LiveJobs {
       if (op.ref.type === JOB_TYPE) this.#forget(ids, op.ref.id)
       return
     }
-    const { data } = op.document
-    for (const resource of Array.isArray(data) ? data : data ? [data] : []) {
+    for (const resource of resourcesOf(op.document.data)) {
       if (!isJob(resource)) continue
       const previous = this.#latest.get(resource.id)
       ids.add(resource.id)

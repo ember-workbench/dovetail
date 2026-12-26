@@ -13,10 +13,14 @@ import {
 } from '@dovetail-ts/protocol'
 import type {
   Resource,
+  StoreOp,
   SupportAction,
   SupportConversationResource,
   SupportMessageResource,
 } from '@dovetail-ts/protocol'
+import { resourcesOf } from './-private/feed.ts'
+import { errorText, postAction } from './-private/request.ts'
+import type { Answer } from './-private/request.ts'
 
 export interface LiveSupportOptions {
   /** The URL of the support endpoint of the server, as `/dovetail/support`. */
@@ -36,8 +40,10 @@ interface AgentSide {
   conversation?: SupportConversationResource | undefined
 }
 
-const resourcesOf = (data: Resource | readonly Resource[] | null | undefined): Resource[] =>
-  Array.isArray(data) ? [...(data as readonly Resource[])] : data ? [data as Resource] : []
+type SupportRequest = { action: SupportAction } & Record<string, unknown>
+
+const upserted = (ops: readonly StoreOp[]): Resource[] =>
+  ops.flatMap(op => (op.op === 'upsert' ? resourcesOf(op.document.data) : []))
 
 /**
  * One conversation, live. For a customer (`dovetail.support(owner)`), it is the newest
@@ -70,8 +76,7 @@ export class LiveSupport {
     const room = agent ? supportRoom(agent.conversationId) : userRoom(options.userId)
     this.#stops.push(
       connection.onFeed(room, message => {
-        for (const op of message.ops)
-          if (op.op === 'upsert') for (const each of resourcesOf(op.document.data)) this.#take(each)
+        for (const each of upserted(message.ops)) this.#take(each)
         this.#publish()
       }),
       // A reset join: the server sends the conversation again, so the old state goes.
@@ -125,7 +130,7 @@ export class LiveSupport {
    */
   read = (): Promise<boolean> =>
     this.unread > 0 && this.conversation
-      ? this.#request({ action: 'read', conversationId: this.conversation.id }, true)
+      ? this.#requestQuietly({ action: 'read', conversationId: this.conversation.id })
       : Promise.resolve(true)
 
   /** Leaves the room and stops. */
@@ -139,63 +144,55 @@ export class LiveSupport {
     return this.#request({ action, conversationId: this.conversation.id, ...more })
   }
 
-  async #request(
-    request: { action: SupportAction } & Record<string, unknown>,
-    background = false,
-  ): Promise<boolean> {
-    if (!background) this.pending = true
+  async #request(request: SupportRequest): Promise<boolean> {
+    this.pending = true
     try {
-      const token = await this.#options.getToken?.()
-      const fetch = this.#options.fetch ?? globalThis.fetch.bind(globalThis)
-      const response = await fetch(this.#options.url, {
-        method: 'POST',
-        headers: {
-          accept: 'application/vnd.api+json',
-          'content-type': 'application/json',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(request),
-      })
-      const answer = (await response.json().catch(() => null)) as {
-        data?: Resource | null
-        included?: Resource[]
-        errors?: { title?: string }[]
-      } | null
-      if (response.status !== 200)
-        throw new Error(answer?.errors?.[0]?.title || `The server answered ${response.status}.`)
-      if (!background) this.error = null
-      // The feed sends the resources too. This shows them when the feed is late.
-      for (const each of [...resourcesOf(answer?.data), ...(answer?.included ?? [])])
-        this.#take(each)
-      this.#publish()
+      const answer = await this.#post(request)
+      this.error = null
+      this.#receive(answer)
       return true
     } catch (error) {
-      if (!background) this.error = error instanceof Error ? error.message : String(error)
+      this.error = errorText(error)
       return false
     } finally {
-      if (!background) this.pending = false
+      this.pending = false
     }
+  }
+
+  /** Sends a request in the background: it does not change `pending` or `error`. */
+  async #requestQuietly(request: SupportRequest): Promise<boolean> {
+    try {
+      this.#receive(await this.#post(request))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  #post(request: SupportRequest): Promise<Answer | null> {
+    return postAction(this.#options.url, this.#options, request)
+  }
+
+  /** The feed sends the resources of an answer too. This shows them when the feed is late. */
+  #receive(answer: Answer | null): void {
+    for (const each of [...resourcesOf(answer?.data), ...(answer?.included ?? [])]) this.#take(each)
+    this.#publish()
   }
 
   #take(resource: Resource): void {
     if (this.#destroyed) return
-    if (isSupportMessage(resource)) {
-      this.#byId.set(resource.id, resource)
-    } else if (isSupportConversation(resource)) {
-      if (this.#only !== null) {
-        if (resource.id === this.#only) this.conversation = resource
-        return
-      }
-      if (resource.relationships.customer.data.id !== this.#options.userId) return
-      const current = this.conversation
-      // The customer sees the newest conversation. An older one does not come back.
-      if (
-        !current ||
-        current.id === resource.id ||
-        resource.attributes.createdAt > current.attributes.createdAt
-      )
-        this.conversation = resource
-    }
+    if (isSupportMessage(resource)) this.#byId.set(resource.id, resource)
+    else if (isSupportConversation(resource) && this.#shows(resource)) this.conversation = resource
+  }
+
+  /** True when this is the conversation to show. */
+  #shows(conversation: SupportConversationResource): boolean {
+    if (this.#only !== null) return conversation.id === this.#only
+    if (conversation.relationships.customer.data.id !== this.#options.userId) return false
+    const current = this.conversation
+    if (!current || current.id === conversation.id) return true
+    // The customer sees the newest conversation. An older one does not come back.
+    return conversation.attributes.createdAt > current.attributes.createdAt
   }
 
   #publish(): void {
@@ -227,11 +224,8 @@ export class LiveSupportInbox {
     this.#options = options
     this.#stops.push(
       connection.onFeed(SUPPORT_INBOX_ROOM, message => {
-        for (const op of message.ops) {
-          if (op.op !== 'upsert') continue
-          for (const each of resourcesOf(op.document.data))
-            if (isSupportConversation(each)) this.#byId.set(each.id, each)
-        }
+        for (const each of upserted(message.ops))
+          if (isSupportConversation(each)) this.#byId.set(each.id, each)
         this.#publish()
       }),
       connection.onReset(SUPPORT_INBOX_ROOM, () => {

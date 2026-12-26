@@ -1,4 +1,5 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { Badge, Button, Progress } from '@ember-joinery/ember'
@@ -47,6 +48,37 @@ const BADGES = {
   cancelled: 'outline',
 } as const
 
+/** The step in work, the units and the percentage of a job. */
+const JobDetail: TOC<{ Args: { view: JobProgress; job: JobResource } }> = <template>
+  <p
+    style='display:flex;gap:0.75rem;margin:0;font-size:0.8125rem;color:var(--muted-foreground)'
+    data-test-dovetail-job-detail
+  >
+    {{#if @job.attributes.message}}
+      <span style='flex:1' data-test-dovetail-job-message>{{@job.attributes.message}}</span>
+    {{/if}}
+    {{#if @view.units}}
+      <span data-test-dovetail-job-units>{{@view.units}}</span>
+    {{/if}}
+    {{#if @view.percentLabel}}
+      <span data-test-dovetail-job-percent>{{@view.percentLabel}}</span>
+    {{/if}}
+  </p>
+</template>
+
+/** The last lines of the log of a job. */
+const JobLog: TOC<{ Args: { label: string; lines: readonly string[] } }> = <template>
+  <ol
+    aria-label={{@label}}
+    style='margin:0;padding:0.5rem;list-style:none;border-radius:0.375rem;background:var(--muted);font-family:ui-monospace,monospace;font-size:0.75rem;overflow-wrap:anywhere'
+    data-test-dovetail-job-log
+  >
+    {{#each @lines as |line|}}
+      <li data-test-dovetail-job-log-line>{{line}}</li>
+    {{/each}}
+  </ol>
+</template>
+
 /**
  * One job: its name, its state, a progress bar, the step in work, and the error of a failed
  * job. Its `data-state` is the state of the job. A hidden live region says each change of the
@@ -71,8 +103,9 @@ export default class JobProgress extends Component<JobProgressSignature> {
     return BADGES[this.state]
   }
 
-  get active(): boolean {
-    return !isFinished(this.state)
+  /** With `@onCancel`, a job in work has the button. */
+  get canCancel(): boolean {
+    return Boolean(this.args.onCancel) && !isFinished(this.state)
   }
 
   /** The bar shows for a running job, and stays full for a job that succeeded. */
@@ -125,36 +158,21 @@ export default class JobProgress extends Component<JobProgressSignature> {
         >{{this.name}}</span>
         <span style='display:inline-flex;align-items:center;gap:0.5rem'>
           <Badge @variant={{this.badge}} data-test-dovetail-job-state>{{this.stateLabel}}</Badge>
-          {{#if @onCancel}}
-            {{#if this.active}}
-              <Button
-                @variant='ghost'
-                @size='sm'
-                type='button'
-                data-test-dovetail-job-cancel
-                {{on 'click' (fn this.cancel @job)}}
-              >{{this.t messages.jobCancel}}</Button>
-            {{/if}}
+          {{#if this.canCancel}}
+            <Button
+              @variant='ghost'
+              @size='sm'
+              type='button'
+              data-test-dovetail-job-cancel
+              {{on 'click' (fn this.cancel @job)}}
+            >{{this.t messages.jobCancel}}</Button>
           {{/if}}
         </span>
       </header>
       {{#if this.hasBar}}
         <Progress @value={{this.percent}} aria-label={{this.name}} />
       {{/if}}
-      <p
-        style='display:flex;gap:0.75rem;margin:0;font-size:0.8125rem;color:var(--muted-foreground)'
-        data-test-dovetail-job-detail
-      >
-        {{#if @job.attributes.message}}
-          <span style='flex:1' data-test-dovetail-job-message>{{@job.attributes.message}}</span>
-        {{/if}}
-        {{#if this.units}}
-          <span data-test-dovetail-job-units>{{this.units}}</span>
-        {{/if}}
-        {{#if this.percentLabel}}
-          <span data-test-dovetail-job-percent>{{this.percentLabel}}</span>
-        {{/if}}
-      </p>
+      <JobDetail @view={{this}} @job={{@job}} />
       {{#if @job.attributes.error}}
         <p
           style='margin:0;font-size:0.8125rem;color:var(--destructive)'
@@ -162,15 +180,7 @@ export default class JobProgress extends Component<JobProgressSignature> {
         >{{@job.attributes.error}}</p>
       {{/if}}
       {{#if this.lines.length}}
-        <ol
-          aria-label={{this.logLabel}}
-          style='margin:0;padding:0.5rem;list-style:none;border-radius:0.375rem;background:var(--muted);font-family:ui-monospace,monospace;font-size:0.75rem;overflow-wrap:anywhere'
-          data-test-dovetail-job-log
-        >
-          {{#each this.lines as |line|}}
-            <li data-test-dovetail-job-log-line>{{line}}</li>
-          {{/each}}
-        </ol>
+        <JobLog @label={{this.logLabel}} @lines={{this.lines}} />
       {{/if}}
       {{#if (has-block)}}
         <div data-test-dovetail-job-more>{{yield @job}}</div>

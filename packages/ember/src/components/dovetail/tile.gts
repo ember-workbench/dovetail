@@ -1,4 +1,5 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { Badge, Card } from '@ember-joinery/ember'
 import { tileDelta } from '@dovetail-ts/protocol'
 import type { TileDelta, TileResource, TileStatus } from '@dovetail-ts/protocol'
@@ -37,6 +38,43 @@ const SIGNS = { up: '+', down: '−', flat: '' }
 /** The size of the box of the small chart, in the units of its `viewBox`. */
 const CHART = { width: 120, height: 28 }
 
+/** The value of a tile, with its unit. */
+const TileNumber: TOC<{ Args: { value: string; unit: string | null } }> = <template>
+  <p style='display:flex;align-items:baseline;gap:0.25rem;margin:0'>
+    <span
+      style='font-size:1.75rem;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums'
+      data-test-dovetail-tile-value
+    >{{@value}}</span>
+    {{#if @unit}}
+      <span
+        style='font-size:0.875rem;color:var(--muted-foreground)'
+        data-test-dovetail-tile-unit
+      >{{@unit}}</span>
+    {{/if}}
+  </p>
+</template>
+
+/** The small chart of the last values. */
+const TileChart: TOC<{ Args: { points: string } }> = <template>
+  <svg
+    viewBox='0 -2 120 32'
+    preserveAspectRatio='none'
+    aria-hidden='true'
+    style='display:block;width:100%;height:2rem;color:var(--primary)'
+    data-test-dovetail-tile-chart
+  >
+    <polyline
+      points={{@points}}
+      fill='none'
+      stroke='currentColor'
+      stroke-width='1.5'
+      stroke-linecap='round'
+      stroke-linejoin='round'
+      vector-effect='non-scaling-stroke'
+    />
+  </svg>
+</template>
+
 /**
  * One number of a dashboard: its label, its value and unit, the change from the value before,
  * a small chart of the last values, and its status. Its `data-state` is the status of the
@@ -48,6 +86,10 @@ export default class Tile extends Component<TileSignature> {
 
   get status(): TileStatus | null {
     return this.args.tile.attributes.status
+  }
+
+  get state(): TileStatus | 'none' {
+    return this.status ?? 'none'
   }
 
   get statusLabel(): string {
@@ -105,7 +147,7 @@ export default class Tile extends Component<TileSignature> {
       @size='sm'
       aria-label={{@tile.attributes.label}}
       data-test-dovetail-tile
-      data-state={{if this.status this.status 'none'}}
+      data-state={{this.state}}
       ...attributes
       as |c|
     >
@@ -119,18 +161,7 @@ export default class Tile extends Component<TileSignature> {
             <Badge @variant='outline' data-test-dovetail-tile-status>{{this.statusLabel}}</Badge>
           {{/if}}
         </div>
-        <p style='display:flex;align-items:baseline;gap:0.25rem;margin:0'>
-          <span
-            style='font-size:1.75rem;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums'
-            data-test-dovetail-tile-value
-          >{{this.value}}</span>
-          {{#if @tile.attributes.unit}}
-            <span
-              style='font-size:0.875rem;color:var(--muted-foreground)'
-              data-test-dovetail-tile-unit
-            >{{@tile.attributes.unit}}</span>
-          {{/if}}
-        </p>
+        <TileNumber @value={{this.value}} @unit={{@tile.attributes.unit}} />
         {{#if this.delta}}
           <p
             style='margin:0;font-size:0.8125rem;color:var(--muted-foreground);font-variant-numeric:tabular-nums'
@@ -145,23 +176,7 @@ export default class Tile extends Component<TileSignature> {
           </p>
         {{/if}}
         {{#if this.points}}
-          <svg
-            viewBox='0 -2 120 32'
-            preserveAspectRatio='none'
-            aria-hidden='true'
-            style='display:block;width:100%;height:2rem;color:var(--primary)'
-            data-test-dovetail-tile-chart
-          >
-            <polyline
-              points={{this.points}}
-              fill='none'
-              stroke='currentColor'
-              stroke-width='1.5'
-              stroke-linecap='round'
-              stroke-linejoin='round'
-              vector-effect='non-scaling-stroke'
-            />
-          </svg>
+          <TileChart @points={{this.points}} />
         {{/if}}
         {{#if @tile.attributes.description}}
           <p

@@ -2,11 +2,12 @@ import Component from '@glimmer/component'
 import { service } from '@ember/service'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
-import { Button, Empty, Item, ItemGroup } from '@ember-joinery/ember'
+import { Button, Item, ItemGroup } from '@ember-joinery/ember'
 import type { DeadLetter } from '@dovetail-ts/core'
 import type DovetailService from '../../services/dovetail.ts'
 import { describeError, describeWrite } from '../../people.ts'
 import { VISUALLY_HIDDEN } from '../../-private/visually-hidden.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -89,12 +90,10 @@ export default class DeadLetters extends Component<DeadLettersSignature> {
           {{/each}}
         </ItemGroup>
       {{else}}
-        <Empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.deadLettersEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.deadLettersEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.deadLettersEmptyTitle}}
+          @description={{this.t messages.deadLettersEmptyDescription}}
+        />
       {{/if}}
     </section>
   </template>

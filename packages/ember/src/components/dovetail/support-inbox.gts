@@ -1,12 +1,15 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { htmlSafe } from '@ember/template'
-import { Badge, Empty } from '@ember-joinery/ember'
+import { Badge } from '@ember-joinery/ember'
 import type { SupportConversationResource } from '@dovetail-ts/protocol'
 import SupportChat from './support-chat.gts'
 import type { LiveSupportInbox } from '../../support.ts'
 import { VISUALLY_HIDDEN } from '../../-private/visually-hidden.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
+import { browserTime } from '../../-private/browser-time.ts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -22,11 +25,6 @@ export interface SupportInboxSignature {
   }
 }
 
-const browserTime = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  )
-
 const ITEM =
   'display:grid;gap:0.125rem;width:100%;padding:0.625rem 0.75rem;border:0;border-radius:0.5rem;font:inherit;color:inherit;text-align:start;cursor:pointer'
 const PLAIN = htmlSafe(`${ITEM};background:transparent`)
@@ -34,6 +32,72 @@ const PLAIN = htmlSafe(`${ITEM};background:transparent`)
 const CURRENT = htmlSafe(
   `${ITEM};background:var(--accent);--dovetail-support-secondary:var(--accent-foreground)`,
 )
+
+/** The count and the state of a conversation. */
+const ConversationBadges: TOC<{
+  Args: { view: SupportInbox; conversation: SupportConversationResource }
+}> = <template>
+  <span style='display:inline-flex;align-items:center;gap:0.375rem'>
+    {{#if @conversation.attributes.agentUnread}}
+      <Badge data-test-dovetail-support-inbox-unread>
+        <span aria-hidden='true'>{{@conversation.attributes.agentUnread}}</span>
+        <span style={{VISUALLY_HIDDEN}}>{{@view.unreadLabel @conversation}}</span>
+      </Badge>
+    {{/if}}
+    {{#if (@view.isWaiting @conversation)}}
+      <Badge @variant='secondary' data-test-dovetail-support-inbox-waiting>{{@view.t
+          messages.supportInboxWaiting
+        }}</Badge>
+    {{/if}}
+    {{#if (@view.isClosed @conversation)}}
+      <Badge @variant='outline' data-test-dovetail-support-inbox-closed>{{@view.t
+          messages.supportClosed
+        }}</Badge>
+    {{/if}}
+  </span>
+</template>
+
+/** One conversation of the list. A click opens it. */
+const ConversationButton: TOC<{
+  Args: { view: SupportInbox; conversation: SupportConversationResource }
+}> = <template>
+  <button
+    type='button'
+    aria-current={{@view.current @conversation}}
+    style={{@view.style @conversation}}
+    data-test-dovetail-support-inbox-item
+    data-state={{@conversation.attributes.state}}
+    {{on 'click' (fn @view.select @conversation)}}
+  >
+    <span style='display:flex;align-items:center;justify-content:space-between;gap:0.5rem'>
+      <span
+        style='font-size:0.875rem;font-weight:600'
+        data-test-dovetail-support-inbox-name
+      >{{@view.name @conversation}}</span>
+      <ConversationBadges @view={{@view}} @conversation={{@conversation}} />
+    </span>
+    {{#if @conversation.attributes.subject}}
+      <span
+        style='font-size:0.8125rem'
+        data-test-dovetail-support-inbox-subject
+      >{{@conversation.attributes.subject}}</span>
+    {{/if}}
+    <span
+      style='font-size:0.8125rem;color:var(--dovetail-support-secondary,var(--muted-foreground));overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+      data-test-dovetail-support-inbox-excerpt
+    >{{@conversation.attributes.lastMessage}}</span>
+    <span style='font-size:0.75rem;color:var(--dovetail-support-secondary,var(--muted-foreground))'>
+      <time
+        datetime={{@conversation.attributes.lastMessageAt}}
+        data-test-dovetail-support-inbox-time
+      >{{@view.time @conversation.attributes.lastMessageAt}}</time>
+      {{#if @conversation.attributes.assigneeName}}
+        ·
+        <span data-test-dovetail-support-inbox-assignee>{{@view.assignee @conversation}}</span>
+      {{/if}}
+    </span>
+  </button>
+</template>
 
 /**
  * The support inbox of an agent: the conversations of each customer, the one with the newest
@@ -89,65 +153,7 @@ export default class SupportInbox extends Component<SupportInboxSignature> {
         >
           {{#each @inbox.conversations key='id' as |conversation|}}
             <li>
-              <button
-                type='button'
-                aria-current={{this.current conversation}}
-                style={{this.style conversation}}
-                data-test-dovetail-support-inbox-item
-                data-state={{conversation.attributes.state}}
-                {{on 'click' (fn this.select conversation)}}
-              >
-                <span
-                  style='display:flex;align-items:center;justify-content:space-between;gap:0.5rem'
-                >
-                  <span
-                    style='font-size:0.875rem;font-weight:600'
-                    data-test-dovetail-support-inbox-name
-                  >{{this.name conversation}}</span>
-                  <span style='display:inline-flex;align-items:center;gap:0.375rem'>
-                    {{#if conversation.attributes.agentUnread}}
-                      <Badge data-test-dovetail-support-inbox-unread>
-                        <span aria-hidden='true'>{{conversation.attributes.agentUnread}}</span>
-                        <span style={{VISUALLY_HIDDEN}}>{{this.unreadLabel conversation}}</span>
-                      </Badge>
-                    {{/if}}
-                    {{#if (this.isWaiting conversation)}}
-                      <Badge @variant='secondary' data-test-dovetail-support-inbox-waiting>{{this.t
-                          messages.supportInboxWaiting
-                        }}</Badge>
-                    {{/if}}
-                    {{#if (this.isClosed conversation)}}
-                      <Badge @variant='outline' data-test-dovetail-support-inbox-closed>{{this.t
-                          messages.supportClosed
-                        }}</Badge>
-                    {{/if}}
-                  </span>
-                </span>
-                {{#if conversation.attributes.subject}}
-                  <span
-                    style='font-size:0.8125rem'
-                    data-test-dovetail-support-inbox-subject
-                  >{{conversation.attributes.subject}}</span>
-                {{/if}}
-                <span
-                  style='font-size:0.8125rem;color:var(--dovetail-support-secondary,var(--muted-foreground));overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
-                  data-test-dovetail-support-inbox-excerpt
-                >{{conversation.attributes.lastMessage}}</span>
-                <span
-                  style='font-size:0.75rem;color:var(--dovetail-support-secondary,var(--muted-foreground))'
-                >
-                  <time
-                    datetime={{conversation.attributes.lastMessageAt}}
-                    data-test-dovetail-support-inbox-time
-                  >{{this.time conversation.attributes.lastMessageAt}}</time>
-                  {{#if conversation.attributes.assigneeName}}
-                    ·
-                    <span data-test-dovetail-support-inbox-assignee>{{this.assignee
-                        conversation
-                      }}</span>
-                  {{/if}}
-                </span>
-              </button>
+              <ConversationButton @view={{this}} @conversation={{conversation}} />
             </li>
           {{/each}}
         </ul>
@@ -166,12 +172,12 @@ export default class SupportInbox extends Component<SupportInboxSignature> {
           {{/if}}
         </div>
       {{else}}
-        <Empty style='flex:1' data-test-dovetail-support-inbox-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.supportInboxEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.supportInboxEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.supportInboxEmptyTitle}}
+          @description={{this.t messages.supportInboxEmptyDescription}}
+          style='flex:1'
+          data-test-dovetail-support-inbox-empty
+        />
       {{/if}}
     </section>
   </template>

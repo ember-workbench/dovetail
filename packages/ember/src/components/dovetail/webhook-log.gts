@@ -1,9 +1,12 @@
 import Component from '@glimmer/component'
+import type { TOC } from '@ember/component/template-only'
 import { fn } from '@ember/helper'
 import { on } from '@ember/modifier'
-import { Badge, Button, Empty } from '@ember-joinery/ember'
+import { Badge, Button } from '@ember-joinery/ember'
 import type { WebhookDeliveryResource } from '@dovetail-ts/protocol'
 import { VISUALLY_HIDDEN } from '../../-private/visually-hidden.ts'
+import EmptyNotice from '../../-private/empty-notice.gts'
+import { browserTime } from '../../-private/browser-time.ts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -41,10 +44,95 @@ const BADGES = {
   failed: 'outline',
 } as const
 
-const browserTime = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  )
+/** The direction, the name and the state of a delivery. */
+const DeliveryHeader: TOC<{ Args: { view: WebhookLog; delivery: WebhookDeliveryResource } }> =
+  <template>
+    <header style='display:flex;align-items:center;justify-content:space-between;gap:0.5rem'>
+      <span style='display:inline-flex;align-items:baseline;gap:0.5rem;min-width:0'>
+        <span
+          style='font-size:0.75rem;color:var(--muted-foreground)'
+          data-test-dovetail-webhook-direction
+        >{{@view.direction @delivery}}</span>
+        <span
+          style='font-size:0.875rem;font-weight:500;overflow-wrap:anywhere'
+          data-test-dovetail-webhook-name
+        >{{@view.name @delivery}}</span>
+        <span
+          style='font-size:0.8125rem;color:var(--muted-foreground)'
+          data-test-dovetail-webhook-peer
+        >{{@delivery.attributes.peer}}</span>
+      </span>
+      <span style='display:inline-flex;align-items:center;gap:0.5rem'>
+        <Badge
+          @variant={{@view.badge @delivery}}
+          data-test-dovetail-webhook-state
+        >{{@view.stateLabel @delivery}}</Badge>
+        {{#if (@view.canRetry @delivery)}}
+          <Button
+            @variant='ghost'
+            @size='sm'
+            type='button'
+            aria-label={{@view.retryLabel @delivery}}
+            data-test-dovetail-webhook-retry
+            {{on 'click' (fn @view.retry @delivery.id)}}
+          >{{@view.t messages.webhookRetry}}</Button>
+        {{/if}}
+      </span>
+    </header>
+  </template>
+
+/** The URL and the attempts of a delivery. */
+const DeliveryDetails: TOC<{ Args: { view: WebhookLog; delivery: WebhookDeliveryResource } }> =
+  <template>
+    <p
+      style='display:flex;flex-wrap:wrap;gap:0.25rem 0.75rem;margin:0;font-size:0.8125rem;color:var(--muted-foreground)'
+    >
+      {{#if @delivery.attributes.url}}
+        <span
+          style='overflow-wrap:anywhere'
+          data-test-dovetail-webhook-url
+        >{{@delivery.attributes.url}}</span>
+      {{/if}}
+      {{#if (@view.attempts @delivery)}}
+        <span data-test-dovetail-webhook-attempts>{{@view.attempts @delivery}}</span>
+      {{/if}}
+      {{#if (@view.status @delivery)}}
+        <span data-test-dovetail-webhook-status>{{@view.status @delivery}}</span>
+      {{/if}}
+      {{#if @delivery.attributes.nextAttemptAt}}
+        <time
+          datetime={{@delivery.attributes.nextAttemptAt}}
+          data-test-dovetail-webhook-next
+        >{{@view.next @delivery}}</time>
+      {{/if}}
+    </p>
+  </template>
+
+/** One delivery. The block goes at its end. */
+const Delivery: TOC<{
+  Args: { view: WebhookLog; delivery: WebhookDeliveryResource }
+  Blocks: { default: [] }
+}> = <template>
+  <li>
+    <article
+      aria-label={{@view.name @delivery}}
+      data-test-dovetail-webhook
+      data-state={{@delivery.attributes.state}}
+      data-direction={{@delivery.attributes.direction}}
+      style='display:grid;gap:0.25rem'
+    >
+      <DeliveryHeader @view={{@view}} @delivery={{@delivery}} />
+      <DeliveryDetails @view={{@view}} @delivery={{@delivery}} />
+      {{#if @delivery.attributes.error}}
+        <p
+          style='margin:0;font-size:0.8125rem;color:var(--destructive);overflow-wrap:anywhere'
+          data-test-dovetail-webhook-error
+        >{{@delivery.attributes.error}}</p>
+      {{/if}}
+      {{yield}}
+    </article>
+  </li>
+</template>
 
 /**
  * The webhooks that the app gets and sends, live: each one with its direction, its state, its
@@ -86,9 +174,10 @@ export default class WebhookLog extends Component<WebhookLogSignature> {
       : this.t(messages.webhookNext, { time: this.time(nextAttemptAt) })
   }
 
+  /** With `@onRetry`, a delivery that failed or waits for its next attempt has the button. */
   canRetry = (delivery: WebhookDeliveryResource): boolean => {
     const { state } = delivery.attributes
-    return state === 'failed' || state === 'retrying'
+    return Boolean(this.args.onRetry) && (state === 'failed' || state === 'retrying')
   }
 
   retryLabel = (delivery: WebhookDeliveryResource): string =>
@@ -117,92 +206,19 @@ export default class WebhookLog extends Component<WebhookLogSignature> {
       {{#if @deliveries.length}}
         <ul style='display:grid;gap:0.75rem;margin:0;padding:0;list-style:none'>
           {{#each @deliveries key='id' as |delivery|}}
-            <li>
-              <article
-                aria-label={{this.name delivery}}
-                data-test-dovetail-webhook
-                data-state={{delivery.attributes.state}}
-                data-direction={{delivery.attributes.direction}}
-                style='display:grid;gap:0.25rem'
-              >
-                <header
-                  style='display:flex;align-items:center;justify-content:space-between;gap:0.5rem'
-                >
-                  <span style='display:inline-flex;align-items:baseline;gap:0.5rem;min-width:0'>
-                    <span
-                      style='font-size:0.75rem;color:var(--muted-foreground)'
-                      data-test-dovetail-webhook-direction
-                    >{{this.direction delivery}}</span>
-                    <span
-                      style='font-size:0.875rem;font-weight:500;overflow-wrap:anywhere'
-                      data-test-dovetail-webhook-name
-                    >{{this.name delivery}}</span>
-                    <span
-                      style='font-size:0.8125rem;color:var(--muted-foreground)'
-                      data-test-dovetail-webhook-peer
-                    >{{delivery.attributes.peer}}</span>
-                  </span>
-                  <span style='display:inline-flex;align-items:center;gap:0.5rem'>
-                    <Badge
-                      @variant={{this.badge delivery}}
-                      data-test-dovetail-webhook-state
-                    >{{this.stateLabel delivery}}</Badge>
-                    {{#if @onRetry}}
-                      {{#if (this.canRetry delivery)}}
-                        <Button
-                          @variant='ghost'
-                          @size='sm'
-                          type='button'
-                          aria-label={{this.retryLabel delivery}}
-                          data-test-dovetail-webhook-retry
-                          {{on 'click' (fn this.retry delivery.id)}}
-                        >{{this.t messages.webhookRetry}}</Button>
-                      {{/if}}
-                    {{/if}}
-                  </span>
-                </header>
-                <p
-                  style='display:flex;flex-wrap:wrap;gap:0.25rem 0.75rem;margin:0;font-size:0.8125rem;color:var(--muted-foreground)'
-                >
-                  {{#if delivery.attributes.url}}
-                    <span
-                      style='overflow-wrap:anywhere'
-                      data-test-dovetail-webhook-url
-                    >{{delivery.attributes.url}}</span>
-                  {{/if}}
-                  {{#if (this.attempts delivery)}}
-                    <span data-test-dovetail-webhook-attempts>{{this.attempts delivery}}</span>
-                  {{/if}}
-                  {{#if (this.status delivery)}}
-                    <span data-test-dovetail-webhook-status>{{this.status delivery}}</span>
-                  {{/if}}
-                  {{#if delivery.attributes.nextAttemptAt}}
-                    <time
-                      datetime={{delivery.attributes.nextAttemptAt}}
-                      data-test-dovetail-webhook-next
-                    >{{this.next delivery}}</time>
-                  {{/if}}
-                </p>
-                {{#if delivery.attributes.error}}
-                  <p
-                    style='margin:0;font-size:0.8125rem;color:var(--destructive);overflow-wrap:anywhere'
-                    data-test-dovetail-webhook-error
-                  >{{delivery.attributes.error}}</p>
-                {{/if}}
-                {{#if (has-block)}}
-                  <div data-test-dovetail-webhook-more>{{yield delivery}}</div>
-                {{/if}}
-              </article>
-            </li>
+            <Delivery @view={{this}} @delivery={{delivery}}>
+              {{#if (has-block)}}
+                <div data-test-dovetail-webhook-more>{{yield delivery}}</div>
+              {{/if}}
+            </Delivery>
           {{/each}}
         </ul>
       {{else}}
-        <Empty data-test-dovetail-webhook-log-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.webhookEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.webhookEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.webhookEmptyTitle}}
+          @description={{this.t messages.webhookEmptyDescription}}
+          data-test-dovetail-webhook-log-empty
+        />
       {{/if}}
       <p
         role='status'

@@ -1,9 +1,10 @@
 import Component from '@glimmer/component'
 import { on } from '@ember/modifier'
-import { Button, Empty } from '@ember-joinery/ember'
+import { Button } from '@ember-joinery/ember'
 import { isFinished } from '@dovetail-ts/protocol'
 import type { JobResource } from '@dovetail-ts/protocol'
 import JobProgress from './job-progress.gts'
+import EmptyNotice from '../../-private/empty-notice.gts'
 import { translate, type Translate } from '../../i18n.ts'
 import { messages } from '../../messages.ts'
 
@@ -37,8 +38,10 @@ export interface JobListSignature {
 export default class JobList extends Component<JobListSignature> {
   t: Translate = (message, values) => translate(this, message, values)
 
-  get hasFinished(): boolean {
-    return this.args.jobs.some(job => isFinished(job.attributes.state))
+  /** With `@onDismissFinished`, a list with finished jobs has the button. */
+  get canDismiss(): boolean {
+    const { jobs, onDismissFinished } = this.args
+    return Boolean(onDismissFinished) && jobs.some(job => isFinished(job.attributes.state))
   }
 
   dismissFinished = () => void this.args.onDismissFinished?.()
@@ -74,25 +77,22 @@ export default class JobList extends Component<JobListSignature> {
             </li>
           {{/each}}
         </ul>
-        {{#if @onDismissFinished}}
-          {{#if this.hasFinished}}
-            <Button
-              @variant='outline'
-              @size='sm'
-              type='button'
-              style='justify-self:start'
-              data-test-dovetail-jobs-dismiss
-              {{on 'click' this.dismissFinished}}
-            >{{this.t messages.jobListDismiss}}</Button>
-          {{/if}}
+        {{#if this.canDismiss}}
+          <Button
+            @variant='outline'
+            @size='sm'
+            type='button'
+            style='justify-self:start'
+            data-test-dovetail-jobs-dismiss
+            {{on 'click' this.dismissFinished}}
+          >{{this.t messages.jobListDismiss}}</Button>
         {{/if}}
       {{else}}
-        <Empty data-test-dovetail-job-list-empty as |e|>
-          <e.Header>
-            <e.Title>{{this.t messages.jobListEmptyTitle}}</e.Title>
-            <e.Description>{{this.t messages.jobListEmptyDescription}}</e.Description>
-          </e.Header>
-        </Empty>
+        <EmptyNotice
+          @title={{this.t messages.jobListEmptyTitle}}
+          @description={{this.t messages.jobListEmptyDescription}}
+          data-test-dovetail-job-list-empty
+        />
       {{/if}}
     </section>
   </template>
