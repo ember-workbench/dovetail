@@ -22,18 +22,18 @@ const connection = new Connection({
 connection.connect()
 ```
 
-| Option              | Default                      | What it does                                                                                                        |
-| ------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `transport`         | (required)                   | Makes a new transport for each attempt.                                                                             |
-| `getToken`          | none                         | The auth hook. The connection calls it before each attempt.                                                         |
-| `network`           | `browserNetwork()`           | The online state of the device.                                                                                     |
-| `clock`             | `globalThis`                 | The timers of the backoff, the ack timeout and the heartbeat.                                                       |
-| `backoff`           | `{ base: 500, max: 30_000 }` | The steps of the reconnect delay. The jitter makes each delay between half and all of a step.                       |
-| `ackTimeout`        | `15_000`                     | The time to wait for the answer to a request. After it, the request fails with a `NetworkError`.                    |
-| `heartbeatInterval` | `30_000`                     | The time between two pings. A ping with no pong in `ackTimeout` moves the state to `reconnecting`. 0 sends no ping. |
-| `joinUserRoom`      | `false`                      | Joins the per-user room of the user, for notifications.                                                             |
-| `client`            | none                         | The name and the version of the client, for the hello.                                                              |
-| `onError`           | `console.error`              | Gets each error that a listener throws. The other listeners still get the message.                                  |
+| Option              | Default                      | What it does                                                                                                            |
+| ------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `transport`         | (required)                   | Makes a new transport for each attempt.                                                                                 |
+| `getToken`          | none                         | The auth hook. The connection calls it before each attempt.                                                             |
+| `network`           | `browserNetwork()`           | The online state of the device.                                                                                         |
+| `clock`             | `globalThis`                 | The timers of the backoff, the ack timeout and the heartbeat.                                                           |
+| `backoff`           | `{ base: 500, max: 30_000 }` | The steps of the reconnect delay. The jitter makes each delay between half and all of a step.                           |
+| `ackTimeout`        | `15_000`                     | The time to wait for a welcome or an answer. After it, the client connects again, or the request gets a `NetworkError`. |
+| `heartbeatInterval` | `30_000`                     | The time between two pings. A ping with no pong in `ackTimeout` moves the state to `reconnecting`. 0 sends no ping.     |
+| `joinUserRoom`      | `false`                      | Joins the per-user room of the user, for notifications.                                                                 |
+| `client`            | none                         | The name and the version of the client, for the hello.                                                                  |
+| `onError`           | `console.error`              | Gets each error that a listener throws. The other listeners still get the message.                                      |
 
 The members:
 

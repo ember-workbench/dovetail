@@ -60,8 +60,10 @@ interface RoomSubscription {
   release: () => void
   /** The records that the feed or a reload of the room gave, by `type:id`. */
   records: Map<string, ResourceIdentifier>
-  /** The feed ops that come during a reload. They apply after it. */
-  buffer: StoreOp[] | undefined
+  /** The number of the newest reload. */
+  started: number
+  /** The reloads that wait, by number, each with the feed ops that came after its start. */
+  waiting: Map<number, StoreOp[]>
 }
 
 /** The state that the UI shows. It does not depend on a framework: wrap it to make it reactive. */
@@ -149,11 +151,18 @@ export class SyncClient {
    * once, before the first write.
    */
   async start(): Promise<void> {
+    // The answers that come from the leader tab during the read apply after the writes of it.
+    let early: TabMessage[] | undefined = []
+    this.#channel?.addEventListener('message', event => {
+      const message = event.data as TabMessage
+      if (early) early.push(message)
+      else this.#onTabMessage(message)
+    })
     for (const write of await this.#queue.writes())
       this.ledger.apply(write.id, write.op, write.base)
-    this.#channel?.addEventListener('message', event =>
-      this.#onTabMessage(event.data as TabMessage),
-    )
+    const waiting = early
+    early = undefined
+    for (const message of waiting) this.#onTabMessage(message)
     this.#stops.push(
       this.connection.onStateChange(() => {
         void this.#refresh()
@@ -194,7 +203,8 @@ export class SyncClient {
 
   /**
    * Applies `op` at once, and puts it in the queue for `room`. Resolves with the id of the
-   * write when the queue has it.
+   * write when the queue has it. When the queue cannot store the write, the change rolls back and
+   * the promise rejects.
    */
   async write(room: string, op: StoreOp): Promise<string> {
     const id = globalThis.crypto.randomUUID()
@@ -202,7 +212,13 @@ export class SyncClient {
     op = remapOp(op, this.ledger.idMap)
     const base = this.ledger.baseOf(op)
     this.ledger.apply(id, op)
-    await this.#queue.add({ id, room, op, base })
+    try {
+      await this.#queue.add({ id, room, op, base })
+    } catch (error) {
+      // The write never goes to the server, so the change must not stay in the store.
+      this.ledger.discard(id)
+      throw error
+    }
     await this.#changed()
     return id
   }
@@ -219,11 +235,13 @@ export class SyncClient {
         stop: () => {},
         release: () => {},
         records: new Map(),
-        buffer: undefined,
+        started: 0,
+        waiting: new Map(),
       }
       const stopFeed = this.connection.onFeed(room, message => {
-        if (created.buffer) created.buffer.push(...message.ops)
-        else for (const op of message.ops) this.#receiveFrom(created, op)
+        for (const held of created.waiting.values()) held.push(...message.ops)
+        if (created.waiting.size > 0) return
+        for (const op of message.ops) this.#receiveFrom(created, op)
       })
       const stopReset = this.connection.onReset(room, () => {
         void this.#track(this.#reload(room, created))
@@ -247,6 +265,7 @@ export class SyncClient {
       subscription.stop()
       this.#rooms.delete(room)
       subscription.release()
+      this.#giveHeld(subscription, [...subscription.waiting.keys()])
     }
   }
 
@@ -263,32 +282,46 @@ export class SyncClient {
   async #reload(room: string, entry: RoomSubscription): Promise<void> {
     const reload = this.#options.reload
     if (!reload || this.#stopped) return
-    const buffer: StoreOp[] = []
-    entry.buffer = buffer
+    const turn = ++entry.started
+    entry.waiting.set(turn, [])
     try {
       // A host fetch can take long, so `stop()` ends the wait, as in the drain loop.
       const result = await Promise.race([reload(room), this.#halt.then(() => undefined)])
-      if (!result || this.#stopped || this.#rooms.get(room) !== entry) return
-      const loaded = new Set<string>()
-      for (const document of result.documents) {
-        const op: StoreOp = { op: 'upsert', document }
-        for (const ref of refsOf(op)) loaded.add(keyOf(ref))
-        this.#receiveFrom(entry, op)
-      }
-      if (!result.complete) return
-      for (const [key, ref] of [...entry.records]) {
-        if (loaded.has(key) || this.#inOtherRoom(key, entry)) continue
-        this.#receiveFrom(entry, { op: 'delete', ref })
+      // The answer of a later reload, and the last unsubscribe, end the wait of this one.
+      if (result && !this.#stopped && entry.waiting.has(turn)) {
+        const older = [...entry.waiting.keys()].filter(other => other < turn)
+        this.#giveHeld(entry, older)
+        this.#applyReload(entry, result)
       }
     } catch (error) {
       // The host hook failed: the room keeps the records that it has, and the feed goes on.
       console.error(error)
     } finally {
-      // A later reset can start a new reload. Only the newest one applies the buffer.
-      if (entry.buffer === buffer) {
-        entry.buffer = undefined
-        if (!this.#stopped) for (const op of buffer) this.#receiveFrom(entry, op)
-      }
+      this.#giveHeld(entry, [turn])
+    }
+  }
+
+  /** Ends the wait of the reloads `turns`, and gives the feed ops that they held to the store. */
+  #giveHeld(entry: RoomSubscription, turns: number[]): void {
+    for (const turn of turns) {
+      const held = entry.waiting.get(turn) ?? []
+      entry.waiting.delete(turn)
+      if (!this.#stopped) for (const op of held) this.#receiveFrom(entry, op)
+    }
+  }
+
+  /** Puts the documents of a reload in the store. A complete set also removes the other records. */
+  #applyReload(entry: RoomSubscription, { documents, complete }: RoomReload): void {
+    const loaded = new Set<string>()
+    for (const document of documents) {
+      const op: StoreOp = { op: 'upsert', document }
+      for (const ref of refsOf(op)) loaded.add(keyOf(ref))
+      this.#receiveFrom(entry, op)
+    }
+    if (!complete) return
+    for (const [key, ref] of [...entry.records]) {
+      if (loaded.has(key) || this.#inOtherRoom(key, entry)) continue
+      this.#receiveFrom(entry, { op: 'delete', ref })
     }
   }
 
@@ -376,7 +409,14 @@ export class SyncClient {
       deadLetters,
       errors: [...this.ledger.errors],
     }
-    for (const listener of [...this.#listeners]) listener(this.#state)
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(this.#state)
+      } catch (error) {
+        // The other listeners and the drain loop go on.
+        console.error(error)
+      }
+    }
   }
 
   #drain(): void {
@@ -405,8 +445,12 @@ export class SyncClient {
     }
   }
 
+  get #canSend(): boolean {
+    return this.#leader && !this.#stopped && this.connection.isOpen
+  }
+
   async #sendAll(holds: Map<string, () => void>): Promise<void> {
-    while (this.#leader && !this.#stopped && this.connection.isOpen) {
+    while (this.#canSend) {
       const queued = await this.#queue.next()
       if (!queued) return
       // A write that came between the queue remap and the ack in the ledger has a temporary id.
@@ -420,26 +464,33 @@ export class SyncClient {
       } catch (error) {
         // After `stop()`, the database can close: no more queue work.
         if (this.#stopped) return
-        if (error instanceof ProtocolError) {
-          await this.#rejected(write.id, 403, [
-            { status: '403', code: error.code, detail: error.message },
-          ])
-        } else if (error instanceof NetworkError) {
-          await this.#queue.attempted(write.id)
-          // A closed connection drains again when it opens. An open one waits for the backoff.
-          // After `stop()`, no new sleep starts: `stop()` waits for this loop.
-          if (this.#stopped || !this.connection.isOpen) return
-          await this.#sleep(
-            backoffDelay(write.attempts, this.#options.backoff, this.#options.random),
-          )
-          continue
-        } else {
-          throw error
-        }
+        const next = await this.#sendFailed(write, error)
+        if (next === 'stop') return
+        if (next === 'again') continue
       }
       this.#post({ type: 'changed' })
       await this.#refresh()
     }
+  }
+
+  /**
+   * Handles a send that failed. Gives what the loop does: `done` (the write is a dead letter),
+   * `again` (after the backoff) or `stop`.
+   */
+  async #sendFailed(write: QueuedWrite, error: unknown): Promise<'done' | 'again' | 'stop'> {
+    if (error instanceof ProtocolError) {
+      await this.#rejected(write.id, 403, [
+        { status: '403', code: error.code, detail: error.message },
+      ])
+      return 'done'
+    }
+    if (!(error instanceof NetworkError)) throw error
+    await this.#queue.attempted(write.id)
+    // A closed connection drains again when it opens. An open one waits for the backoff.
+    // After `stop()`, no new sleep starts: `stop()` waits for this loop.
+    if (this.#stopped || !this.connection.isOpen) return 'stop'
+    await this.#sleep(backoffDelay(write.attempts, this.#options.backoff, this.#options.random))
+    return 'again'
   }
 
   async #send(write: QueuedWrite): Promise<void> {
