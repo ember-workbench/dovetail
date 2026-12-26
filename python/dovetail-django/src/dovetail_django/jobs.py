@@ -24,16 +24,14 @@ from __future__ import annotations
 
 import contextvars
 import functools
-import hashlib
 import inspect
-import time
 from collections.abc import Callable
 from typing import Any
 
-from asgiref.sync import sync_to_async
 from dovetail_sync.jobs import FINISHED, STATES, TYPE, Job, Tracker, room
 
 from . import state
+from ._cache import RoomResources
 
 __all__ = [
     "FINISHED",
@@ -56,7 +54,7 @@ __all__ = [
 _current: contextvars.ContextVar[Any] = contextvars.ContextVar("dovetail_job", default=None)
 
 
-class CacheJobStore:
+class CacheJobStore(RoomResources):
     """The jobs in a Django cache, so each process sees the same jobs.
 
     The list of the jobs of a room is one cache entry, and the store reads and writes it in two
@@ -66,57 +64,15 @@ class CacheJobStore:
     ``expires_in``: the seconds that a job with no end stays in the cache.
     """
 
+    entry = "job"
+    one_prefix = "dovetail:job:"
+    room_prefix = "dovetail:jobs:"
+
     def __init__(self, cache: Any = None, *, expires_in: int = 86_400) -> None:
-        if cache is None:
-            from django.core.cache import caches
-
-            from .conf import options
-
-            cache = caches[options().get("CACHE", "default")]
-        self._cache = cache
-        self._expires_in = expires_in
+        super().__init__(cache, expires_in)
 
     async def save(self, job: dict[str, Any], rooms: list[str], expires_at: float | None) -> None:
-        await sync_to_async(self._save, thread_sensitive=False)(job, rooms, expires_at)
-
-    async def load(self, id: str) -> tuple[dict[str, Any], list[str]] | None:
-        entry = await sync_to_async(self._cache.get, thread_sensitive=False)(self._key(id))
-        return (entry["job"], entry["rooms"]) if entry else None
-
-    async def list(self, room: str, now: float) -> list[dict[str, Any]]:
-        return await sync_to_async(self._list, thread_sensitive=False)(room, now)
-
-    def _save(self, job: dict[str, Any], rooms: list[str], expires_at: float | None) -> None:
-        life = self._expires_in if expires_at is None else max(expires_at - time.time(), 1)
-        entry = {"job": job, "rooms": rooms, "expires_at": expires_at}
-        self._cache.set(self._key(job["id"]), entry, life)
-        for name in rooms:
-            ids = self._cache.get(self._index(name)) or []
-            if job["id"] not in ids:
-                self._cache.set(self._index(name), [*ids, job["id"]], self._expires_in)
-
-    def _list(self, room: str, now: float) -> list[dict[str, Any]]:
-        ids = self._cache.get(self._index(room)) or []
-        entries = self._cache.get_many([self._key(id) for id in ids]) if ids else {}
-        live = []
-        for id in ids:
-            entry = entries.get(self._key(id))
-            if entry is None:
-                continue
-            if entry["expires_at"] is not None and entry["expires_at"] <= now:
-                self._cache.delete(self._key(id))
-                continue
-            live.append(id)
-        if len(live) < len(ids):
-            self._cache.set(self._index(room), live, self._expires_in)
-        return [entries[self._key(id)]["job"] for id in live]
-
-    def _key(self, id: str) -> str:
-        return f"dovetail:job:{hashlib.sha256(id.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}"
-
-    def _index(self, room: str) -> str:
-        # A room name can have characters that a cache refuses.
-        return f"dovetail:jobs:{hashlib.sha256(room.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}"
+        await super().save(job, rooms, expires_at)
 
 
 def tracker() -> Tracker:
@@ -127,11 +83,10 @@ def tracker() -> Tracker:
     """
     built = state.built()
     if "jobs" not in built:
-        from .conf import _object, options
+        from .conf import _module
 
-        given = {key.lower(): value for key, value in (options().get("JOBS") or {}).items()}
-        store = _object(given.pop("store", None)) or CacheJobStore()
-        built["jobs"] = Tracker(state.module_server(), store=store, **given)
+        arguments, given = _module("JOBS", CacheJobStore)
+        built["jobs"] = Tracker(state.module_server(), **arguments, **given)
     return built["jobs"]
 
 
@@ -208,6 +163,7 @@ def current() -> Any:
     return _current.get()
 
 
+# skillsaw-exempt CQ-PARAM: a public decorator, and each parameter is a keyword option of the jobs
 def tracked(
     function: Any = None,
     *,

@@ -20,13 +20,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import datetime
 import json
 import time
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from typing import Any
 
+from ._shared import Answer, answer, iso, refuse, room_names, text_of
+from ._tracing import Tracing
 from .server import call, user_id_of
 
 TYPE = "ai-response"
@@ -35,9 +36,6 @@ ACTIONS = ("cancel",)
 MAX_BODY = 4096
 
 Resource = dict[str, Any]
-
-_TITLES = {400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 404: "Not found"}
-_TITLES.update({405: "Method not allowed", 413: "Content too large"})
 
 
 class Cancelled(Exception):
@@ -124,27 +122,32 @@ class Response:
                 raise Cancelled
             if self.finished or not text:
                 return
-            attributes = self._attributes
-            taken = text[: max(self._owner.max_length - len(attributes["text"]), 0)]
-            attributes["text"] += taken
-            self._waiting += taken
-            if len(taken) < len(text):
-                attributes["stopReason"] = "max_length"
+            if not self._add(text):
+                self._attributes["stopReason"] = "max_length"
                 await self._close("done")
                 raise Cancelled("The response is too long")
             now = self._owner.time()
             # A clock in seconds has a small error at this size: a microsecond is the tolerance.
-            if self._sent_at is not None and now - self._sent_at < self._owner.throttle - 1e-6:
-                return
-            # Sends the text that waits. Another process can ask to cancel: this process sees
-            # it here.
-            self._sent_at = now
-            attributes["seq"] += 1
-            delta, self._waiting = self._waiting, ""
-            await self._owner.publish(self.resource, self._rooms, delta)
-            if await self._owner.cancel_asked(self.id):
-                await self._close("cancelled")
-                raise Cancelled
+            if self._sent_at is None or now - self._sent_at >= self._owner.throttle - 1e-6:
+                self._sent_at = now
+                await self._send()
+
+    def _add(self, text: str) -> bool:
+        """Adds the part of ``text`` that has a place. False when that is not the whole text."""
+        attributes = self._attributes
+        taken = text[: max(self._owner.max_length - len(attributes["text"]), 0)]
+        attributes["text"] += taken
+        self._waiting += taken
+        return len(taken) == len(text)
+
+    async def _send(self) -> None:
+        """Sends the text that waits. Another process can ask to cancel: this process sees it here."""
+        self._attributes["seq"] += 1
+        delta, self._waiting = self._waiting, ""
+        await self._owner.publish(self.resource, self._rooms, delta)
+        if await self._owner.cancel_asked(self.id):
+            await self._close("cancelled")
+            raise Cancelled
 
     async def finish(self, *, stop_reason: str | None = None, usage: dict[str, Any] | None = None) -> None:
         """The model is done. ``usage`` has ``input_tokens`` and ``output_tokens``."""
@@ -198,6 +201,7 @@ class Responses:
     ``opentelemetry`` package, when the app has it; None for no traces).
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the responses
     def __init__(
         self,
         server: Any,
@@ -221,10 +225,11 @@ class Responses:
         self._make_id = id or (lambda: str(uuid.uuid4()))
         self._can_cancel = can_cancel
         self._provider = provider
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._tracing = Tracing(otel)
         self._open: dict[str, Response] = {}
         self._stop = server.snapshot(self._snapshot)
 
+    # skillsaw-exempt CQ-PARAM: a public method, and each parameter is a keyword option of a response
     async def start(
         self,
         *,
@@ -242,9 +247,7 @@ class Responses:
         ``metadata``: data of your app, which each member of the room reads.
         """
         id = str(id or self.new_id())
-        names = (
-            [room(id)] if rooms is None else [rooms] if isinstance(rooms, str) else [str(r) for r in rooms]
-        )
+        names = room_names(rooms, lambda: [room(id)])
         asked = None if requester is None else {"type": "user", "id": user_id_of(requester)}
         resource: Resource = {
             "type": TYPE,
@@ -261,7 +264,7 @@ class Responses:
                 "stopReason": None,
                 "usage": None,
                 "metadata": json.loads(json.dumps(metadata or {})),
-                "traceparent": traceparent or self._active_trace(),
+                "traceparent": traceparent or self._tracing.active(),
             },
             "relationships": {"requester": {"data": asked}},
         }
@@ -330,35 +333,13 @@ class Responses:
             return True
         return self._can_cancel is not None and (await call(self._can_cancel, user, response)) is True
 
-    async def handle(self, method: str, authorization: str, body: bytes) -> tuple[int, dict[str, Any]]:
+    async def handle(self, method: str, authorization: str, body: bytes) -> Answer:
         """One request of the HTTP endpoint. Gives the status and the JSON:API body.
 
         ``POST`` with ``{"action": "cancel", "id": ...}`` and ``Authorization: Bearer <token>``.
         """
-        if method != "POST":
-            return _refuse(405)
-        token = authorization[7:] if authorization.startswith("Bearer ") else None
-        user = await self.server.authenticate(token)
-        if user is None:
-            return _refuse(401)
-        if len(body) > MAX_BODY:
-            return _refuse(413)
-        try:
-            asked = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            return _refuse(400)
-        if not isinstance(asked, dict) or asked.get("action") not in ACTIONS:
-            return _refuse(400)
-        id = asked.get("id")
-        if not isinstance(id, str) or not id:
-            return _refuse(400)
-        response = await self.get(id)
-        if response is None:
-            return _refuse(404)
-        if not await self.can_cancel(user, response):
-            return _refuse(403)
-        await self.cancel(id)
-        return 200, {"data": await self.get(id) or response}
+        request = (method, authorization, body)
+        return await answer(self.server, request, self._answer, actions=ACTIONS, most=MAX_BODY)
 
     def stop(self) -> None:
         """Removes the snapshot provider."""
@@ -371,8 +352,7 @@ class Responses:
     # For the responses.
 
     def timestamp(self) -> str:
-        at = datetime.datetime.fromtimestamp(self.time(), datetime.UTC)
-        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return iso(self.time())
 
     async def cancel_asked(self, id: str) -> bool:
         return bool(await call(self._store.cancelled, id))
@@ -391,6 +371,18 @@ class Responses:
         for name in rooms:
             await self.server.publish(name, {"data": copy.deepcopy(sent)})
 
+    async def _answer(self, user: Any, asked: dict[str, Any]) -> Answer:
+        id = text_of(asked, "id")
+        if id is None:
+            return refuse(400)
+        response = await self.get(id)
+        if response is None:
+            return refuse(404)
+        if not await self.can_cancel(user, response):
+            return refuse(403)
+        await self.cancel(id)
+        return 200, {"data": await self.get(id) or response}
+
     async def _snapshot(self, name: str, user: Any) -> list[dict[str, Any]]:
         return [{"data": found} for found in await call(self._store.list, name, self.time())]
 
@@ -401,51 +393,28 @@ class Responses:
         The block gets a function for the end: it puts the state and the numbers on the span.
         The span never has the text of the response.
         """
-        if not self._otel:
+        if not self._tracing.otel:
             yield lambda attributes: None
             return
         model = init.get("model")
-        given = init.pop("traceparent", None)
-        context = self._otel.propagate.extract({"traceparent": given}) if given else None
+        parent = self._tracing.parent(init.pop("traceparent", None))
         attributes = {"gen_ai.operation.name": "chat", "dovetail.ai.id": id}
         if self._provider:
             attributes["gen_ai.provider.name"] = self._provider
         if model:
             attributes["gen_ai.request.model"] = str(model)
-        tracer = self._otel.trace.get_tracer("dovetail")
         name = f"chat {model}" if model else "chat"
-        # The span records an error that goes through it, and sets its status.
-        with tracer.start_as_current_span(name, context=context, attributes=attributes) as span:
-
-            def describe(final: dict[str, Any]) -> None:
-                span.set_attribute("dovetail.ai.state", final["state"])
-                if final["stopReason"]:
-                    span.set_attribute("gen_ai.response.finish_reasons", [final["stopReason"]])
-                usage = final["usage"] or {}
-                if usage.get("inputTokens") is not None:
-                    span.set_attribute("gen_ai.usage.input_tokens", usage["inputTokens"])
-                if usage.get("outputTokens") is not None:
-                    span.set_attribute("gen_ai.usage.output_tokens", usage["outputTokens"])
-
-            yield describe
-
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
+        with self._tracing.span(name, attributes, **parent) as span:
+            yield lambda final: _describe(span, final)
 
 
-def _refuse(status: int) -> tuple[int, dict[str, Any]]:
-    return status, {"errors": [{"status": str(status), "title": _TITLES[status]}]}
-
-
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate, trace
-    except ImportError:
-        return None
-    import types
-
-    return types.SimpleNamespace(propagate=propagate, trace=trace)
+def _describe(span: Any, final: dict[str, Any]) -> None:
+    """Puts the state and the numbers of a response on its span."""
+    usage = final["usage"] or {}
+    span.set_attribute("dovetail.ai.state", final["state"])
+    if final["stopReason"]:
+        span.set_attribute("gen_ai.response.finish_reasons", [final["stopReason"]])
+    if usage.get("inputTokens") is not None:
+        span.set_attribute("gen_ai.usage.input_tokens", usage["inputTokens"])
+    if usage.get("outputTokens") is not None:
+        span.set_attribute("gen_ai.usage.output_tokens", usage["outputTokens"])

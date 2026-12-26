@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import datetime
 import math
 import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from ._shared import iso, room_names
 from .server import call
 
 TYPE = "tile"
@@ -80,6 +80,7 @@ class Board:
     ``dovetail.tile.value``.
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the board
     def __init__(
         self,
         server: Any,
@@ -103,6 +104,7 @@ class Board:
         self._stopped = False
         self._stop = server.snapshot(self._snapshot)
 
+    # skillsaw-exempt CQ-PARAM: a public method, and the parameters are the fields of a tile
     async def set(
         self,
         id: Any,
@@ -127,40 +129,22 @@ class Board:
         id = str(id)
         _check(value, status)
         found = await call(self._store.load, id)
-        tile, known = found if found else (None, None)
-        if rooms is not None:
-            names = [rooms] if isinstance(rooms, str) else [str(name) for name in rooms]
-        elif dashboard is not None:
-            names = [room(dashboard)]
-        else:
-            names = list(known or [])
-        if not names:
-            raise ValueError("dovetail: a new tile needs a dashboard or rooms")
-        before = tile["attributes"] if tile else {}
-        label = str(label if label is not None else before.get("label") or "")
-        if not label:
-            raise ValueError("dovetail: a new tile needs a label")
-        series = list(before.get("series") or [])
-        if _number(value) and sample:
-            series.append(value)
-
-        def pick(given: Any, name: str) -> Any:
-            return before.get(name) if given is KEEP else given
-
-        at = datetime.datetime.fromtimestamp(self._clock(), datetime.UTC)
+        old, known = found or ({"attributes": {}}, [])
+        before = old["attributes"]
+        names = _names(rooms, dashboard, known)
         tile = {
             "type": TYPE,
             "id": id,
             "attributes": {
-                "label": label,
-                "value": pick(value, "value"),
-                "unit": pick(unit, "unit"),
-                "description": pick(description, "description"),
-                "previous": pick(previous, "previous"),
-                "series": series[-self._max_series :] if self._max_series else [],
-                "status": pick(status, "status"),
-                "position": position if position is not None else before.get("position", 0),
-                "updatedAt": at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "label": _label(label, before),
+                "value": _pick(value, before, "value"),
+                "unit": _pick(unit, before, "unit"),
+                "description": _pick(description, before, "description"),
+                "previous": _pick(previous, before, "previous"),
+                "series": self._series(before, value if sample else KEEP),
+                "status": _pick(status, before, "status"),
+                "position": before.get("position", 0) if position is None else position,
+                "updatedAt": iso(self._clock()),
             },
         }
         await call(self._store.save, tile, names)
@@ -218,6 +202,11 @@ class Board:
         self._sent.clear()
         self._stop()
 
+    def _series(self, before: dict[str, Any], value: Any) -> list[Any]:
+        """The points of a tile, with ``value`` as the last one when it is a number."""
+        series = [*(before.get("series") or []), *([value] if _number(value) else [])]
+        return series[-self._max_series :] if self._max_series else []
+
     async def _publish_later(self, tile: dict[str, Any], rooms: list[str]) -> None:
         """At most one message of a tile in each interval, and the last value at its end."""
         id = tile["id"]
@@ -261,13 +250,32 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _names(rooms: str | Iterable[str] | None, dashboard: Any, known: list[str]) -> list[str]:
+    """The rooms of a tile: the ones of the call, or the ones that the tile has."""
+    names = room_names(rooms, lambda: list(known) if dashboard is None else [room(dashboard)])
+    if not names:
+        raise ValueError("dovetail: a new tile needs a dashboard or rooms")
+    return names
+
+
+def _pick(given: Any, before: dict[str, Any], name: str) -> Any:
+    """The value that a call gives for an attribute, or the value that the tile has."""
+    return before.get(name) if given is KEEP else given
+
+
+def _label(given: str | None, before: dict[str, Any]) -> str:
+    label = str(given if given is not None else before.get("label") or "")
+    if not label:
+        raise ValueError("dovetail: a new tile needs a label")
+    return label
+
+
 def _check(value: Any, status: Any) -> None:
-    good = (
-        value is KEEP or value is None or isinstance(value, str) or (_number(value) and math.isfinite(value))
-    )
+    keeps = value is KEEP or value is None
+    good = math.isfinite(value) if _number(value) else keeps or isinstance(value, str)
     if not good:
         raise ValueError("dovetail: the value of a tile is a finite number, a text or None")
-    if status is not KEEP and status is not None and status not in STATUSES:
+    if status not in (KEEP, None, *STATUSES):
         raise ValueError(f"dovetail: the status of a tile is one of {', '.join(STATUSES)}")
 
 

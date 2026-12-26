@@ -98,16 +98,11 @@ def board() -> Board:
     """
     built = state.built()
     if "comments" not in built:
-        from .conf import _load, _object, options
+        from .conf import _load, _module
 
-        given = {key.lower(): value for key, value in (options().get("COMMENTS") or {}).items()}
-        store = _object(given.pop("store", None)) or ModelCommentStore()
-        arguments: dict[str, Any] = {}
-        for setting, argument in (("moderate", "can_moderate"), ("author_name", "author_name")):
-            hook = given.pop(setting, None)
-            if hook is not None:
-                arguments[argument] = _load(hook) if isinstance(hook, str) else hook
-        built["comments"] = Board(state.module_server(), store=store, **arguments, **given)
+        hooks = {"moderate": ("can_moderate", _load), "author_name": ("author_name", _load)}
+        arguments, given = _module("COMMENTS", ModelCommentStore, hooks)
+        built["comments"] = Board(state.module_server(), **arguments, **given)
     return built["comments"]
 
 

@@ -28,6 +28,7 @@ from asgiref.sync import sync_to_async
 from dovetail_sync.locks import ACTIONS, TYPE, Keeper, expires, holder_of, is_live, lock_id, room
 
 from . import state
+from ._cache import cache_of
 from .broadcast import identifier
 
 __all__ = [
@@ -86,13 +87,7 @@ class CacheLockStore:
     """
 
     def __init__(self, cache: Any = None) -> None:
-        if cache is None:
-            from django.core.cache import caches
-
-            from .conf import options
-
-            cache = caches[options().get("CACHE", "default")]
-        self._cache = cache
+        self._cache = cache_of(cache)
 
     async def take(self, lock: Lock, now: float, force: bool) -> Lock:
         return await sync_to_async(self._take, thread_sensitive=False)(lock, now, force)
@@ -152,16 +147,11 @@ def keeper() -> Keeper:
     """
     built = state.built()
     if "locks" not in built:
-        from .conf import _load, _object, options
+        from .conf import _load, _module
 
-        given = {key.lower(): value for key, value in (options().get("LOCKS") or {}).items()}
-        store = _object(given.pop("store", None)) or CacheLockStore()
-        arguments: dict[str, Any] = {}
-        for setting, argument in (("take_over", "can_take_over"), ("holder_name", "holder_name")):
-            hook = given.pop(setting, None)
-            if hook is not None:
-                arguments[argument] = _load(hook) if isinstance(hook, str) else hook
-        built["locks"] = Keeper(state.module_server(), store=store, **arguments, **given)
+        hooks = {"take_over": ("can_take_over", _load), "holder_name": ("holder_name", _load)}
+        arguments, given = _module("LOCKS", CacheLockStore, hooks)
+        built["locks"] = Keeper(state.module_server(), **arguments, **given)
     return built["locks"]
 
 

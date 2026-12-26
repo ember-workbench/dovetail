@@ -14,16 +14,15 @@ agent can join. A client writes with an HTTP request (the ``/support`` route of
 
 from __future__ import annotations
 
-import contextlib
 import copy
-import datetime
-import json
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from . import protocol
+from ._shared import Answer, answer, iso, refuse, text_of
+from ._tracing import Tracing
 from .server import call, user_id_of
 
 CONVERSATION_TYPE = "support-conversation"
@@ -51,7 +50,6 @@ Message = dict[str, Any]
 
 _PREFIX = "support:"
 _NOT_FOUND = "There is no such conversation"
-_TITLES = {400: "Bad request", 401: "Unauthorized", 405: "Method not allowed", 413: "Content too large"}
 #: The default of ``assign``: the agent that asks gets the conversation.
 SELF: Any = object()
 
@@ -149,6 +147,7 @@ class Desk:
     coroutine functions.
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the desk
     def __init__(
         self,
         server: Any,
@@ -174,7 +173,7 @@ class Desk:
         self._name_of = name_of or _name_of
         self._on_message = on_message
         self._on_error = on_error
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._tracing = Tracing(otel)
         self._stops = [server.guard(self._guard), server.snapshot(self._snapshot)]
 
     async def start(self, *, customer: Any, body: str, subject: str | None = None) -> dict[str, Any]:
@@ -190,32 +189,7 @@ class Desk:
         with self._span("start", id) as set_role:
             set_role("customer")
             text = self._body(body)
-            conversation: Conversation = (
-                found
-                if is_open
-                else {
-                    "type": CONVERSATION_TYPE,
-                    "id": id,
-                    "attributes": {
-                        "subject": self._subject(subject),
-                        "state": "open",
-                        "customerName": self._name_of(customer),
-                        "assigneeName": None,
-                        "lastMessage": None,
-                        "lastMessageAt": None,
-                        "waitingOn": "agent",
-                        "customerUnread": 0,
-                        "agentUnread": 0,
-                        "createdAt": self._now(),
-                        "closedAt": None,
-                        "traceparent": self._active_trace(),
-                    },
-                    "relationships": {
-                        "customer": {"data": {"type": "user", "id": customer_id}},
-                        "assignee": {"data": None},
-                    },
-                }
-            )
+            conversation = found if is_open else self._new_conversation(id, customer, subject)
             message = await self._say(conversation, customer, "customer", text)
             return {"conversation": conversation, "message": message}
 
@@ -248,17 +222,10 @@ class Desk:
             to = agent if assignee is SELF else assignee
             if to is not None and not await self._agent(to):
                 raise SupportError(422, "The user is not an agent")
-            to_id = None if to is None else user_id_of(to)
-            now = conversation["relationships"]["assignee"]["data"]
-            if (now["id"] if now else None) == to_id:
-                return conversation
-            conversation["relationships"]["assignee"]["data"] = (
-                {"type": "user", "id": to_id} if to_id else None
-            )
-            conversation["attributes"]["assigneeName"] = None if to is None else self._name_of(to)
-            await self._put_conversation(conversation)
-            if to is not None:
-                await self._put_message(conversation, to, "system", "", "assigned")
+            if self._give(conversation, to):
+                await self._put_conversation(conversation)
+                if to is not None:
+                    await self._put_message(conversation, to, "system", "", "assigned")
             return conversation
 
     async def read(self, id: str, user: Any) -> Conversation:
@@ -280,7 +247,7 @@ class Desk:
         """The last messages of a conversation, the oldest first."""
         return list(await call(self._store.messages, id, self.history))
 
-    async def handle(self, method: str, authorization: str, body: bytes) -> tuple[int, dict[str, Any]]:
+    async def handle(self, method: str, authorization: str, body: bytes) -> Answer:
         """One request of the HTTP endpoint. Gives the status and the JSON:API body.
 
         ``POST`` with ``{"action", ...}`` and ``Authorization: Bearer <token>``. ``start`` takes
@@ -288,61 +255,47 @@ class Desk:
         ``close``, ``reopen``, ``read`` and ``assign`` take ``conversationId``; ``assign`` gives
         the conversation to the agent that asks, or to no agent with ``"assignee": null``.
         """
-        if method != "POST":
-            return _refuse(405)
-        token = authorization[7:] if authorization.startswith("Bearer ") else None
-        user = await self.server.authenticate(token)
-        if user is None:
-            return _refuse(401)
-        if len(body) > MAX_REQUEST:
-            return _refuse(413)
-        try:
-            asked = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            return _refuse(400)
-        if not isinstance(asked, dict):
-            return _refuse(400)
-        action = asked.get("action")
-        if not isinstance(action, str) or action not in ACTIONS:
-            return _refuse(400)
-        try:
-            return await self._handle(action, user, asked)
-        except SupportError as error:
-            return _refuse(error.status, str(error))
+        request = (method, authorization, body)
+        return await answer(self.server, request, self._answer, actions=ACTIONS, most=MAX_REQUEST)
 
     def stop(self) -> None:
         """Removes the room guard and the snapshot provider."""
         for stop in self._stops:
             stop()
 
-    async def _handle(self, action: str, user: Any, asked: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        body, id = asked.get("body"), asked.get("conversationId")
-        if action == "start":
-            subject = asked.get("subject")
-            # A subject that is null is not valid: only a subject that is not there is.
-            if not isinstance(body, str) or ("subject" in asked and not isinstance(subject, str)):
-                return _refuse(400)
-            started = await self.start(customer=user, body=body, subject=subject)
-            return 200, {"data": started["conversation"], "included": [started["message"]]}
-        if not isinstance(id, str) or not id:
-            return _refuse(400)
+    async def _answer(self, user: Any, asked: dict[str, Any]) -> Answer:
+        work = self._answer_start if asked["action"] == "start" else self._answer_known
+        try:
+            return await work(user, asked)
+        except SupportError as error:
+            return refuse(error.status, str(error))
+
+    async def _answer_start(self, user: Any, asked: dict[str, Any]) -> Answer:
+        body, subject = asked.get("body"), asked.get("subject")
+        # A subject that is null is not valid: only a subject that is not there is.
+        if not isinstance(body, str) or ("subject" in asked and not isinstance(subject, str)):
+            return refuse(400)
+        started = await self.start(customer=user, body=body, subject=subject)
+        return 200, {"data": started["conversation"], "included": [started["message"]]}
+
+    async def _answer_known(self, user: Any, asked: dict[str, Any]) -> Answer:
+        """An action on a conversation that is there."""
+        action, id, body = asked["action"], text_of(asked, "conversationId"), asked.get("body")
+        if id is None:
+            return refuse(400)
         if action == "send":
             if not isinstance(body, str):
-                return _refuse(400)
+                return refuse(400)
             return 200, {"data": await self.send(conversation_id=id, author=user, body=body)}
         if action == "assign":
             if asked.get("assignee") is not None:
-                return _refuse(400)
+                return refuse(400)
             return 200, {"data": await self.assign(id, user, None if "assignee" in asked else user)}
-        if action == "close":
-            return 200, {"data": await self.close(id, user)}
-        if action == "reopen":
-            return 200, {"data": await self.reopen(id, user)}
-        return 200, {"data": await self.read(id, user)}
+        change = {"close": self.close, "reopen": self.reopen, "read": self.read}[action]
+        return 200, {"data": await change(id, user)}
 
     def _now(self) -> str:
-        at = datetime.datetime.fromtimestamp(self._clock(), datetime.UTC)
-        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return iso(self._clock())
 
     def _body(self, text: str) -> str:
         body = str(text).strip()
@@ -357,6 +310,30 @@ class Desk:
         if len(subject) > MAX_SUBJECT:
             raise SupportError(422, f"The subject has more than {MAX_SUBJECT} characters")
         return subject or None
+
+    def _new_conversation(self, id: str, customer: Any, subject: str | None) -> Conversation:
+        return {
+            "type": CONVERSATION_TYPE,
+            "id": id,
+            "attributes": {
+                "subject": self._subject(subject),
+                "state": "open",
+                "customerName": self._name_of(customer),
+                "assigneeName": None,
+                "lastMessage": None,
+                "lastMessageAt": None,
+                "waitingOn": "agent",
+                "customerUnread": 0,
+                "agentUnread": 0,
+                "createdAt": self._now(),
+                "closedAt": None,
+                "traceparent": self._tracing.active(),
+            },
+            "relationships": {
+                "customer": {"data": {"type": "user", "id": user_id_of(customer)}},
+                "assignee": {"data": None},
+            },
+        }
 
     async def _agent(self, user: Any) -> bool:
         if user is None or self._is_agent is None:
@@ -373,17 +350,29 @@ class Desk:
         if name == INBOX_ROOM:
             found = list(await call(self._store.inbox, self.inbox_size))
             return [{"data": found}] if found else None
-        conversation = None
-        if is_support_room(name):
-            conversation = await call(self._store.conversation, name[len(_PREFIX) :])
-        elif (
-            user is not None and protocol.is_user_room(name) and name == protocol.user_room(user_id_of(user))
-        ):
-            conversation = await call(self._store.latest, user_id_of(user))
+        conversation = await self._conversation_of(name, user)
         if conversation is None:
             return None
         messages = await call(self._store.messages, conversation["id"], self.history)
         return [{"data": [conversation, *messages]}]
+
+    def _give(self, conversation: Conversation, to: Any) -> bool:
+        """Makes ``to`` the assignee, or nobody for None. False when that is the assignee now."""
+        id = None if to is None else user_id_of(to)
+        assignee = conversation["relationships"]["assignee"]
+        if (assignee["data"] or {}).get("id") == id:
+            return False
+        assignee["data"] = {"type": "user", "id": id} if id else None
+        conversation["attributes"]["assigneeName"] = None if to is None else self._name_of(to)
+        return True
+
+    async def _conversation_of(self, name: str, user: Any) -> Conversation | None:
+        """The conversation of a room: the one of an agent room, or the newest one of the user."""
+        if is_support_room(name):
+            return await call(self._store.conversation, name[len(_PREFIX) :])
+        if user is not None and protocol.is_user_room(name) and name == protocol.user_room(user_id_of(user)):
+            return await call(self._store.latest, user_id_of(user))
+        return None
 
     async def _found(self, id: str, user: Any, set_role: Callable[[str], None]) -> tuple[Conversation, str]:
         """The conversation, and the side of the user in it. A user of no side gets "not found"."""
@@ -418,7 +407,7 @@ class Desk:
                 "event": event,
                 "authorName": self._name_of(author),
                 "createdAt": self._now(),
-                "traceparent": self._active_trace(),
+                "traceparent": self._tracing.active(),
             },
             "relationships": {
                 "author": {"data": {"type": "user", "id": user_id_of(author)}},
@@ -450,12 +439,16 @@ class Desk:
         await self._put_conversation(conversation)
         message = await self._put_message(conversation, author, role, body)
         if self._on_message:
-            try:
-                await call(self._on_message, message, conversation)
-            except Exception as error:
-                if self._on_error:
-                    await call(self._on_error, error)
+            await self._tell(message, conversation)
         return message
+
+    async def _tell(self, message: Message, conversation: Conversation) -> None:
+        """Calls ``on_message``. An error of it goes to ``on_error``, and the message stays."""
+        try:
+            await call(self._on_message, message, conversation)
+        except Exception as error:
+            if self._on_error:
+                await call(self._on_error, error)
 
     async def _set_state(self, action: str, id: str, user: Any) -> Conversation:
         with self._span(action, id) as set_role:
@@ -471,25 +464,14 @@ class Desk:
             await self._put_message(conversation, user, "system", "", "closed" if closed else "reopened")
             return conversation
 
-    @contextlib.contextmanager
-    def _span(self, action: str, id: str) -> Iterator[Callable[[str], None]]:
-        """A span for an action. A span has ids and a role only, and never the text of a message."""
-        if not self._otel:
-            yield lambda role: None
-            return
-        tracer = self._otel.trace.get_tracer("dovetail")
-        # The span records an error that goes through it, and sets its status.
-        with tracer.start_as_current_span(
-            f"support {action}", attributes={"dovetail.support.conversation": id}
-        ) as span:
-            yield lambda role: span.set_attribute("dovetail.support.role", role)
+    def _span(self, action: str, id: str) -> Any:
+        """A span for an action. A span has ids and a role only, and never the text of a message.
 
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
+        The block gives the role of the user to the function that it gets.
+        """
+        return self._tracing.outcome_span(
+            f"support {action}", {"dovetail.support.conversation": id}, "dovetail.support.role"
+        )
 
 
 def _customer_of(conversation: Conversation) -> str:
@@ -503,17 +485,3 @@ def _time_of(conversation: Conversation) -> str:
 def _name_of(user: Any) -> str | None:
     name = user.get("name") if isinstance(user, dict) else getattr(user, "name", None)
     return name if isinstance(name, str) else None
-
-
-def _refuse(status: int, title: str | None = None) -> tuple[int, dict[str, Any]]:
-    return status, {"errors": [{"status": str(status), "title": title or _TITLES[status]}]}
-
-
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate, trace
-    except ImportError:
-        return None
-    import types
-
-    return types.SimpleNamespace(propagate=propagate, trace=trace)

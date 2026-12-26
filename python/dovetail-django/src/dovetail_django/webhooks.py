@@ -147,41 +147,53 @@ def hub() -> Webhooks:
     """
     built = state.built()
     if "webhooks" not in built:
-        from .conf import _hook, _load, _object, options
-
-        given = {key.lower(): value for key, value in (options().get("WEBHOOKS") or {}).items()}
-        sources = given.pop("sources", None) or {}
-        endpoints = given.pop("endpoints", None) or {}
-        scheduler = given.pop("scheduler", None)
-        arguments: dict[str, Any] = {"store": _object(given.pop("store", None)) or ModelWebhookStore()}
-        for setting, argument in (("manage", "can_manage"), ("endpoint", "endpoints")):
-            hook = given.pop(setting, None)
-            if hook is not None:
-                arguments[argument] = _hook(hook)
-        for setting in ("allow_url", "http"):
-            if given.get(setting) is not None:
-                arguments[setting] = _hook(given.pop(setting))
-        if scheduler is None:
-            # The worker reads the store, so there is nothing to plan.
-            arguments["scheduler"] = lambda id, at: None
-        elif scheduler != "loop":
-            arguments["scheduler"] = _hook(scheduler)
-        made = Webhooks(state.module_server(), **arguments, **given)
-        for name, source in sources.items():
-            verify = source.get("VERIFY", "standard")
-            if isinstance(verify, str) and "." not in verify:
-                if verify not in _VERIFIERS:
-                    made.stop()
-                    raise ImproperlyConfigured(
-                        f"settings.DOVETAIL: the VERIFY of the webhook source '{name}' is not known. "
-                        f"Use one of: {', '.join(sorted(_VERIFIERS))}, or a function."
-                    )
-                verify = _VERIFIERS[verify](source["SECRET"])
-            made.source(name, verify=_load(verify), handle=_hook(source["HANDLE"]))
-        for name, endpoint in endpoints.items():
-            made.endpoint(name, url=endpoint["URL"], secret=endpoint["SECRET"])
-        built["webhooks"] = made
+        built["webhooks"] = _make()
     return built["webhooks"]
+
+
+def _make() -> Webhooks:
+    from .conf import _hook, _module
+
+    hooks = {"manage": ("can_manage", _hook), "endpoint": ("endpoints", _hook)}
+    arguments, given = _module("WEBHOOKS", ModelWebhookStore, hooks)
+    sources = given.pop("sources", None) or {}
+    endpoints = given.pop("endpoints", None) or {}
+    arguments.update(_scheduler(given.pop("scheduler", None)))
+    for setting in ("allow_url", "http"):
+        # A None goes on to ``Webhooks``. It does not mean the default: each attempt then fails.
+        if given.get(setting) is not None:
+            arguments[setting] = _hook(given.pop(setting))
+    made = Webhooks(state.module_server(), **arguments, **given)
+    for name, source in sources.items():
+        _add_source(made, name, source)
+    for name, endpoint in endpoints.items():
+        made.endpoint(name, url=endpoint["URL"], secret=endpoint["SECRET"])
+    return made
+
+
+def _scheduler(value: Any) -> dict[str, Any]:
+    """The scheduler argument for the setting ``SCHEDULER``. No argument for ``"loop"``."""
+    from .conf import _hook
+
+    if value == "loop":
+        return {}
+    # The worker reads the store, so there is nothing to plan.
+    return {"scheduler": (lambda id, at: None) if value is None else _hook(value)}
+
+
+def _add_source(made: Webhooks, name: str, source: dict[str, Any]) -> None:
+    from .conf import _hook, _load
+
+    verify = source.get("VERIFY", "standard")
+    if isinstance(verify, str) and "." not in verify:
+        if verify not in _VERIFIERS:
+            made.stop()
+            raise ImproperlyConfigured(
+                f"settings.DOVETAIL: the VERIFY of the webhook source '{name}' is not known. "
+                f"Use one of: {', '.join(sorted(_VERIFIERS))}, or a function."
+            )
+        verify = _VERIFIERS[verify](source["SECRET"])
+    made.source(name, verify=_load(verify), handle=_hook(source["HANDLE"]))
 
 
 class ModelWebhookStore:
@@ -199,6 +211,7 @@ class ModelWebhookStore:
             setattr(self, name, sync_to_async(getattr(rows, name), thread_sensitive=True))
 
 
+# skillsaw-exempt CQ-PARAM: a public function, and the parameters are the fields of a delivery
 async def asend(
     endpoint: str,
     *,

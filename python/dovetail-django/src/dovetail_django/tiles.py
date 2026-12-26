@@ -18,7 +18,6 @@ Each has a twin for async code: ``aset``, ``aincrement``, ``aremove``, ``aget``,
 
 from __future__ import annotations
 
-import hashlib
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -27,6 +26,7 @@ from asgiref.sync import sync_to_async
 from dovetail_sync.tiles import MAX_SERIES, STATUSES, TYPE, Board, room
 
 from . import state
+from ._cache import cache_of, digest
 
 __all__ = [
     "MAX_SERIES",
@@ -64,13 +64,7 @@ class CacheTileStore:
     """
 
     def __init__(self, cache: Any = None, *, expires_in: int = 604_800) -> None:
-        if cache is None:
-            from django.core.cache import caches
-
-            from .conf import options
-
-            cache = caches[options().get("CACHE", "default")]
-        self._cache = cache
+        self._cache = cache_of(cache)
         self._expires_in = expires_in
 
     async def save(self, tile: dict[str, Any], rooms: _list[str]) -> None:
@@ -104,11 +98,10 @@ class CacheTileStore:
         return [entries[self._key(id)]["tile"] for id in live]
 
     def _key(self, id: str) -> str:
-        return f"dovetail:tile:{hashlib.sha256(id.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}"
+        return f"dovetail:tile:{digest(id)}"
 
     def _index(self, room: str) -> str:
-        # A room name can have characters that a cache refuses.
-        return f"dovetail:tiles:{hashlib.sha256(room.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}"
+        return f"dovetail:tiles:{digest(room)}"
 
 
 def _timer(wait: float, run: Callable[[], Any]) -> None:
@@ -130,11 +123,10 @@ def board() -> Board:
     """
     built = state.built()
     if "tiles" not in built:
-        from .conf import _object, options
+        from .conf import _module
 
-        given = {key.lower(): value for key, value in (options().get("TILES") or {}).items()}
-        store = _object(given.pop("store", None)) or CacheTileStore()
-        built["tiles"] = Board(state.module_server(), store=store, timer=_timer, **given)
+        arguments, given = _module("TILES", CacheTileStore)
+        built["tiles"] = Board(state.module_server(), timer=_timer, **arguments, **given)
     return built["tiles"]
 
 

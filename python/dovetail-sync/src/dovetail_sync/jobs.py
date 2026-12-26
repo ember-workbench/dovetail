@@ -19,15 +19,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import datetime
 import json
 import math
 import time
-import types
 import uuid
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
+from ._shared import iso, room_names
+from ._tracing import Tracing
 from .server import call
 
 TYPE = "job"
@@ -184,6 +184,7 @@ class Tracker:
     traces).
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the tracker
     def __init__(
         self,
         server: Any,
@@ -203,10 +204,11 @@ class Tracker:
         self._store = store or MemoryJobStore()
         self._clock = clock
         self._make_id = id or (lambda: str(uuid.uuid4()))
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._tracing = Tracing(otel)
         self._known: dict[str, dict[str, Any]] = {}
         self._stop = server.snapshot(self._snapshot)
 
+    # skillsaw-exempt CQ-PARAM: a public method, and the parameters are the fields of a job
     async def start(
         self,
         name: str,
@@ -220,11 +222,10 @@ class Tracker:
     ) -> Job:
         """Makes a queued job and publishes it."""
         id = str(self._make_id() if id is None else id)
-        if rooms is None:
-            names = [room(id)]
-        else:
-            names = [rooms] if isinstance(rooms, str) else [str(name) for name in rooms]
+        names = room_names(rooms, lambda: [room(id)])
         more = {key: value for key, value in (attributes or {}).items() if key not in _CONTRACT}
+        # A job with a total starts at 0. If not, it has no numbers yet.
+        begun = None if total is None else 0
         resource = {
             "type": TYPE,
             "id": id,
@@ -232,8 +233,8 @@ class Tracker:
                 **more,
                 "name": str(name),
                 "state": "queued",
-                "progress": None if total is None else 0,
-                "done": None if total is None else 0,
+                "progress": begun,
+                "done": begun,
                 "total": total,
                 "message": message,
                 "log": [],
@@ -242,7 +243,7 @@ class Tracker:
                 "finishedAt": None,
                 "error": None,
                 "result": None,
-                "traceparent": traceparent or self._active_trace(),
+                "traceparent": traceparent or self._tracing.active(),
             },
         }
         self._known[id] = resource
@@ -273,17 +274,12 @@ class Tracker:
         """A span for the work of a job, in the trace that made the job. With no OpenTelemetry,
         it does nothing. ``perform`` uses it."""
         attributes = job.resource["attributes"]
-        if not self._otel:
+        if not self._tracing.otel:
             yield
             return
-        traceparent = attributes["traceparent"]
-        context = self._otel.propagate.extract({"traceparent": traceparent}) if traceparent else None
-        tracer = self._otel.trace.get_tracer("dovetail")
-        span_attributes = {"dovetail.job.id": job.id, "dovetail.job.name": attributes["name"]}
-        # The span records an error that goes through it, and sets its status.
-        with tracer.start_as_current_span(
-            f"job {attributes['name']}", context=context, attributes=span_attributes
-        ) as span:
+        known = {"dovetail.job.id": job.id, "dovetail.job.name": attributes["name"]}
+        parent = self._tracing.parent(attributes["traceparent"])
+        with self._tracing.span(f"job {attributes['name']}", known, **parent) as span:
             try:
                 yield
             finally:
@@ -310,8 +306,7 @@ class Tracker:
         return self._clock()
 
     def timestamp(self) -> str:
-        at = datetime.datetime.fromtimestamp(self._clock(), datetime.UTC)
-        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return iso(self._clock())
 
     async def publish(self, resource: dict[str, Any], rooms: list[str]) -> None:
         finished = resource["attributes"]["state"] in FINISHED
@@ -322,21 +317,6 @@ class Tracker:
 
     async def _snapshot(self, name: str, user: Any) -> list[dict[str, Any]]:
         return [{"data": job} for job in await call(self._store.list, name, self._clock())]
-
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
-
-
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate, trace
-    except ImportError:
-        return None
-    return types.SimpleNamespace(trace=trace, propagate=propagate)
 
 
 def _clamp(part: float) -> float:

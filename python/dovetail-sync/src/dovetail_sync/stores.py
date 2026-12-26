@@ -119,6 +119,15 @@ FILTERS: dict[str, Callable[[Notification], bool]] = {
 }
 
 
+def _older(items: list[Notification], id: str) -> list[Notification]:
+    """The notifications after the one with this id, in a list with the newest first.
+
+    The notification can be out of the filter now, as after a mark read.
+    """
+    at = next((index for index, n in enumerate(items) if n["id"] == id), len(items))
+    return items[at + 1 :]
+
+
 class MemoryNotificationStore:
     """The notifications of each user (ADR 0009), as JSON:API resources. A read adds no user."""
 
@@ -147,9 +156,7 @@ class MemoryNotificationStore:
         limit = min(max(int(limit), 1), 100)
         items = self._users.get(user_id, [])[::-1]
         if before is not None:
-            # The notification of the cursor can be out of the filter now, as after a mark read.
-            at = next((index for index, n in enumerate(items) if n["id"] == before), len(items))
-            items = items[at + 1 :]
+            items = _older(items, before)
         items = [n for n in items if FILTERS[filter](n)]
         data = [copy.deepcopy(n) for n in items[:limit]]
         return {"data": data, "next": data[-1]["id"] if len(items) > limit else None}

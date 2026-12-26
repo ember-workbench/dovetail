@@ -15,15 +15,16 @@ so a closed tab does not keep a record locked.
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import datetime
-import json
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
+from ._shared import Answer, answer, name_of, refuse, target_of
+from ._shared import iso as _timestamp
+from ._tracing import Tracing
 from .server import call, user_id_of
 
 TYPE = "record-lock"
@@ -33,8 +34,6 @@ MAX_BODY = 4096
 Lock = dict[str, Any]
 
 _ROOM = re.compile(r"lock:([^:]+):(.+)", re.DOTALL)
-_TITLES = {400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 405: "Method not allowed"}
-_TITLES[413] = "Content too large"
 
 
 def identifier(target: Any) -> dict[str, str]:
@@ -121,6 +120,7 @@ class Keeper:
     has it; None for no traces).
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the keeper
     def __init__(
         self,
         server: Any,
@@ -137,8 +137,8 @@ class Keeper:
         self._clock = clock
         self._ttl = ttl
         self._can_take_over = can_take_over
-        self._holder_name = holder_name or _name_of
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._holder_name = holder_name or name_of
+        self._tracing = Tracing(otel)
         self._stop = server.snapshot(self._snapshot)
 
     async def acquire(self, target: Any, user: Any) -> dict[str, Any]:
@@ -180,40 +180,40 @@ class Keeper:
             return False
         return (await call(self._can_take_over, user, await self.get(target))) is True
 
-    async def handle(self, method: str, authorization: str, body: bytes) -> tuple[int, dict[str, Any]]:
+    async def handle(self, method: str, authorization: str, body: bytes) -> Answer:
         """One request of the HTTP endpoint. Gives the status and the JSON:API body.
 
         ``POST`` with ``{"action": "acquire" | "release" | "take-over", "target": {"type", "id"}}``
         and ``Authorization: Bearer <token>``. The user must be able to write to the lock room.
         """
-        if method != "POST":
-            return _refuse(405)
-        token = authorization[7:] if authorization.startswith("Bearer ") else None
-        user = await self.server.authenticate(token)
-        if user is None:
-            return _refuse(401)
-        if len(body) > MAX_BODY:
-            return _refuse(413)
-        asked = _request(body)
-        if asked is None:
-            return _refuse(400)
-        action, target = asked
-        if not await self.server.allows(user, room(target), "write"):
-            return _refuse(403)
-        if action == "release":
-            if await self.release(target, user):
-                return 200, {"data": None}
-            held = await self.get(target)
-            return _locked(held) if held else (200, {"data": None})
-        if action == "take-over" and not await self.can_take_over(target, user):
-            return _refuse(403)
-        take = self.acquire if action == "acquire" else self.take_over
-        result = await take(target, user)
-        return (200, {"data": result["lock"]}) if result["ok"] else _locked(result["lock"])
+        request = (method, authorization, body)
+        return await answer(self.server, request, self._answer, actions=ACTIONS, most=MAX_BODY)
 
     def stop(self) -> None:
         """Removes the snapshot provider."""
         self._stop()
+
+    async def _answer(self, user: Any, asked: dict[str, Any]) -> Answer:
+        action, target = asked["action"], target_of(asked)
+        if target is None:
+            return refuse(400)
+        if not await self.server.allows(user, room(target), "write"):
+            return refuse(403)
+        if action == "release":
+            return await self._answer_release(user, target)
+        if action == "take-over":
+            return await self._answer_take_over(user, target)
+        return _taken(await self.acquire(target, user))
+
+    async def _answer_take_over(self, user: Any, target: dict[str, str]) -> Answer:
+        if not await self.can_take_over(target, user):
+            return refuse(403)
+        return _taken(await self.take_over(target, user))
+
+    async def _answer_release(self, user: Any, target: dict[str, str]) -> Answer:
+        released = await self.release(target, user)
+        held = None if released else await self.get(target)
+        return _locked(held) if held else (200, {"data": None})
 
     async def _take(self, action: str, target: Any, user: Any, force: bool) -> dict[str, Any]:
         ref = identifier(target)
@@ -222,21 +222,7 @@ class Keeper:
             now = self._clock()
             holder = user_id_of(user)
             before = await call(self._store.get, id, now) if force else None
-            wanted: Lock = {
-                "type": TYPE,
-                "id": id,
-                "attributes": {
-                    "acquiredAt": _timestamp(now),
-                    "expiresAt": _timestamp(now + self._ttl),
-                    "ttl": round(self._ttl * 1000),
-                    "holderName": self._holder_name(user),
-                    "traceparent": self._active_trace(),
-                },
-                "relationships": {
-                    "holder": {"data": {"type": "user", "id": holder}},
-                    "target": {"data": ref},
-                },
-            }
+            wanted = self._wanted(ref, user, now)
             lock = _sent(await call(self._store.take, wanted, now, force), now)
             assert lock is not None
             if holder_of(lock) != holder:
@@ -252,6 +238,24 @@ class Keeper:
                 outcome("acquired")
             return {"ok": True, "lock": lock}
 
+    def _wanted(self, ref: dict[str, str], user: Any, now: float) -> Lock:
+        """The lock of a record for ``user`` from now."""
+        return {
+            "type": TYPE,
+            "id": lock_id(ref),
+            "attributes": {
+                "acquiredAt": _timestamp(now),
+                "expiresAt": _timestamp(now + self._ttl),
+                "ttl": round(self._ttl * 1000),
+                "holderName": self._holder_name(user),
+                "traceparent": self._tracing.active(),
+            },
+            "relationships": {
+                "holder": {"data": {"type": "user", "id": user_id_of(user)}},
+                "target": {"data": ref},
+            },
+        }
+
     async def _snapshot(self, name: str, user: Any) -> list[dict[str, Any]] | None:
         match = _ROOM.fullmatch(name)
         if not match:
@@ -259,28 +263,9 @@ class Keeper:
         lock = await self.get({"type": match[1], "id": match[2]})
         return [{"data": lock}] if lock else None
 
-    @contextlib.contextmanager
-    def _span(self, action: str, id: str) -> Iterator[Callable[[str], None]]:
+    def _span(self, action: str, id: str) -> Any:
         """A span for an action. The block gives the outcome to the function that it gets."""
-        if not self._otel:
-            yield lambda outcome: None
-            return
-        tracer = self._otel.trace.get_tracer("dovetail")
-        # The span records an error that goes through it, and sets its status.
-        with tracer.start_as_current_span(f"lock {action}", attributes={"dovetail.lock.id": id}) as span:
-            yield lambda outcome: span.set_attribute("dovetail.lock.outcome", outcome)
-
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
-
-
-def _name_of(user: Any) -> str | None:
-    name = user.get("name") if isinstance(user, dict) else getattr(user, "name", None)
-    return None if name is None else str(name)
+        return self._tracing.outcome_span(f"lock {action}", {"dovetail.lock.id": id}, "dovetail.lock.outcome")
 
 
 def _sent(lock: Lock | None, now: float) -> Lock | None:
@@ -291,47 +276,11 @@ def _sent(lock: Lock | None, now: float) -> Lock | None:
     return {**lock, "attributes": {**lock["attributes"], "ttl": left}}
 
 
-def _request(body: bytes) -> tuple[str, dict[str, str]] | None:
-    """The action and the target of a body, or None when it is not valid.
-
-    A type has no colon, so the lock id is clear.
-    """
-    try:
-        asked = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return None
-    if not isinstance(asked, dict) or asked.get("action") not in ACTIONS:
-        return None
-    target = asked.get("target")
-    if not isinstance(target, dict):
-        return None
-    type, id = target.get("type"), target.get("id")
-    if not isinstance(type, str) or not isinstance(id, str) or not type or not id:
-        return None
-    if ":" in type or len(type) + len(id) > 512:
-        return None
-    return asked["action"], {"type": type, "id": id}
+def _taken(result: dict[str, Any]) -> Answer:
+    """The answer for the result of ``acquire`` or ``take_over``."""
+    return (200, {"data": result["lock"]}) if result["ok"] else _locked(result["lock"])
 
 
-def _refuse(status: int) -> tuple[int, dict[str, Any]]:
-    return status, {"errors": [{"status": str(status), "title": _TITLES[status]}]}
-
-
-def _locked(lock: Lock) -> tuple[int, dict[str, Any]]:
+def _locked(lock: Lock) -> Answer:
     error = {"status": "409", "code": "locked", "title": "Another user has the lock"}
     return 409, {"errors": [error], "meta": {"lock": lock}}
-
-
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate, trace
-    except ImportError:
-        return None
-    import types
-
-    return types.SimpleNamespace(propagate=propagate, trace=trace)
-
-
-def _timestamp(seconds: float) -> str:
-    at = datetime.datetime.fromtimestamp(seconds, datetime.UTC)
-    return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")

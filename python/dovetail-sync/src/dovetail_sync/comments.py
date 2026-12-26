@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import datetime
-import json
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ._shared import Answer, answer, iso, name_of, refuse, target_of
+from ._tracing import Tracing
 from .server import call, user_id_of
 
 TYPE = "comment"
@@ -37,8 +37,6 @@ MAX_REQUEST = 48 * 1024
 Comment = dict[str, Any]
 
 _ROOM = re.compile(r"comments:([^:]+):(.+)", re.DOTALL)
-_TITLES = {400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 405: "Method not allowed"}
-_TITLES[413] = "Content too large"
 
 
 class CommentError(Exception):
@@ -97,6 +95,7 @@ class Board:
     has it; None for no traces).
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the board
     def __init__(
         self,
         server: Any,
@@ -114,11 +113,12 @@ class Board:
         self._clock = clock
         self._make_id = id or (lambda: str(uuid.uuid4()))
         self._can_moderate = can_moderate
-        self._author_name = author_name or _name_of
+        self._author_name = author_name or name_of
         self._notify = notify
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._tracing = Tracing(otel)
         self._stop = server.snapshot(self._snapshot)
 
+    # skillsaw-exempt CQ-PARAM: a public method, and the parameters are the fields of a comment
     async def create(
         self,
         *,
@@ -137,11 +137,9 @@ class Board:
         id = id or self._make_id()
         ref = identifier(target)
         with self._span("create", id) as set_target:
-            set_target(ref)
+            set_target(_label(ref))
             text = self._body(body)
             root = await self._root(parent_id, ref)
-            author_id = user_id_of(author)
-            unique = dict.fromkeys(str(user) for user in mentions)
             comment: Comment = {
                 "type": TYPE,
                 "id": id,
@@ -152,11 +150,11 @@ class Board:
                     "deletedAt": None,
                     "resolvedAt": None,
                     "authorName": self._author_name(author),
-                    "mentions": [user for user in unique if user != author_id][:MAX_MENTIONS],
-                    "traceparent": self._active_trace(),
+                    "mentions": _mentioned(mentions, author),
+                    "traceparent": self._tracing.active(),
                 },
                 "relationships": {
-                    "author": {"data": {"type": "user", "id": author_id}},
+                    "author": {"data": {"type": "user", "id": user_id_of(author)}},
                     "target": {"data": ref},
                     "parent": {"data": {"type": TYPE, "id": root["id"]} if root else None},
                 },
@@ -205,7 +203,7 @@ class Board:
             raise CommentError(404, "There is no such comment")
         return comment
 
-    async def handle(self, method: str, authorization: str, body: bytes) -> tuple[int, dict[str, Any]]:
+    async def handle(self, method: str, authorization: str, body: bytes) -> Answer:
         """One request of the HTTP endpoint. Gives the status and the JSON:API body.
 
         ``POST`` with ``{"action", ...}`` and ``Authorization: Bearer <token>``. ``create`` takes
@@ -213,71 +211,48 @@ class Board:
         and ``body``. ``delete``, ``resolve`` and ``reopen`` take ``id``. The user must be able to
         write to the comment room of the record.
         """
-        if method != "POST":
-            return _refuse(405)
-        token = authorization[7:] if authorization.startswith("Bearer ") else None
-        user = await self.server.authenticate(token)
-        if user is None:
-            return _refuse(401)
-        if len(body) > MAX_REQUEST:
-            return _refuse(413)
-        try:
-            asked = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            return _refuse(400)
-        if not isinstance(asked, dict) or asked.get("action") not in ACTIONS:
-            return _refuse(400)
-        try:
-            if asked["action"] == "create":
-                return await self._handle_create(user, asked)
-            return await self._handle_change(user, asked)
-        except CommentError as error:
-            return _refuse(error.status, str(error))
+        request = (method, authorization, body)
+        return await answer(self.server, request, self._answer, actions=ACTIONS, most=MAX_REQUEST)
 
     def stop(self) -> None:
         """Removes the snapshot provider."""
         self._stop()
 
-    async def _handle_create(self, user: Any, asked: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        target = _target_of(asked.get("target"))
+    async def _answer(self, user: Any, asked: dict[str, Any]) -> Answer:
+        work = self._answer_create if asked["action"] == "create" else self._answer_change
+        try:
+            return await work(user, asked)
+        except CommentError as error:
+            return refuse(error.status, str(error))
+
+    async def _answer_create(self, user: Any, asked: dict[str, Any]) -> Answer:
+        target = target_of(asked)
         body, parent, mentions = asked.get("body"), asked.get("parentId"), asked.get("mentions")
-        valid = (
-            target is not None
-            and isinstance(body, str)
-            and (parent is None or isinstance(parent, str))
-            and (
-                mentions is None or (isinstance(mentions, list) and all(isinstance(m, str) for m in mentions))
-            )
-        )
-        if not valid or target is None or not isinstance(body, str):
-            return _refuse(400)
+        if target is None or not isinstance(body, str):
+            return refuse(400)
+        if not isinstance(parent, str | None) or not _is_mentions(mentions):
+            return refuse(400)
         if not await self.server.allows(user, room(target), "write"):
-            return _refuse(403)
+            return refuse(403)
         created = await self.create(
             target=target, author=user, body=body, parent_id=parent, mentions=mentions or ()
         )
         return 200, {"data": created}
 
-    async def _handle_change(self, user: Any, asked: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    async def _answer_change(self, user: Any, asked: dict[str, Any]) -> Answer:
         id, body, action = asked.get("id"), asked.get("body"), asked["action"]
         if not isinstance(id, str) or (action == "edit" and not isinstance(body, str)):
-            return _refuse(400)
+            return refuse(400)
         comment = await self.find(id)
         if not await self.server.allows(user, room(comment["relationships"]["target"]["data"]), "write"):
-            return _refuse(403)
+            return refuse(403)
         if action == "edit":
-            changed = await self.edit(id, user, str(body))
-        elif action == "delete":
-            changed = await self.remove(id, user)
-        elif action == "resolve":
-            changed = await self.resolve(id, user)
-        else:
-            changed = await self.reopen(id, user)
-        return 200, {"data": changed}
+            return 200, {"data": await self.edit(id, user, str(body))}
+        change = {"delete": self.remove, "resolve": self.resolve, "reopen": self.reopen}[action]
+        return 200, {"data": await change(id, user)}
 
     def _now(self) -> str:
-        at = datetime.datetime.fromtimestamp(self._clock(), datetime.UTC)
-        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return iso(self._clock())
 
     def _body(self, text: str) -> str:
         body = str(text).strip()
@@ -319,7 +294,7 @@ class Board:
         """Changes a comment that is there, in a span."""
         with self._span(action, id) as set_target:
             comment = await self.find(id)
-            set_target(comment["relationships"]["target"]["data"])
+            set_target(_label(comment["relationships"]["target"]["data"]))
             await apply(comment)
             return await self._put(comment)
 
@@ -334,20 +309,14 @@ class Board:
     async def _notify_of(self, comment: Comment, root: Comment | None) -> None:
         if not self._notify:
             return
-        author = comment["relationships"]["author"]["data"]
         attributes = comment["attributes"]
-        mentions = attributes["mentions"]
-        sends = [(user, "mentioned") for user in mentions]
-        first = root["relationships"]["author"]["data"]["id"] if root else None
-        if first and first != author["id"] and first not in mentions:
-            sends.append((first, "replied"))
-        for user, verb in sends:
+        for user, verb in _notified(comment, root):
             # A notification that fails does not undo the comment.
             with contextlib.suppress(Exception):
                 await self.server.notify(
                     user,
                     verb=verb,
-                    actor=author,
+                    actor=comment["relationships"]["author"]["data"],
                     target=comment["relationships"]["target"]["data"],
                     attributes={
                         "body": attributes["body"][:EXCERPT],
@@ -363,55 +332,37 @@ class Board:
         found = await call(self._store.list, {"type": match[1], "id": match[2]})
         return [{"data": list(found)}] if found else None
 
-    @contextlib.contextmanager
-    def _span(self, action: str, id: str) -> Iterator[Callable[[dict[str, str]], None]]:
-        """A span for an action. A span has ids only, and never the body of a comment."""
-        if not self._otel:
-            yield lambda target: None
-            return
-        tracer = self._otel.trace.get_tracer("dovetail")
-        # The span records an error that goes through it, and sets its status.
-        with tracer.start_as_current_span(
-            f"comment {action}", attributes={"dovetail.comment.id": id}
-        ) as span:
-            yield lambda target: span.set_attribute(
-                "dovetail.comment.target", f"{target['type']}:{target['id']}"
-            )
+    def _span(self, action: str, id: str) -> Any:
+        """A span for an action. A span has ids only, and never the body of a comment.
 
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
+        The block gives the record of the comment to the function that it gets.
+        """
+        return self._tracing.outcome_span(
+            f"comment {action}", {"dovetail.comment.id": id}, "dovetail.comment.target"
+        )
 
 
-def _name_of(user: Any) -> str | None:
-    name = user.get("name") if isinstance(user, dict) else getattr(user, "name", None)
-    return None if name is None else str(name)
+def _label(target: dict[str, str]) -> str:
+    """The record of a comment, for its span."""
+    return f"{target['type']}:{target['id']}"
 
 
-def _target_of(value: Any) -> dict[str, str] | None:
-    """The target of a body, or None when it is not valid. A type has no colon, so the room is clear."""
-    if not isinstance(value, dict):
-        return None
-    type, id = value.get("type"), value.get("id")
-    if not isinstance(type, str) or not isinstance(id, str) or not type or not id:
-        return None
-    if ":" in type or len(type) + len(id) > 512:
-        return None
-    return {"type": type, "id": id}
+def _mentioned(mentions: Any, author: Any) -> list[str]:
+    """The users that a comment mentions: each one once, and not the author."""
+    author_id = user_id_of(author)
+    unique = dict.fromkeys(str(user) for user in mentions)
+    return [user for user in unique if user != author_id][:MAX_MENTIONS]
 
 
-def _refuse(status: int, title: str | None = None) -> tuple[int, dict[str, Any]]:
-    return status, {"errors": [{"status": str(status), "title": title or _TITLES[status]}]}
+def _is_mentions(value: Any) -> bool:
+    """True for the mentions of a request: a list of ids, or None."""
+    return value is None or (isinstance(value, list) and all(isinstance(user, str) for user in value))
 
 
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate, trace
-    except ImportError:
-        return None
-    import types
-
-    return types.SimpleNamespace(propagate=propagate, trace=trace)
+def _notified(comment: Comment, root: Comment | None) -> list[tuple[str, str]]:
+    """The users that get a notification of a new comment, each one with the verb."""
+    mentions = comment["attributes"]["mentions"]
+    sends = [(user, "mentioned") for user in mentions]
+    first = root["relationships"]["author"]["data"]["id"] if root else None
+    known = (None, "", comment["relationships"]["author"]["data"]["id"], *mentions)
+    return sends if first in known else [*sends, (first, "replied")]

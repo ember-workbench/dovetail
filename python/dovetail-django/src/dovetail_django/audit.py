@@ -115,13 +115,10 @@ def trail() -> Trail:
     """
     built = state.built()
     if "audit" not in built:
-        from .conf import _load, _object, options
+        from .conf import _load, _module
 
-        given = {key.lower(): value for key, value in (options().get("AUDIT") or {}).items()}
-        store = _object(given.pop("store", None)) or ModelAuditStore()
-        if isinstance(given.get("redact"), str):
-            given["redact"] = _load(given["redact"])
-        built["audit"] = Trail(state.module_server(), store=store, **given)
+        arguments, given = _module("AUDIT", ModelAuditStore, {"redact": ("redact", _load)})
+        built["audit"] = Trail(state.module_server(), **arguments, **given)
     return built["audit"]
 
 
@@ -203,6 +200,26 @@ async def averify(target: Any) -> dict[str, Any]:
     return await trail().verify(identifier(target))
 
 
+def _automatic(field: Any) -> bool:
+    """True for a field that the database or Django sets: it is never in an event."""
+    return field.primary_key or getattr(field, "auto_now", False) or getattr(field, "auto_now_add", False)
+
+
+def _created(now: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
+    """The changes of a create: the fields that do not have their default value."""
+    return {_camel(name): [None, value] for name, value in now.items() if value != defaults.get(name)}
+
+
+def _changed(now: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """The changes of an update: the fields that were loaded before and have a new value."""
+    return {
+        _camel(name): [before[name], value]
+        for name, value in now.items()
+        if name in before and before[name] != value
+    }
+
+
+# skillsaw-exempt CQ-PARAM: a public decorator, and each parameter is a keyword option of the trail
 def audits(
     *,
     only: Iterable[str] | None = None,
@@ -238,9 +255,7 @@ def audits(
             return [
                 field
                 for field in model._meta.concrete_fields
-                if not field.primary_key
-                and not getattr(field, "auto_now", False)
-                and not getattr(field, "auto_now_add", False)
+                if not _automatic(field)
                 and field.name not in dropped
                 and (picked is None or field.name in picked)
             ]
@@ -250,6 +265,9 @@ def audits(
             deferred = instance.get_deferred_fields()
             raw = {f.attname: getattr(instance, f.attname) for f in tracked() if f.attname not in deferred}
             return json.loads(json.dumps(raw, cls=DjangoJSONEncoder))
+
+        def defaults() -> dict[str, Any]:
+            return {f.attname: f.get_default() for f in tracked()}
 
         def remember(sender: Any, instance: Any, **_: Any) -> None:
             instance._dovetail_audit = values(instance)
@@ -271,13 +289,8 @@ def audits(
 
         def saved(sender: Any, instance: Any, created: bool, using: str, **_: Any) -> None:
             now = values(instance)
-            before = {} if created else getattr(instance, "_dovetail_audit", {})
-            defaults = {f.attname: f.get_default() for f in tracked()} if created else {}
-            changes = {
-                _camel(name): [before.get(name), value]
-                for name, value in now.items()
-                if (value != defaults.get(name) if created else name in before and before[name] != value)
-            }
+            before = getattr(instance, "_dovetail_audit", {})
+            changes = _created(now, defaults()) if created else _changed(now, before)
             instance._dovetail_audit = now
             if created or changes:
                 send(instance, "created" if created else "updated", changes, who_of(instance), using)

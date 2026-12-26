@@ -154,22 +154,15 @@ def desk() -> Desk:
     """
     built = state.built()
     if "support" not in built:
-        from .conf import _hook, _load, _object, options
+        from .conf import _hook, _load, _module, options
 
-        settings = options().get("SUPPORT")
-        if settings is None:
+        if options().get("SUPPORT") is None:
             raise ImproperlyConfigured(
                 'dovetail: the support chat needs the entry "SUPPORT" in settings.DOVETAIL, '
                 'as {"IS_AGENT": lambda user: user.is_staff}.'
             )
-        given = {key.lower(): value for key, value in settings.items()}
-        arguments: dict[str, Any] = {"store": _object(given.pop("store", None)) or ModelSupportStore()}
-        for setting in _HOOKS:
-            hook = given.pop(setting, None)
-            if hook is not None:
-                arguments[setting] = _hook(hook)
-        if given.get("name_of") is not None:
-            arguments["name_of"] = _load(given.pop("name_of"))
+        hooks = {setting: (setting, _hook) for setting in _HOOKS}
+        arguments, given = _module("SUPPORT", ModelSupportStore, {**hooks, "name_of": ("name_of", _load)})
         built["support"] = Desk(state.module_server(), **arguments, **given)
     return built["support"]
 

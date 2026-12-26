@@ -23,8 +23,6 @@ a twin for async code: ``astream``, ``acancel`` and ``aget``.
 from __future__ import annotations
 
 import contextlib
-import hashlib
-import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -32,6 +30,7 @@ from asgiref.sync import sync_to_async
 from dovetail_sync.ai import ACTIONS, STATES, TYPE, Cancelled, Response, Responses, room
 
 from . import state
+from ._cache import RoomResources, digest
 
 __all__ = [
     "ACTIONS",
@@ -53,7 +52,7 @@ __all__ = [
 _SYNC = "dovetail: this function is for sync code. In async code, use its twin with the `a` prefix."
 
 
-class CacheAiStore:
+class CacheAiStore(RoomResources):
     """The responses in a Django cache, so each process sees the same responses.
 
     The list of the responses of a room is one cache entry, and the store reads and writes it in
@@ -64,62 +63,26 @@ class CacheAiStore:
     ``expires_in``: the seconds that a response with no end stays in the cache.
     """
 
+    entry = "response"
+    one_prefix = "dovetail:ai:one:"
+    room_prefix = "dovetail:ai:room:"
+
     def __init__(self, cache: Any = None, *, expires_in: int = 3600) -> None:
-        if cache is None:
-            from django.core.cache import caches
-
-            from .conf import options
-
-            cache = caches[options().get("CACHE", "default")]
-        self._cache = cache
-        self._expires_in = expires_in
+        super().__init__(cache, expires_in)
 
     async def save(self, response: dict[str, Any], rooms: list[str], expires_at: float | None) -> None:
-        await sync_to_async(self._save, thread_sensitive=False)(response, rooms, expires_at)
-
-    async def load(self, id: str) -> tuple[dict[str, Any], list[str]] | None:
-        entry = await sync_to_async(self._cache.get, thread_sensitive=False)(self._key("one", id))
-        return (entry["response"], entry["rooms"]) if entry else None
-
-    async def list(self, room: str, now: float) -> list[dict[str, Any]]:
-        return await sync_to_async(self._list, thread_sensitive=False)(room, now)
+        await super().save(response, rooms, expires_at)
 
     async def cancel(self, id: str) -> None:
         set_ = sync_to_async(self._cache.set, thread_sensitive=False)
-        await set_(self._key("cancel", id), True, self._expires_in)
+        await set_(self._cancel_key(id), True, self._expires_in)
 
     async def cancelled(self, id: str) -> bool:
         get_ = sync_to_async(self._cache.get, thread_sensitive=False)
-        return bool(await get_(self._key("cancel", id)))
+        return bool(await get_(self._cancel_key(id)))
 
-    def _save(self, response: dict[str, Any], rooms: list[str], expires_at: float | None) -> None:
-        life = self._expires_in if expires_at is None else max(expires_at - time.time(), 1)
-        entry = {"response": response, "rooms": rooms, "expires_at": expires_at}
-        self._cache.set(self._key("one", response["id"]), entry, life)
-        for name in rooms:
-            ids = self._cache.get(self._key("room", name)) or []
-            if response["id"] not in ids:
-                self._cache.set(self._key("room", name), [*ids, response["id"]], self._expires_in)
-
-    def _list(self, room: str, now: float) -> list[dict[str, Any]]:
-        ids = self._cache.get(self._key("room", room)) or []
-        entries = self._cache.get_many([self._key("one", id) for id in ids]) if ids else {}
-        live = []
-        for id in ids:
-            entry = entries.get(self._key("one", id))
-            if entry is None:
-                continue
-            if entry["expires_at"] is not None and entry["expires_at"] <= now:
-                self._cache.delete(self._key("one", id))
-                continue
-            live.append(id)
-        if len(live) < len(ids):
-            self._cache.set(self._key("room", room), live, self._expires_in)
-        return [entries[self._key("one", id)]["response"] for id in live]
-
-    def _key(self, kind: str, name: str) -> str:
-        # An id or a room name can have characters that a cache refuses.
-        return f"dovetail:ai:{kind}:{hashlib.sha256(name.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}"
+    def _cancel_key(self, id: str) -> str:
+        return f"dovetail:ai:cancel:{digest(id)}"
 
 
 def responses() -> Responses:
@@ -132,14 +95,10 @@ def responses() -> Responses:
     """
     built = state.built()
     if "ai" not in built:
-        from .conf import _load, _object, options
+        from .conf import _load, _module
 
-        given = {key.lower(): value for key, value in (options().get("AI") or {}).items()}
-        store = _object(given.pop("store", None)) or CacheAiStore()
-        hook = given.pop("can_cancel", None)
-        if hook is not None:
-            given["can_cancel"] = _load(hook)
-        built["ai"] = Responses(state.module_server(), store=store, **given)
+        arguments, given = _module("AI", CacheAiStore, {"can_cancel": ("can_cancel", _load)})
+        built["ai"] = Responses(state.module_server(), **arguments, **given)
     return built["ai"]
 
 

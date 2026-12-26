@@ -159,3 +159,12 @@ class TestEndpoint:
         status, body = await post(app, "u2", {"action": "acquire", "target": NOTE})
         assert status == 409
         assert body["meta"]["lock"]["relationships"]["holder"]["data"]["id"] == "u1"
+
+
+async def test_the_endpoint_refuses_an_id_that_is_not_valid_utf_8():
+    """JSON can have half of a character pair, and the name of a room cannot."""
+    body = {"action": "acquire", "target": {"type": "note", "id": "\ud800"}}
+
+    status, _ = await post(application(), "u1", body)
+
+    assert status == 400

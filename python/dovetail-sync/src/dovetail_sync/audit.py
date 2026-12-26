@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import datetime
 import hashlib
 import json
 import re
@@ -26,6 +25,8 @@ import uuid
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from ._shared import iso, room_names
+from ._tracing import Tracing
 from .server import call
 
 TYPE = "audit-event"
@@ -83,24 +84,22 @@ def verify(events: Iterable[Event]) -> dict[str, Any]:
     events = list(events)
     previous = None
     for index, event in enumerate(events):
-        attributes = event["attributes"]
-        reason = None
-        if attributes["seq"] != index + 1:
-            reason = "order"
-        elif attributes["previousHash"] != previous:
-            reason = "link"
-        elif hash_of(event) != attributes["hash"]:
-            reason = "hash"
+        reason = _fault(event, index + 1, previous)
         if reason:
-            return {
-                "ok": False,
-                "count": len(events),
-                "seq": attributes["seq"],
-                "id": event["id"],
-                "reason": reason,
-            }
-        previous = attributes["hash"]
+            seq = event["attributes"]["seq"]
+            return {"ok": False, "count": len(events), "seq": seq, "id": event["id"], "reason": reason}
+        previous = event["attributes"]["hash"]
     return {"ok": True, "count": len(events)}
+
+
+def _fault(event: Event, seq: int, previous: str | None) -> str | None:
+    """What is wrong with the event at the place ``seq`` of a chain, or None."""
+    attributes = event["attributes"]
+    if attributes["seq"] != seq:
+        return "order"
+    if attributes["previousHash"] != previous:
+        return "link"
+    return None if hash_of(event) == attributes["hash"] else "hash"
 
 
 class MemoryAuditStore:
@@ -152,6 +151,7 @@ class Trail:
     traces).
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the trail
     def __init__(
         self,
         server: Any,
@@ -167,18 +167,13 @@ class Trail:
         self._store = store or MemoryAuditStore()
         self._clock = clock
         self._make_id = id or (lambda: str(uuid.uuid4()))
-        if callable(redact):
-            self._secret = redact
-        elif redact is not None:
-            names = {str(name) for name in redact}
-            self._secret = lambda field: field in names
-        else:
-            self._secret = lambda field: bool(_SECRET.search(field))
+        self._secret = _secret_rule(redact)
         self._snapshot_size = snapshot
-        self._otel = _opentelemetry() if otel == "default" else otel
+        self._tracing = Tracing(otel)
         self._locks: dict[tuple[str, str], asyncio.Lock] = {}
         self._stop = server.snapshot(self._snapshot)
 
+    # skillsaw-exempt CQ-PARAM: a public method, and the parameters are the fields of an event
     async def record(
         self,
         action: str,
@@ -197,16 +192,13 @@ class Trail:
         ``rooms``: default the audit room of the target, ``audit:<type>:<id>``.
         """
         target = identifier(target)
-        if rooms is None:
-            names = [room(target)]
-        else:
-            names = [rooms] if isinstance(rooms, str) else [str(name) for name in rooms]
+        names = room_names(rooms, lambda: [room(target)])
         event: Event = {
             "type": TYPE,
             "id": str(self._make_id() if id is None else id),
             "attributes": {
                 "action": str(action),
-                "at": _timestamp(self._clock()),
+                "at": iso(self._clock()),
                 "changes": self._redacted(changes),
                 "summary": summary,
                 "metadata": _plain(metadata or {}),
@@ -214,20 +206,14 @@ class Trail:
                 "previousHash": None,
                 "hash": None,
                 # The trace is the one of the caller, not of the event before it in the queue.
-                "traceparent": traceparent or self._active_trace(),
+                "traceparent": traceparent or self._tracing.active(),
             },
             "relationships": {
                 "actor": {"data": identifier(actor) if actor is not None else None},
                 "target": {"data": target},
             },
         }
-        key = (target["type"], target["id"])
-        lock = self._locks.setdefault(key, asyncio.Lock())
-        # One event of a record at a time, so two events do not get the same place.
-        async with lock:
-            await self._link(event, target, names)
-        if not lock.locked():
-            self._locks.pop(key, None)
+        await self._chained(event, target, names)
         # A copy, because the feed log of the server keeps the document.
         for name in names:
             await self._server.publish(name, {"data": copy.deepcopy(event)})
@@ -244,6 +230,18 @@ class Trail:
     def stop(self) -> None:
         """Removes the snapshot provider."""
         self._stop()
+
+    async def _chained(self, event: Event, target: dict[str, str], rooms: list[str]) -> None:
+        """Stores an event at the end of the chain of its record.
+
+        One event of a record at a time, so two events do not get the same place.
+        """
+        key = (target["type"], target["id"])
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            await self._link(event, target, rooms)
+        if not lock.locked():
+            self._locks.pop(key, None)
 
     async def _link(self, event: Event, target: dict[str, str], rooms: list[str]) -> None:
         attributes = event["attributes"]
@@ -274,27 +272,15 @@ class Trail:
             for field, change in changes.items()
         }
 
-    def _active_trace(self) -> str | None:
-        if not self._otel:
-            return None
-        carrier: dict[str, str] = {}
-        self._otel.propagate.inject(carrier)
-        return carrier.get("traceparent")
 
-
-def _opentelemetry() -> Any:
-    try:
-        from opentelemetry import propagate
-    except ImportError:
-        return None
-    import types
-
-    return types.SimpleNamespace(propagate=propagate)
-
-
-def _timestamp(seconds: float) -> str:
-    at = datetime.datetime.fromtimestamp(seconds, datetime.UTC)
-    return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+def _secret_rule(redact: Iterable[str] | Callable[[str], bool] | None) -> Callable[[str], bool]:
+    """The function that says if the values of a field stay out of the events."""
+    if callable(redact):
+        return redact
+    if redact is None:
+        return lambda field: bool(_SECRET.search(field))
+    names = {str(name) for name in redact}
+    return lambda field: field in names
 
 
 def _plain(value: Any) -> Any:
