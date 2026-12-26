@@ -18,6 +18,17 @@ export { IndexedDBDocStorage } from './doc-storage'
 export { IndexedDBDocCache, openDocCacheDB } from './doc-cache'
 export type { DocCacheDB, DocCacheSchema, StoredDocSnapshot } from './doc-cache'
 export { WriteQueue } from './queue'
+export { FileOutbox } from './outbox'
+export type {
+  AddFilesOptions,
+  FileOutboxOptions,
+  FileSender,
+  OutboxUpload,
+  SendContext,
+} from './outbox'
+export type { OutboxEntry, OutboxState, SentFile } from './outbox-state'
+export { OutboxQuotaError, openOutboxDB } from './outbox-db'
+export type { OutboxDB, OutboxFile, OutboxFileError, OutboxSchema } from './outbox-db'
 export { SyncClient } from './sync'
 export type { RoomReload, SyncClientOptions, SyncState } from './sync'
 export { LOCAL_LOCKS, browserChannel, browserLocks } from './tabs'

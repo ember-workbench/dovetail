@@ -116,6 +116,64 @@ subscribed room gave. The feed ops that come during the reload apply after it. W
 The parts are also exported: `OptimisticLedger` (on a `StoreSink`), `WriteQueue`,
 `openDovetailDB`, `tempId`, `tempIdMapping`, `remapOp` and `backoffDelay`.
 
+## The file outbox
+
+`FileOutbox` keeps files in IndexedDB until the app sent them (ADR 0044). The files stay after a
+reload. It needs no `Connection` and no Dovetail server. The app gives the sender.
+
+```ts
+import { FileOutbox, OutboxQuotaError, openOutboxDB } from '@dovetail-ts/core'
+
+const outbox = new FileOutbox({
+  db: await openOutboxDB(),
+  async send(file, { signal }) {
+    const response = await fetch(`/uploads/${file.id}`, {
+      method: 'PUT',
+      body: file.blob,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(600_000)]),
+    })
+    if (!response.ok) {
+      throw Object.assign(new Error(response.statusText), { status: response.status })
+    }
+  },
+})
+await outbox.start()
+
+try {
+  await outbox.add(input.files ? [...input.files] : [], { meta: { note: '7' } })
+} catch (error) {
+  if (error instanceof OutboxQuotaError) showMessage('The storage is full. The file was not saved.')
+  else throw error
+}
+```
+
+- `send(file, { signal, onProgress })` sends one file. `file` has `id`, `batch`, `name`, `type`,
+  `size`, `meta`, `attempts` and `blob`. The file leaves the outbox when the promise resolves.
+  - An error with a `status` of 400 to 499 makes the file dead at once. After each other error,
+    the outbox sends the file again after a backoff, for as long as the file is in the outbox.
+  - Each send starts from the beginning. `onProgress(loaded)` takes the number of bytes. `fetch`
+    gives no upload progress: use `XMLHttpRequest` for it.
+  - The sender must have a timeout, because the outbox waits for its promise.
+  - The server can get a file two times, when the page closes just after the send. Use `file.id`
+    to find the duplicate.
+- Only the leader tab sends, one file at a time. While a file waits for its backoff, the next
+  file goes.
+- `add(files, { batch, name, meta })` saves all the files or none. It rejects with an
+  `OutboxQuotaError` when the storage is full. Each `add` makes a new batch, or takes `batch`.
+- `retry(id)` sends a dead file again. `discard(id)` removes a file in any state. `blob(id)` gives
+  the data, for example for a preview.
+- `state` is an `OutboxState`: `online`, `leader`, `files` (each with `state`: `waiting`, `sending`
+  or `dead`, and `loaded`), `sent`, `counts` and `progress` (0 to 1). `sent` is in memory only.
+- `onChange`, `onSent`, `onDead` and `onBatchDrained` add a listener in this tab, and return a
+  function that stops it. Each tab gets each event. For work that must occur one time, look at
+  `state.leader`.
+- A batch drains when its last file leaves the outbox: sent or discarded. A dead file is in the
+  outbox.
+- `stop()` aborts the send and gives the lead to another tab. Then close the database.
+
+Safari has no Background Sync, so the page must be open to send. A browser can delete the data of
+a site that is not in use: call `navigator.storage.persist()` to ask it to keep the files.
+
 ## Documents
 
 `DocSession` syncs one CRDT document of a room (a `DocHandle` of `@dovetail-ts/crdt`).

@@ -82,6 +82,40 @@ export default class Board extends Component {
 `typing()`, `stopTyping()` and `set()`. `LiveDoc` has `handle`, a tracked `synced` and `started`, `session`
 and `ready`.
 
+## The file outbox
+
+The service `dovetail-outbox` is a tracked `FileOutbox` of `@dovetail-ts/core` (ADR 0044): files
+that wait in IndexedDB until the app sent them. It does not need the `dovetail` service.
+
+```ts
+import Route from '@ember/routing/route'
+import { service } from '@ember/service'
+import type { DovetailOutboxService } from '@dovetail-ts/ember'
+
+export default class ApplicationRoute extends Route {
+  @service('dovetail-outbox') declare outbox: DovetailOutboxService
+
+  async beforeModel() {
+    await this.outbox.configure({ send: (file, context) => upload(file, context) })
+  }
+}
+```
+
+- `configure({ send, dbName })` opens the database (`dovetail-outbox` by default) and starts the
+  outbox. Call it one time. It also takes the other options of `FileOutbox`: `network`, `backoff`,
+  `locks` and more. The README of `@dovetail-ts/core` has the rules of `send`.
+- The tracked state: `files`, `sent`, `counts`, `progress`, `online` and `leader`.
+- The methods: `add(files, options)`, `retry(id)`, `discard(id)` and `blob(id)`. `add` rejects with
+  an `OutboxQuotaError` when the storage is full.
+- The events: `onSent`, `onDead` and `onBatchDrained`. Each one returns a function that stops it.
+  Add a listener after `configure()`.
+
+```hbs
+{{#each this.outbox.files key='id' as |file|}}
+  <p>{{file.name}}: {{file.state}}</p>
+{{/each}}
+```
+
 ## The components
 
 Import a component from `@dovetail-ts/ember`, or use its classic name
