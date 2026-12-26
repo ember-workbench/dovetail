@@ -5,8 +5,9 @@
       "margin": 1,
       "packages": {
         "packages/protocol": 85,
-        "packages/conformance": 29
-      }
+        "packages/conformance": 84
+      },
+      "ignore": ["packages/conformance/src/cases.ts", "packages/conformance/src/signal-cases.ts"]
     }
   }
 }
