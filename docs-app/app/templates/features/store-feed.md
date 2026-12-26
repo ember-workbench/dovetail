@@ -49,11 +49,34 @@ const stop = sync.subscribe('note:1')
   for this (`feedHistory`).
 - The feed sends changes, not the first state. Load the records with the API of your app, and
   give the page to `sync.ledger.receive({ op: 'upsert', document })`, so it rebases on the
-  writes that wait.
+  writes that wait. For a small state that the server has in memory or in a cache, a
+  [snapshot provider](#snapshot-providers) can send the first state.
 - When the server cannot send each change after that cursor (its history is shorter, it forgot
   the room, or it restarted), the `ack` of the join has `reset: true` and the current cursor, and
   no feed comes after it. The client loses the changes in the gap. The `reload` option loads the
   room again (see below).
+
+## Snapshot providers
+
+A snapshot provider gives the state of a room now. The server calls each provider when a member
+joins a room with no `since`, or when the join gets `reset`. It sends the documents in a `feed`
+after the `ack`, with the cursor of the `ack`. A client needs no change: the documents are
+upserts as each other feed has them.
+
+```ts
+const stop = server.snapshot((room, user) =>
+  room === 'board:1' ? [{ data: { type: 'board', id: '1', attributes: board } }] : null,
+)
+```
+
+- The Rails gem has `server.snapshot { |room, user| ... }`. The Python server has
+  `server.snapshot(provider)`, and the provider can be a coroutine function.
+- A provider runs after the `authorize` hook let the member join. It gets the user, so it can
+  give less to some users.
+- Keep a snapshot small: at most the state of one screen. Each join pays for it. For a large
+  list, use the API of your app.
+- An error of a provider goes to `onError`. The join still succeeds.
+- [Live job status](jobs.md) uses a provider, so a page that loads later shows the jobs that run.
 
 ## Load a room again after a reset
 

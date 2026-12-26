@@ -7,6 +7,8 @@ gemspec
 gem "dovetail", path: "../dovetail"
 
 group :development do
+  # The specs of `Dovetail::Rails::TracksJob` run real jobs.
+  gem "activejob", ">= 7.1", "< 9"
   gem "activerecord", ">= 7.1", "< 9"
   # The conformance step of the gate serves the dummy app with Puma (conformance/server.rb).
   gem "puma", ">= 6.4"

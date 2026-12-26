@@ -91,6 +91,9 @@ class Session:
         self.version: int | None = None
         self._lock = asyncio.Lock()
         self._open = True
+        # The feed messages of each room whose snapshot the server reads now. They go out after
+        # the snapshot, so a change that comes during the read is not lost under the older one.
+        self.held: dict[str, list[Message]] = {}
 
     @property
     def is_open(self) -> bool:
@@ -112,6 +115,13 @@ class Session:
             await self._end()
 
     def send_message(self, message: Message) -> None:
+        waiting = self.held.get(message.get("room", "")) if message.get("type") == "feed" else None
+        if waiting is not None:
+            waiting.append(message)
+        else:
+            self.send_now(message)
+
+    def send_now(self, message: Message) -> None:
         if self._open:
             self.sink.send_text(protocol.encode(message))
 

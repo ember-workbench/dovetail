@@ -13,6 +13,8 @@ export interface PresenceSource {
   activity?(): void
   setPointer?(pointer: PresencePointer | null): void
   typing?(): void
+  /** Sets other JSON fields of the local state. A null value removes a field. */
+  set?(fields: JsonObject): void
 }
 
 /** The presence of a room, with a tracked `state`. */

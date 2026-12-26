@@ -43,6 +43,39 @@ describe('inPageServer', () => {
     page.server.close()
   })
 
+  it('keeps the order of the messages when the timers do not fire in order', async () => {
+    // A browser clamps a nested timer to 4 ms, so a later timer can fire first. This clock
+    // runs the timers of 0 ms last first, and keeps the others.
+    let timers: { id: number; run: () => void; ms: number }[] = []
+    let next = 0
+    const clock = {
+      now: () => 0,
+      setTimeout: (run: () => void, ms = 0) => {
+        timers.push({ id: ++next, run, ms })
+        return next
+      },
+      clearTimeout: (id: unknown) => void (timers = timers.filter(timer => timer.id !== id)),
+    }
+    const fire = async () => {
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve()
+        const due = timers.filter(timer => timer.ms === 0).reverse()
+        timers = timers.filter(timer => timer.ms !== 0)
+        for (const timer of due) timer.run()
+      }
+    }
+    const page = inPageServer({ clock, authorize: () => true })
+    const transport = page.connect()
+    const received: ServerMessage[] = []
+    transport.onMessage(message => received.push(message))
+    await transport.open()
+    transport.send({ type: 'hello', versions: [1] })
+    transport.send({ type: 'join', id: 'j1', room: 'note:1' })
+    await fire()
+    expect(received.map(m => m.type)).toEqual(['welcome', 'ack'])
+    page.server.close()
+  })
+
   it('tells the network listeners about each change', () => {
     const page = inPageServer()
     let calls = 0

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
 from collections.abc import Callable
 from typing import Any
 
 from asgiref.sync import sync_to_async
+
+from ._cache import cache_of, digest
 
 
 class CacheFeedLog:
@@ -26,22 +27,14 @@ class CacheFeedLog:
         expires_in: int = 86_400,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if cache is None:
-            from django.core.cache import caches
-
-            from .conf import options
-
-            cache = caches[options().get("CACHE", "default")]
-        self._cache = cache
+        self._cache = cache_of(cache)
         self._history = history
         self._expires_in = expires_in
         self._clock = clock
 
     def key(self, room: str, part: Any) -> str:
         """The cache key of a part of a room. A room name can have characters that a cache refuses."""
-        return (
-            f"dovetail:feed:{hashlib.sha256(room.encode('utf-8', 'surrogatepass')).hexdigest()[:40]}:{part}"
-        )
+        return f"dovetail:feed:{digest(room)}:{part}"
 
     async def append(self, room: str, ops: list[dict[str, Any]]) -> str:
         """Adds ops, and gives the cursor after them."""

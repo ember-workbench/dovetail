@@ -92,6 +92,10 @@ end
   or false to refuse it. With this hook, the server does not set `state.user.id`: set it in the
   hook.
 - A user can join only the own per-user room (`user:<id>`), whatever `authorize` answers.
+- A module can protect its own rooms with a room guard: `server.guard(rule)`. The server asks
+  the guards before `authorize`, and the first guard that answers true or false decides. A guard
+  that gives no answer leaves the decision to the next guard, and then to `authorize`.
+  [Support chat](support.md) uses a guard, so only an agent joins its rooms.
 - An exception in a hook goes to `onError`. The client gets an `internal` error with no detail,
   and never the token or the text of the exception.
 

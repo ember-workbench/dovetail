@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 from asgiref.sync import sync_to_async
@@ -30,7 +31,22 @@ HOOKS = {
 #: The settings that take an object, a class or the dotted path of one of them.
 OBJECTS = {"DOCS": "docs", "NOTIFICATIONS": "notifications", "FEED_LOG": "feed_log", "FANOUT": "fanout"}
 VALUES = {"LIMITS": "limits", "AWARENESS_TIMEOUT": "awareness_timeout", "ALLOW_ANONYMOUS": "allow_anonymous"}
-OTHER = ("PATH", "SOCKETIO", "CHANNEL_LAYER", "CACHE", "ON_WARNING", "RELAY")
+OTHER = (
+    "PATH",
+    "SOCKETIO",
+    "CHANNEL_LAYER",
+    "CACHE",
+    "ON_WARNING",
+    "RELAY",
+    "JOBS",
+    "AUDIT",
+    "LOCKS",
+    "COMMENTS",
+    "AI",
+    "WEBHOOKS",
+    "TILES",
+    "SUPPORT",
+)
 
 #: A channel layer drops a message for a channel that is full. One channel of the process gets
 #: the broadcasts of each room, so a small capacity loses frames.
@@ -70,6 +86,24 @@ def _hook(value: Any) -> Any:
 def _object(value: Any) -> Any:
     loaded = _load(value)
     return loaded() if isinstance(loaded, type) else loaded
+
+
+def _module(
+    name: str, store: Callable[[], Any], hooks: dict[str, tuple[str, Callable[[Any], Any]]] | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The options of a module from its entry ``name`` of the settings.
+
+    Gives the arguments that the settings make (the ``store``, and the ``hooks``), and the other
+    options as they are. ``hooks`` has, for each setting, the argument and the function that
+    loads its value. ``store`` makes the store when the settings have none.
+    """
+    given = {key.lower(): value for key, value in (options().get(name) or {}).items()}
+    arguments: dict[str, Any] = {"store": _object(given.pop("store", None)) or store()}
+    for setting, (argument, load) in (hooks or {}).items():
+        hook = given.pop(setting, None)
+        if hook is not None:
+            arguments[argument] = load(hook)
+    return arguments, given
 
 
 def _arguments(given: dict[str, Any]) -> dict[str, Any]:

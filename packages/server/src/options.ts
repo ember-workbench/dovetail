@@ -159,6 +159,29 @@ export interface DovetailServerOptions<U extends User = User> {
   iceServers?(user: U | null): IceServer[] | Promise<IceServer[]>
 }
 
+/**
+ * A rule of a module for its own rooms. `true` allows and `false` refuses, and the host
+ * `authorize` hook is not asked. `undefined` is for a room that the module does not know.
+ */
+export type RoomGuard<U extends User = User> = (
+  user: U | null,
+  room: string,
+  action: RoomAction,
+) => boolean | undefined | Promise<boolean | undefined>
+
+/**
+ * Gives the documents that are the state of a room now. The user is the user of the member that
+ * joins, or null. A provider gives nothing for a room that it does not know.
+ */
+export type SnapshotProvider<U extends User = User> = (
+  room: string,
+  user: U | null,
+) =>
+  | readonly JsonApiDocument[]
+  | null
+  | undefined
+  | Promise<readonly JsonApiDocument[] | null | undefined>
+
 /** A session that ended: its id (as in the `welcome`), its user and the rooms it had joined. */
 export interface SessionInfo<U extends User = User> {
   id: string
