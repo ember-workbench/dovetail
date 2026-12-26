@@ -30,6 +30,7 @@ export const highlighter = loadOnce(() =>
       import('shiki/langs/css.mjs'),
       import('shiki/langs/html.mjs'),
       import('shiki/langs/bash.mjs'),
+      import('shiki/langs/dockerfile.mjs'),
       import('shiki/langs/json.mjs'),
       import('shiki/langs/python.mjs'),
       import('shiki/langs/ruby.mjs'),

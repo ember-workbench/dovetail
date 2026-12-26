@@ -6,6 +6,12 @@ body:has(.demo) {
   background: var(--background);
 }
 
+/* In the dark theme, the demo takes the surfaces of the dark marketing page that frames it. */
+:root.dark:has(.demo) {
+  --background: #1b1c1e;
+  --card: #232427;
+}
+
 .demo {
   display: grid;
   gap: 0.75rem;
