@@ -74,4 +74,16 @@ describe('the Switchyard binding', () => {
     await until(() => connection.isOpen)
     expect(log.entries.map(entry => entry.event)).toEqual(['opened', 'close'])
   })
+
+  it('keeps no entry with a limit of 0, and still tells its listeners', async () => {
+    const connection = setup().connection()
+    const log = transitionLog(connection, { limit: 0 })
+    let calls = 0
+    log.subscribe(() => calls++)
+    connection.connect()
+    await until(() => connection.isOpen)
+    expect(log.entries).toEqual([])
+    expect(calls).toBe(2)
+    log.stop()
+  })
 })

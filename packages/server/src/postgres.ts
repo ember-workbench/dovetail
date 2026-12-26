@@ -72,6 +72,8 @@ export function pgListener(
   const retryMs = options.retryMs ?? 1000
   const onError = options.onError ?? ((error: unknown) => console.error(error))
   const callbacks = new Map<string, Set<(payload: string) => void>>()
+  /** The first LISTEN of each channel. The other callbacks of the channel wait for it too. */
+  const listens = new Map<string, Promise<unknown>>()
   /** The client, while it has a connection. A promise, so two LISTENs open one client. */
   let current: Promise<PgNotifyingClient> | null = null
   let retry: ReturnType<typeof setTimeout> | null = null
@@ -130,23 +132,29 @@ export function pgListener(
     await client?.end()
   }
 
+  /** The first LISTEN of a channel. When it fails, the channel loses its callbacks. */
+  const first = async (name: string) => {
+    try {
+      const client = await open()
+      await client.query(`listen ${name}`)
+    } catch (error) {
+      callbacks.delete(name)
+      if (callbacks.size === 0) await stop()
+      throw error
+    }
+  }
+
   return {
     async listen(channel, callback) {
       const name = channelName(channel)
       const own = (payload: string) => callback(payload)
-      let set = callbacks.get(name)
-      if (set) set.add(own)
+      let mine = callbacks.get(name)
+      if (mine) mine.add(own)
       else {
-        callbacks.set(name, (set = new Set([own])))
-        try {
-          await (await open()).query(`listen ${name}`)
-        } catch (error) {
-          callbacks.delete(name)
-          if (callbacks.size === 0) await stop()
-          throw error
-        }
+        callbacks.set(name, (mine = new Set([own])))
+        listens.set(name, first(name))
       }
-      const mine = set
+      await listens.get(name)
       return async () => {
         if (!mine.delete(own) || mine.size > 0) return
         callbacks.delete(name)

@@ -87,39 +87,44 @@ def _object(value: Any) -> Any:
     return loaded() if isinstance(loaded, type) else loaded
 
 
+def _arguments(given: dict[str, Any]) -> dict[str, Any]:
+    """The options of the server that the settings give."""
+    arguments = {name: _hook(given[key]) for key, name in HOOKS.items() if given.get(key) is not None}
+    arguments |= {name: _object(given[key]) for key, name in OBJECTS.items() if given.get(key) is not None}
+    return arguments | {name: given[key] for key, name in VALUES.items() if key in given}
+
+
+def _link(alias: str, warn: Any) -> Any:
+    """The link of this process to the channel layer ``alias``."""
+    from .layer import LayerLink
+
+    link = LayerLink(alias)
+    if link.capacity < MIN_CAPACITY:
+        warn(
+            f"dovetail: the channel layer '{alias}' has a capacity of {link.capacity} for the channels "
+            f"'dovetail*'. It drops the frames above it. Set channel_capacity to {MIN_CAPACITY} or more."
+        )
+    return link
+
+
 def build() -> dict[str, Any]:
     """Makes the server of the settings. Gives it with the options of the ASGI app."""
     given = options()
     warn = _load(given["ON_WARNING"]) if given.get("ON_WARNING") else warnings.warn
-    arguments: dict[str, Any] = {"on_warning": warn}
-    for key, name in HOOKS.items():
-        if given.get(key) is not None:
-            arguments[name] = _hook(given[key])
-    for key, name in OBJECTS.items():
-        if given.get(key) is not None:
-            arguments[name] = _object(given[key])
-    for key, name in VALUES.items():
-        if key in given:
-            arguments[name] = given[key]
+    arguments = {"on_warning": warn, **_arguments(given)}
     if "notifications" not in arguments:
         from .notifications import ModelNotificationStore
 
         arguments["notifications"] = ModelNotificationStore()
 
     link = bus = None
-    alias = given.get("CHANNEL_LAYER")
-    if alias:
+    if given.get("CHANNEL_LAYER"):
         # More than one process: the members of a room and the SSE frames through the channel
         # layer, and the store feed in the cache.
         from .feed import CacheFeedLog
-        from .layer import ChannelLayerFanout, LayerBus, LayerLink
+        from .layer import ChannelLayerFanout, LayerBus
 
-        link = LayerLink(alias)
-        if link.capacity < MIN_CAPACITY:
-            warn(
-                f"dovetail: the channel layer '{alias}' has a capacity of {link.capacity} for the channels "
-                f"'dovetail*'. It drops the frames above it. Set channel_capacity to {MIN_CAPACITY} or more."
-            )
+        link = _link(given["CHANNEL_LAYER"], warn)
         arguments.setdefault("fanout", ChannelLayerFanout(link))
         arguments.setdefault("feed_log", CacheFeedLog())
         bus = LayerBus(link)

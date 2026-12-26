@@ -107,6 +107,29 @@ describe('meshCall', () => {
     expect(ann.call.error).toBe(CALLS_UNAVAILABLE)
   })
 
+  it('removes the call fields from the presence on a server of version 1', async () => {
+    const w = world({ signals: false })
+    const ann = w.person('ann', 'peer-ann')
+    const bob = w.person('bob', 'peer-bob')
+    await settle(w.clock)
+    ann.call.join()
+    await settle(w.clock)
+    expect(ann.call.state).toBe(CallState.Left)
+    expect(bob.presence.state.peers[0]?.extra).toEqual({})
+  })
+
+  it('connects when one person makes the call and joins it later', async () => {
+    const w = world()
+    const bob = w.person('bob', 'peer-bob')
+    const ann = w.person('ann', 'peer-ann')
+    bob.call.join()
+    await settle(w.clock)
+    ann.call.join()
+    await settle(w.clock)
+    expect(ann.call.peers.map(p => p.state)).toEqual(['connected'])
+    expect(bob.call.peers.map(p => p.state)).toEqual(['connected'])
+  })
+
   it('goes to reconnecting when the connection drops, and back when it opens again', async () => {
     const w = world()
     const ann = w.person('ann', 'peer-ann')

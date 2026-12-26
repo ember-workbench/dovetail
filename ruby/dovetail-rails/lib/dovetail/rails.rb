@@ -63,12 +63,19 @@ module Dovetail
       # support agents are closed from the start. With `support_agent` or `support_store`, the
       # support desk starts with the server, so a member that joins gets the conversations.
       def server
-        @server ||= Dovetail::Server.new(**config.to_h).tap do |made|
-          @sweeper = Concurrent::TimerTask.execute(execution_interval: SWEEP_EVERY) { made.sweep_awareness }
-          made.guard(&Dovetail::Support.guard(method(:support_agent?)))
-          @support = support_desk(made) if config.support_agent || config.support_store
+        @server || SERVER_LOCK.synchronize do
+          @server ||= Dovetail::Server.new(**config.to_h).tap do |made|
+            @sweeper = Concurrent::TimerTask.execute(execution_interval: SWEEP_EVERY) { made.sweep_awareness }
+            made.guard(&Dovetail::Support.guard(method(:support_agent?)))
+            @support = support_desk(made) if config.support_agent || config.support_store
+          end
         end
       end
+
+      # Two requests can ask for the server at the same time. A Monitor, because a hook that the
+      # configuration calls can ask for it too.
+      SERVER_LOCK = Monitor.new
+      private_constant :SERVER_LOCK
 
       # The timer of the awareness sweep, after the server started.
       attr_reader :sweeper

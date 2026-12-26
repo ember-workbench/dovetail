@@ -1,4 +1,9 @@
+import asyncio
+
 import pytest
+from asgiref.sync import async_to_sync
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from dovetail_sync.stores import MemoryNotificationStore
 
 from dovetail_django.models import Notification
@@ -49,9 +54,36 @@ class TestModelNotificationStore:
             {"limit": 500},
             {"before": "none"},
             {"filter": "unread", "limit": 5},
-            {"filter": "unread", "before": "read"},
         ):
             assert await store.list("u1", **options) == memory.list("u1", **options), options
+
+    async def test_gives_the_next_page_when_the_cursor_left_the_filter(self, store):
+        page = await store.list("u1", filter="unread", limit=2)
+        assert page["next"] == "n3"
+        await store.update("u1", "n3", {"readAt": AT})
+        page = await store.list("u1", filter="unread", limit=2, before="n3")
+        assert ([n["id"] for n in page["data"]], page["next"]) == (["n2", "n1"], "n1")
+        assert await store.list("u1", before="other") == {"data": [], "next": None}
+
+    async def test_keeps_two_changes_at_the_same_time(self, store):
+        await asyncio.gather(
+            store.update("u1", "n0", {"readAt": AT}),
+            store.update("u1", "n0", {"archivedAt": AT}),
+        )
+        attributes = (await store.get("u1", "n0"))["attributes"]
+        assert (attributes["readAt"], attributes["archivedAt"]) == (AT, AT)
+
+    def test_marks_all_as_read_with_a_fixed_number_of_queries(self):
+        store = ModelNotificationStore()
+        counts = []
+        for size in (2, 20):
+            user = f"q{size}"
+            for index in range(size):
+                async_to_sync(store.add)(user, resource(f"n{index}"))
+            with CaptureQueriesContext(connection) as queries:
+                assert len(async_to_sync(store.mark_all_read)(user, AT)) == size
+            counts.append(len(queries))
+        assert counts[0] == counts[1]
 
     async def test_changes_only_the_three_times(self, store):
         changed = await store.update("u1", "n0", {"readAt": AT, "verb": "other"})
@@ -68,6 +100,12 @@ class TestModelNotificationStore:
         assert await store.unread_count("u1") == 3
         await store.update("u1", "n1", {"archivedAt": None})
         assert await store.unread_count("u1") == 4
+
+    async def test_changes_the_first_of_two_notifications_with_one_id(self, store):
+        await store.add("u1", resource("n0"))
+        await store.update("u1", "n0", {"readAt": AT})
+        rows = Notification.objects.filter(user_id="u1", uid="n0").order_by("pk")
+        assert [row.unread async for row in rows] == [False, True]
 
     async def test_marks_all_as_read_and_gives_the_ones_that_changed(self, store):
         changed = await store.mark_all_read("u1", AT)

@@ -10,6 +10,8 @@ module Dovetail
       # so `CableFanout` subscribes it to the pubsub of ActionCable itself.
       class Connection
         READ_BYTES = 16_384
+        # The seconds that the end of a connection waits for the client to read the last bytes.
+        LINGER = 5
 
         attr_reader :io, :session, :opened_at
         attr_accessor :monitor
@@ -49,14 +51,7 @@ module Dovetail
 
         # Called by the reactor: the socket takes bytes.
         def writable
-          done = @out_lock.synchronize do
-            unless @out.empty?
-              written = @io.write_nonblock(@out, exception: false)
-              @out = @out.byteslice(written..) if written.is_a?(Integer)
-            end
-            @out.empty?
-          end
-          return unless done
+          return unless write_out
 
           @monitor.interests = :r if @monitor && !@monitor.closed?
           @hub.reactor.detach(self) if @close_after_flush
@@ -67,6 +62,12 @@ module Dovetail
         # Gives one frame of the client to the session, after the frames before it.
         def deliver(text)
           run_in_order { @session.receive(text) }
+        end
+
+        # Ends a session with no `hello`. It runs after the frames that wait, so a hello that a slow
+        # hook checks still counts, and the reactor does not wait for the hook.
+        def close_silent
+          run_in_order { @session.close(1008, "no hello") if @session.version.nil? }
         end
 
         # Ends the connection: the session closes after the frames that wait, and the socket
@@ -80,6 +81,8 @@ module Dovetail
           if clean
             @close_after_flush = true
             @hub.reactor.flush(self)
+            # A client that does not read must not keep the socket open.
+            @hub.reactor.after(LINGER) { @hub.reactor.detach(self) }
           else
             @hub.reactor.detach(self)
           end
@@ -88,6 +91,15 @@ module Dovetail
         def ended? = @ended
 
         private
+
+        # Writes the bytes that the socket takes. True when no byte waits.
+        def write_out
+          @out_lock.synchronize do
+            written = @out.empty? ? 0 : @io.write_nonblock(@out, exception: false)
+            @out = @out.byteslice(written..) if written.is_a?(Integer)
+            @out.empty?
+          end
+        end
 
         # Adds bytes to the write buffer. A client that does not read must not fill the memory
         # of the server: over `max_buffered_bytes`, the connection ends.
@@ -103,13 +115,17 @@ module Dovetail
 
         # Runs the blocks of one connection one at a time, in order, on the worker pool.
         def run_in_order(&block)
+          @hub.workers.post { drain } if enqueue(block)
+        end
+
+        # Adds a block. True when no worker runs the blocks of this connection now.
+        def enqueue(block)
           @inbox_lock.synchronize do
             @inbox << block
-            return if @draining
-
+            idle = !@draining
             @draining = true
+            idle
           end
-          @hub.workers.post { drain }
         end
 
         def drain

@@ -18,7 +18,7 @@ module Dovetail
       def send_text(text) = @channel.__send__(:transmit, { "frame" => text })
       def close(_code, _reason) = @channel.__send__(:stop_all_streams)
       def stream_room(room, &ready) = @channel.__send__(:dovetail_stream, room, &ready)
-      def stop_room(room) = @channel.__send__(:stop_stream_from, "dovetail:#{room}")
+      def stop_room(room) = @channel.__send__(:dovetail_stop, room)
     end
 
     def receive(data)
@@ -47,6 +47,8 @@ module Dovetail
       @order = Mutex.new
       @waiting = {}
       @next_seq = 1
+      @room_streams = {}
+      @live_lock = Mutex.new
     end
 
     # Keeps the frame until each frame before it ran, then runs each frame that is ready.
@@ -70,22 +72,59 @@ module Dovetail
       @session&.closed
     end
 
+    # The stream of one room: if it is live, and the blocks that wait until it is.
+    RoomStream = Struct.new(:live, :waiting)
+    private_constant :RoomStream
+
     # Streams the room, as `stream_from` does, and calls `ready` when the subscription is live.
     # `stream_from` gives no such callback: it subscribes later on the event loop, so a broadcast
     # just after the ack of the join did not reach the new member. `ready` runs on the worker
     # pool, as the frames of the stream do.
+    #
+    # A second join of a room has its stream already. Another subscription would send each frame two
+    # times, and a leave stops only one of them.
     def dovetail_stream(room, &ready)
       return if unsubscribed?
 
       broadcasting = "dovetail:#{room}"
+      stream = @room_streams[broadcasting]
+      stream ? join_stream(stream, ready) : open_stream(broadcasting, ready)
+    end
+
+    def open_stream(broadcasting, ready)
+      stream = @room_streams[broadcasting] = RoomStream.new(false, [ready].compact)
       relay = lambda do |message|
         transmit({ "frame" => message["frame"] }) unless message["except"] == @session.id
       end
       handler = worker_pool_stream_handler(broadcasting, relay, coder: ActiveSupport::JSON)
       streams[broadcasting] = handler
       pubsub.subscribe(broadcasting, handler, lambda do
-        connection.worker_pool.async_invoke(ready, :call, connection: connection) if ready
+        connection.worker_pool.async_invoke(-> { stream_live(stream) }, :call, connection: connection)
       end)
+    rescue StandardError
+      # The next join of the room subscribes again.
+      @room_streams.delete(broadcasting)
+      streams.delete(broadcasting)
+      raise
+    end
+
+    # Runs the block now, or when the stream is live.
+    def join_stream(stream, ready)
+      live = @live_lock.synchronize { stream.live || (stream.waiting << ready && false) }
+      ready.call if live
+    end
+
+    def stream_live(stream)
+      waiting = @live_lock.synchronize do
+        stream.live = true
+        stream.waiting
+      end
+      waiting.each(&:call)
+    end
+
+    def dovetail_stop(room)
+      @room_streams.delete("dovetail:#{room}")
+      stop_stream_from("dovetail:#{room}")
     end
   end
 end

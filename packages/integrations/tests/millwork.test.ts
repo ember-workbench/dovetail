@@ -139,6 +139,7 @@ describe('rollbackShapes', () => {
     return () => slot.node() as Address
   }
 
+  const address = { type: 'address', id: '9' }
   const order = (city: string): JsonApiDocument => ({
     data: { type: 'order', id: '1', attributes: { shipTo: { city, zip: '1' } } },
   })
@@ -165,6 +166,27 @@ describe('rollbackShapes', () => {
     // A dismiss changes the ledger, but it is not a new reject.
     ledger.dismiss('w1')
     expect(shapesOf).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('asks for the shapes of each record of the write: the data, the included ones, a delete', () => {
+    const ledger = new OptimisticLedger(storeSink(new RawStore()))
+    const asked: string[] = []
+    const stop = rollbackShapes(ledger, ref => {
+      asked.push(`${ref.type}:${ref.id}`)
+      return []
+    })
+    const one = { type: 'order', id: '1' }
+    const two = { type: 'order', id: '2' }
+    ledger.apply('w1', { op: 'upsert', document: { data: [one, two], included: [address] } })
+    ledger.reject('w1', 422, [])
+    expect(asked.splice(0)).toEqual(['order:1', 'order:2', 'address:9'])
+    ledger.apply('w2', { op: 'upsert', document: { data: null } })
+    ledger.reject('w2', 422, [])
+    expect(asked).toEqual([])
+    ledger.apply('w3', { op: 'delete', ref: one })
+    ledger.reject('w3', 422, [])
+    expect(asked).toEqual(['order:1'])
     stop()
   })
 

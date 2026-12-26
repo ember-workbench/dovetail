@@ -237,6 +237,10 @@ class TestSse:
         app = make(Server(limits={"max_message_bytes": 1000}))
         _, connection, _ = await stream(app)
         assert (await post(app, connection, "x" * 2000))[0] == 413
+        # The answer does not wait for the end of the body.
+        client = Client(app, http("POST", "/sse"))
+        client.give({"type": "http.request", "body": b"x" * 1001, "more_body": True})
+        assert (await client.next())["status"] == 413
 
     async def test_answers_503_to_a_new_stream_over_max_connections(self, make):
         app = make(limits={"max_connections": 1})
@@ -278,6 +282,21 @@ class TestSse:
         monkeypatch.setattr(asgi, "HEARTBEAT", 0.02)
         client, _, _ = await stream(make())
         assert (await client.next())["body"] == b": ping\n\n"
+
+    async def test_joins_the_parts_of_a_post_and_drops_one_that_the_client_stops(self, make):
+        app = make()
+        client, connection, _ = await stream(app)
+        scope = http("POST", "/sse", {"Dovetail-Connection": connection})
+        stopped = Client(app, scope)
+        stopped.give({"type": "http.request", "body": HELLO.encode(), "more_body": True})
+        stopped.give({"type": "http.disconnect"})
+        await stopped.done()
+        assert stopped.outgoing.empty()
+        parts = Client(app, scope)
+        parts.give({"type": "http.request", "body": HELLO[:9].encode(), "more_body": True})
+        parts.give({"type": "http.request", "body": HELLO[9:].encode()})
+        assert await parts.next() == {"type": "http.response.start", "status": 202, "headers": []}
+        assert (await event(client))["type"] == "welcome"
 
     async def test_answers_a_post_that_is_not_utf_8_with_an_error_on_the_stream(self, make):
         app = make()
@@ -334,6 +353,56 @@ class TestSseWithABus:
         client.give({"type": "http.disconnect"})
         await client.done()
         assert bus.listeners == []
+
+    async def test_opens_a_stream_only_when_it_listens_to_the_bus(self, make):
+        class SlowBus(MemoryBus):
+            def __init__(self):
+                super().__init__()
+                self.confirm = asyncio.Event()
+
+            async def subscribe(self, listener):
+                await self.confirm.wait()
+                return await super().subscribe(listener)
+
+        bus = SlowBus()
+        app = make(bus=bus)
+        streams = [asyncio.ensure_future(stream(app)) for _ in range(2)]
+        await asyncio.sleep(0.02)
+        assert [task.done() for task in streams] == [False, False]
+        bus.confirm.set()
+        for client, connection, _ in await asyncio.gather(*streams):
+            await post(app, connection, HELLO)
+            assert (await event(client))["type"] == "welcome"
+        assert len(bus.listeners) == 1
+
+    async def test_stops_listening_when_each_stream_ended_before_the_bus_was_ready(self, make):
+        bus = MemoryBus()
+        hub = make(bus=bus).hub
+        adding = asyncio.ensure_future(hub.add_stream("s", hub.open(), ""))
+        await asyncio.sleep(0)
+        hub.remove_stream("s")
+        await adding
+        assert bus.listeners == []
+
+    async def test_listens_again_after_a_subscription_that_failed(self, make):
+        class BrokenBus(MemoryBus):
+            broken = True
+
+            async def subscribe(self, listener):
+                if self.broken:
+                    raise ConnectionError("the bus is down")
+                return await super().subscribe(listener)
+
+        bus = BrokenBus()
+        app = make(bus=bus)
+        client = Client(app, http("GET", "/sse"))
+        with pytest.raises(ConnectionError):
+            await client.done()
+        assert (app.hub.size, app.hub.streams, app.server.connections) == (0, {}, 0)
+        bus.broken = False
+        client, connection, _ = await stream(app)
+        await post(app, connection, HELLO)
+        assert (await event(client))["type"] == "welcome"
 
 
 ACTOR = {"type": "user", "id": "u2"}
@@ -396,6 +465,56 @@ class TestRoutes:
         assert (await request(app, "GET", "/ws"))[0] == 426
         assert (await request(app, "DELETE", "/sse"))[0] == 404
 
+    @pytest.mark.parametrize("fallback", [False, True])
+    @pytest.mark.parametrize(
+        ("kind", "method", "path", "answer"),
+        [
+            ("http", "GET", "/d/ws", 426),
+            ("http", "GET", "/d/ws/", 426),
+            ("http", "DELETE", "/d/sse", 404),
+            ("http", "PUT", "/d/notifications", 404),
+            ("http", "GET", "/d/notifications/read-all", 404),
+            ("http", "GET", "/d/notifications/", 401),
+            ("http", "POST", "/d/notifications/read-all", 401),
+            ("http", "GET", "/d/other", "fallback"),
+            ("http", "GET", "/d", "fallback"),
+            ("http", "GET", "/other", "fallback"),
+            ("http", "GET", "/d/socket.io/", "fallback"),
+            ("websocket", None, "/d/sse", "fallback"),
+            ("websocket", None, "/ws", "fallback"),
+        ],
+    )
+    async def test_routes_each_path(self, make, kind, method, path, answer, fallback):
+        seen = []
+
+        async def other(scope, receive, send):
+            seen.append(scope["path"])
+
+        app = make(path="/d", fallback=other if fallback else None)
+        if kind == "http":
+            client = Client(app, http(method, path))
+        else:
+            client = Client(app, {"type": "websocket", "path": path, "headers": []})
+            client.give({"type": "websocket.connect"})
+        await client.done()
+        if answer == "fallback" and fallback:
+            assert seen == [path]
+            return
+        first = await client.next()
+        assert seen == []
+        if kind == "websocket":
+            assert first == {"type": "websocket.close", "code": 1008}
+        else:
+            assert first["status"] == (404 if answer == "fallback" else answer)
+
+    async def test_gives_the_socket_io_paths_to_the_socket_io_app(self, make):
+        app = make(path="/d", socketio={"cors_allowed_origins": []})
+        for path in ("/d/socket.io", "/d/socket.io/"):
+            client = Client(app, {**http("GET", path, query=b"EIO=4&transport=polling"), "server": ("h", 80)})
+            client.give({"type": "http.request", "body": b"", "more_body": False})
+            assert (await client.next())["status"] == 200
+        assert (await request(app, "GET", "/d/socket.iox"))[0] == 404
+
     async def test_refuses_a_websocket_on_another_path(self, make):
         client = Client(make(), {"type": "websocket", "path": "/other", "headers": []})
         client.give({"type": "websocket.connect"})
@@ -449,3 +568,19 @@ class TestRoutes:
         assert (await frame(b))["state"] == {"x": 1}
         now[0] += 31
         assert (await frame(b))["state"] is None
+
+    async def test_sweeps_again_after_a_sweep_that_failed(self, make, monkeypatch):
+        monkeypatch.setattr(asgi, "SWEEP_EVERY", 0.01)
+        errors, sweeps = [], []
+        server = Server(on_error=errors.append)
+
+        async def sweep_awareness():
+            sweeps.append(1)
+            if len(sweeps) == 1:
+                raise RuntimeError("the broker is down")
+
+        monkeypatch.setattr(server, "sweep_awareness", sweep_awareness)
+        await socket(make(server))
+        await asyncio.sleep(0.1)
+        assert [str(error) for error in errors] == ["the broker is down"]
+        assert len(sweeps) > 1

@@ -80,6 +80,15 @@ const isObject = (value: JsonValue | undefined): value is JsonObject =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** The value of a JSON text, or undefined when the text is wrong. */
+function readJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 /** The number of channel states of each session that the stale check keeps. */
 const HISTORY = 16
 
@@ -99,8 +108,8 @@ export class ChannelPresence {
   readonly #server = new Map<string, JsonObject>()
   /** The last channel states of each session, with their text, newest last. */
   readonly #history = new Map<string, { text: string; state: JsonObject }[]>()
-  /** The last sequence number from each peer. */
-  readonly #seq = new Map<string, number>()
+  /** The last sequence number on each channel. A peer that loads its page again starts at 1. */
+  readonly #seq = new WeakMap<DataChannelLike, number>()
   #nextSeq = 0
   #applying = false
   #stops: (() => void)[]
@@ -134,7 +143,7 @@ export class ChannelPresence {
         if (this.#stops.length > 0) this.#send(channel)
       })
       channel.addEventListener('message', ({ data }) => {
-        if (this.#stops.length > 0) this.#receive(peer, data)
+        if (this.#stops.length > 0) this.#receive(peer, channel, data)
       })
       if (channel.readyState === 'open') this.#send(channel)
     }
@@ -158,8 +167,8 @@ export class ChannelPresence {
     }
   }
 
-  #receive(peer: string, data: unknown): void {
-    const state = this.#read(peer, data)
+  #receive(peer: string, channel: DataChannelLike, data: unknown): void {
+    const state = this.#read(channel, data)
     const session = this.#options.transport.peers.find(p => p.peer === peer)?.session
     const known = session === undefined ? undefined : this.#server.get(session)
     if (!state || session === undefined || !known) {
@@ -176,9 +185,9 @@ export class ChannelPresence {
   }
 
   /** The state of a channel message, or undefined when the message is not valid. */
-  #read(peer: string, data: unknown): JsonObject | undefined {
+  #read(channel: DataChannelLike, data: unknown): JsonObject | undefined {
     const frame = this.#parse(data)
-    if (!frame || frame.seq <= (this.#seq.get(peer) ?? 0)) return undefined
+    if (!frame || frame.seq <= (this.#seq.get(channel) ?? 0)) return undefined
     // The checks of the protocol for an awareness state: a JSON object, with the depth limit.
     const parsed = parseMessage(
       { type: 'awareness', room: 'channel', state: frame.state },
@@ -186,7 +195,7 @@ export class ChannelPresence {
     )
     if (!parsed.ok || parsed.message.type !== 'awareness' || parsed.message.state === null)
       return undefined
-    this.#seq.set(peer, frame.seq)
+    this.#seq.set(channel, frame.seq)
     return parsed.message.state
   }
 
@@ -194,12 +203,7 @@ export class ChannelPresence {
   #parse(data: unknown): { seq: number; state: unknown } | undefined {
     if (typeof data !== 'string') return undefined
     if (this.#encoder.encode(data).length > (this.#options.maxBytes ?? 65_536)) return undefined
-    let value: unknown
-    try {
-      value = JSON.parse(data)
-    } catch {
-      return undefined
-    }
+    const value = readJson(data)
     if (!isRecord(value)) return undefined
     const { t, seq, state } = value
     if (t !== 'awareness' || typeof seq !== 'number' || !Number.isInteger(seq)) return undefined
@@ -231,12 +235,13 @@ export class ChannelPresence {
     this.#server.set(session, state)
     const history = this.#history.get(session)
     if (!history || history.length === 0) return
-    const text = stable(state)
-    let index = -1
-    history.forEach((entry, i) => {
-      if (entry.text === text) index = i
-    })
-    const newest = history[history.length - 1]
+    this.#compare(session, stable(state), history)
+  }
+
+  /** Compares the text of a server state with the channel states of the session. */
+  #compare(session: string, text: string, history: { text: string; state: JsonObject }[]): void {
+    const index = history.map(entry => entry.text).lastIndexOf(text)
+    const newest = history.at(-1)
     if (index === -1) {
       // A state that the channel never gave: the server is the authority.
       this.#history.delete(session)

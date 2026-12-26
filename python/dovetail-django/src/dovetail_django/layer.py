@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -38,6 +39,8 @@ class LayerLink:
         self.alias = alias
         self._refresh = refresh
         self._handlers: dict[str, list[Handler]] = {}
+        # A lock goes away when no call uses it.
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._channel: str | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._tasks: list[asyncio.Task[None]] = []
@@ -68,20 +71,37 @@ class LayerLink:
     async def subscribe(self, group: str, handler: Handler) -> None:
         """Gives each message of the group to the handler. It returns when the group is live."""
         channel = await self._start()
-        handlers = self._handlers.setdefault(group, [])
-        handlers.append(handler)
-        if len(handlers) == 1:
-            await self.layer.group_add(group, channel)
+        async with self._lock_of(group):
+            handlers = self._handlers.setdefault(group, [])
+            # Before the group is live, so the handler gets the first message too.
+            handlers.append(handler)
+            if len(handlers) > 1:
+                return
+            try:
+                await self.layer.group_add(group, channel)
+            except BaseException:
+                self._handlers.pop(group, None)
+                raise
 
     async def unsubscribe(self, group: str, handler: Handler) -> None:
         handlers = self._handlers.get(group)
         if not handlers or handler not in handlers:
             return
         handlers.remove(handler)
-        if not handlers:
+        async with self._lock_of(group):
+            # Another handler can come while this one waits for the lock.
+            if self._handlers.get(group, True):
+                return
             del self._handlers[group]
             if self._channel:
                 await self.layer.group_discard(group, self._channel)
+
+    def _lock_of(self, group: str) -> asyncio.Lock:
+        """The lock of a group: the layer gets the changes of a group one at a time, in order."""
+        lock = self._locks.get(group)
+        if lock is None:
+            lock = self._locks[group] = asyncio.Lock()
+        return lock
 
     async def send(self, group: str, payload: dict[str, Any]) -> None:
         """Sends a message to the group, from each event loop of each process."""
@@ -93,6 +113,7 @@ class LayerLink:
                 task.cancel()
         self._tasks.clear()
         self._handlers.clear()
+        self._locks = weakref.WeakValueDictionary()
         self._channel = None
         self._loop = None
 
@@ -150,8 +171,9 @@ class ChannelLayerFanout:
                 if session.is_open and message.get("except") != session.id:
                     session.sink.send_text(message["frame"])
 
-            self._handlers[key] = handler
+            # A join that fails here can come again, so the key comes after the subscription.
             await self._link.subscribe(group_of(room), handler)
+            self._handlers[key] = handler
         await ready()
 
     async def leave(self, session: Any, room: str) -> None:

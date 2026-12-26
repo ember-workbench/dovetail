@@ -24,10 +24,11 @@ import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
 
-from .server import Server, Session, user_id_of
+from .server import Server, Session, call, user_id_of
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -45,8 +46,15 @@ DEFAULT_LIMITS: dict[str, int] = {
 HEARTBEAT = 15.0
 #: The seconds between two sweeps of the old awareness states.
 SWEEP_EVERY = 5.0
+STREAM_HEADERS = [
+    (b"content-type", b"text/event-stream"),
+    (b"cache-control", b"no-cache"),
+    (b"x-accel-buffering", b"no"),
+]
 JSON_API = (b"content-type", b"application/vnd.api+json")
 FILTERS = ("unread", "all", "archived")
+#: The HTTP paths of the server. Another method on them does not go to the fallback app.
+ROUTES = ("/ws", "/sse", "/notifications", "/notifications/read-all")
 
 
 class Bus(Protocol):
@@ -85,7 +93,8 @@ class Connection:
         self._buffered += len(text)
         # A client that does not read must not fill the memory of the server.
         if self._buffered > self._max:
-            return self.close(1013, "too slow")
+            self.close(1013, "too slow")
+            return
         self.queue.put_nowait(("text", text, None))
 
     def close(self, code: int, reason: str) -> None:
@@ -113,7 +122,7 @@ class Hub:
         self.streams: dict[str, tuple[Connection, str, asyncio.Queue[str | None]]] = {}
         self._sweeper: asyncio.Task[None] | None = None
         self._unsubscribe: Callable[[], None] | None = None
-        self._subscribed = False
+        self._subscribing = asyncio.Lock()
         self._timers: set[asyncio.TimerHandle] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -156,10 +165,12 @@ class Hub:
     async def add_stream(self, id: str, connection: Connection, auth: str) -> asyncio.Queue[str | None]:
         frames: asyncio.Queue[str | None] = asyncio.Queue()
         self.streams[id] = (connection, auth, frames)
-        # With a bus, the hub listens to it while it has a stream.
-        if self.bus and not self._subscribed:
-            self._subscribed = True
-            self._unsubscribe = await self.bus.subscribe(self._from_bus)
+        # With a bus, the hub listens to it while it has a stream. Each new stream waits until the
+        # bus confirms the subscription.
+        if self.bus:
+            async with self._subscribing:
+                if not self._unsubscribe:
+                    self._unsubscribe = await self.bus.subscribe(self._from_bus)
             # Each stream ended while the bus confirmed the subscription.
             if not self.streams:
                 self._stop_listening()
@@ -174,7 +185,6 @@ class Hub:
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
-            self._subscribed = False
 
     async def post(self, id: str, auth: str, text: str) -> int:
         """Gives the frame of a ``POST /sse`` to its stream. Answers the HTTP status."""
@@ -208,7 +218,8 @@ class Hub:
         # This process cannot answer 403 to the POST of another process, so it ends the stream.
         # The client then connects again, as after a POST that fails.
         if message.get("auth") != auth:
-            return connection.close(1008, "forbidden")
+            connection.close(1008, "forbidden")
+            return
         frames.put_nowait(message.get("text", ""))
 
     def _sweep(self) -> None:
@@ -218,7 +229,10 @@ class Hub:
         async def sweep() -> None:
             while True:
                 await asyncio.sleep(SWEEP_EVERY)
-                await self.server.sweep_awareness()
+                try:
+                    await self.server.sweep_awareness()
+                except Exception as error:
+                    await self.server._report(error)
 
         self._sweeper = asyncio.ensure_future(sweep())
 
@@ -245,6 +259,7 @@ class DovetailASGI:
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
 
+    # skillsaw-exempt CQ-PARAM: a public constructor, and each parameter is a keyword option of the app
     def __init__(
         self,
         server: Server,
@@ -269,6 +284,23 @@ class DovetailASGI:
         self.webhooks = webhooks
         self.support = support
         self.hub = Hub(server, limits, bus)
+        self._http: dict[tuple[str | None, str], ASGIApp] = {
+            ("GET", "/sse"): self._stream,
+            ("POST", "/sse"): self._post,
+            ("GET", "/notifications"): self._notifications,
+            ("POST", "/notifications/read-all"): self._read_all,
+        }
+        # The endpoints of the modules that the app has. A module reads the method itself.
+        modules = {
+            "/locks": (locks, self._locks),
+            "/comments": (comments, self._comments),
+            "/ai": (ai, self._ai),
+            "/webhooks": (webhooks, partial(self._webhooks, "")),
+            "/support": (support, self._support),
+        }
+        self._modules: dict[str, ASGIApp] = {
+            route: endpoint for route, (module, endpoint) in modules.items() if module is not None
+        }
         self._socketio: ASGIApp | None = None
         if socketio is not False:
             from .socketio import socketio_app
@@ -278,55 +310,39 @@ class DovetailASGI:
             )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "lifespan":
-            return await self._lifespan(scope, receive, send)
+        await self._app_of(scope)(scope, receive, send)
+
+    def _app_of(self, scope: Scope) -> ASGIApp:
+        """The endpoint of a request. Another path goes to the fallback app."""
+        kind = scope["type"]
+        if kind == "lifespan":
+            return self._lifespan
         full = scope.get("path", "")
-        inside = full == self.path or full.startswith(f"{self.path}/")
-        route = full[len(self.path) :].rstrip("/") if inside else None
-        if route is not None and scope["type"] == "websocket" and route == "/ws":
-            return await self._websocket(receive, send)
-        if (
-            route is not None
-            and (route == "/socket.io" or route.startswith("/socket.io/"))
-            and self._socketio
-        ):
-            return await self._socketio(scope, receive, send)
-        if route is not None and scope["type"] == "http":
-            method = scope["method"]
-            if (method, route) == ("GET", "/sse"):
-                return await self._stream(scope, receive, send)
-            if (method, route) == ("POST", "/sse"):
-                return await self._post(scope, receive, send)
-            if (method, route) == ("GET", "/notifications"):
-                return await self._notifications(scope, send)
-            if (method, route) == ("POST", "/notifications/read-all"):
-                return await self._read_all(scope, send)
-            if route == "/locks" and self.locks is not None:
-                return await self._locks(scope, receive, send)
-            if route == "/comments" and self.comments is not None:
-                return await self._comments(scope, receive, send)
-            if route == "/support" and self.support is not None:
-                return await self._support(scope, receive, send)
-            if route == "/ai" and self.ai is not None:
-                return await self._ai(scope, receive, send)
-            if self.webhooks is not None and (route == "/webhooks" or route.startswith("/webhooks/")):
-                return await self._webhooks(route[10:], scope, receive, send)
-            if route in ("/ws", "/sse", "/notifications", "/notifications/read-all") or not self.fallback:
-                return await _error(
-                    send,
-                    404 if route != "/ws" else 426,
-                    "Not found" if route != "/ws" else "Upgrade Required",
-                )
-        if self.fallback:
-            return await self.fallback(scope, receive, send)
-        if scope["type"] == "websocket":
-            await receive()
-            return await send({"type": "websocket.close", "code": 1008})
-        await _error(send, 404, "Not found")
+        found = None
+        if full == self.path or full.startswith(f"{self.path}/"):
+            found = self._endpoint(kind, scope.get("method"), full[len(self.path) :].rstrip("/"))
+        return found or self.fallback or (_refuse_socket if kind == "websocket" else _not_found)
+
+    def _endpoint(self, kind: str, method: str | None, route: str) -> ASGIApp | None:
+        """The endpoint of a path under ``path``, or None."""
+        if kind == "websocket" and route == "/ws":
+            return self._websocket
+        if self._socketio and f"{route}/".startswith("/socket.io/"):
+            return self._socketio
+        if kind != "http":
+            return None
+        if route in self._modules:
+            return self._modules[route]
+        if route.startswith("/webhooks/") and self.webhooks is not None:
+            return partial(self._webhooks, route.removeprefix("/webhooks/"))
+        if route not in ROUTES:
+            return None
+        return self._http.get((method, route), _upgrade if route == "/ws" else _not_found)
 
     async def _lifespan(self, scope: Scope, receive: Receive, send: Send) -> None:
         if self.fallback:
-            return await self.fallback(scope, receive, send)
+            await self.fallback(scope, receive, send)
+            return
         while True:
             event = await receive()
             if event["type"] == "lifespan.startup":
@@ -336,40 +352,18 @@ class DovetailASGI:
                 await send({"type": "lifespan.shutdown.complete"})
                 return
 
-    async def _websocket(self, receive: Receive, send: Send) -> None:
+    async def _websocket(self, _scope: Scope, receive: Receive, send: Send) -> None:
         if (await receive())["type"] != "websocket.connect":
             return
         await send({"type": "websocket.accept"})
         if self.hub.full:
             # A WebSocket over the limit closes with 1013, as on the Node server.
-            return await send({"type": "websocket.close", "code": 1013, "reason": "too many connections"})
+            await send({"type": "websocket.close", "code": 1013, "reason": "too many connections"})
+            return
         connection = self.hub.open()
-        session = connection.session
-        assert session is not None
-        maximum = self.hub.limits["max_message_bytes"]
-
-        async def write() -> None:
-            while True:
-                kind, first, second = await connection.queue.get()
-                if kind == "close":
-                    return await send({"type": "websocket.close", "code": first, "reason": second})
-                await send({"type": "websocket.send", "text": first})
-                connection.sent(first)
-
-        writer = self.hub.spawn(write())
+        writer = self.hub.spawn(_write_socket(connection, send))
         try:
-            while True:
-                event = await receive()
-                if event["type"] != "websocket.receive":
-                    break
-                # A binary frame is not JSON text, so it gets an ``invalid-message`` error.
-                text = event.get("text")
-                if text is None:
-                    text = ""
-                if len(text) > maximum or len(text.encode("utf-8", "surrogatepass")) > maximum:
-                    connection.close(1009, "too large")
-                    continue
-                await session.receive(text)
+            await self._read_socket(connection, receive)
         finally:
             await self.hub.close(connection)
             # The frames that wait go out first, as the close frame of the server.
@@ -378,56 +372,36 @@ class DovetailASGI:
                 await asyncio.wait_for(writer, 1)
             writer.cancel()
 
-    async def _stream(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if self.hub.full:
-            return await _error(send, 503, "Too many connections")
-        id = str(uuid.uuid4())
-        connection = self.hub.open()
+    async def _read_socket(self, connection: Connection, receive: Receive) -> None:
+        """Gives each frame of a WebSocket to its session, until the client disconnects."""
         session = connection.session
         assert session is not None
-        # Before the ``open`` event, so the first POST finds the stream (also on the bus).
-        frames = await self.hub.add_stream(id, connection, _digest(scope))
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [
-                    (b"content-type", b"text/event-stream"),
-                    (b"cache-control", b"no-cache"),
-                    (b"x-accel-buffering", b"no"),
-                ],
-            }
-        )
+        maximum = self.hub.limits["max_message_bytes"]
+        while (event := await receive())["type"] == "websocket.receive":
+            # A binary frame is not JSON text, so it gets an ``invalid-message`` error.
+            text = event.get("text") or ""
+            if len(text) > maximum or len(text.encode("utf-8", "surrogatepass")) > maximum:
+                connection.close(1009, "too large")
+                continue
+            await session.receive(text)
 
-        async def body(text: str) -> None:
-            await send({"type": "http.response.body", "body": text.encode("utf-8"), "more_body": True})
-
-        async def watch() -> None:
-            # A client sends nothing on the stream: the next event is the disconnect.
-            while (await receive())["type"] != "http.disconnect":
-                pass
-            connection.close(1001, "the stream closed")
-
-        async def work() -> None:
-            # The frames of the POSTs run one at a time, in order.
-            while (text := await frames.get()) is not None:
-                await session.receive(text)
-
-        tasks = [self.hub.spawn(watch()), self.hub.spawn(work())]
+    async def _stream(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.hub.full:
+            await _error(send, 503, "Too many connections")
+            return
+        id = str(uuid.uuid4())
+        connection = self.hub.open()
+        tasks: list[asyncio.Task[Any]] = []
         try:
-            await body(f"event: open\ndata: {json.dumps({'connection': id})}\n\n")
-            while True:
-                try:
-                    kind, first, _ = await asyncio.wait_for(connection.queue.get(), HEARTBEAT)
-                except TimeoutError:
-                    # A comment line keeps an idle stream open through proxies.
-                    await body(": ping\n\n")
-                    continue
-                if kind == "close":
-                    break
-                # A frame is one line of JSON, so it is one ``data`` line.
-                await body(f"data: {first}\n\n")
-                connection.sent(first)
+            # Before the ``open`` event, so the first POST finds the stream (also on the bus).
+            frames = await self.hub.add_stream(id, connection, _digest(scope))
+            await send({"type": "http.response.start", "status": 200, "headers": STREAM_HEADERS})
+            tasks += [
+                self.hub.spawn(_watch_stream(connection, receive)),
+                self.hub.spawn(_run_frames(connection, frames)),
+            ]
+            await _body(send, f"event: open\ndata: {json.dumps({'connection': id})}\n\n")
+            await _write_stream(connection, send)
         finally:
             self.hub.remove_stream(id)
             for task in tasks:
@@ -438,28 +412,22 @@ class DovetailASGI:
 
     async def _post(self, scope: Scope, receive: Receive, send: Send) -> None:
         maximum = self.hub.limits["max_message_bytes"]
-        chunks: list[bytes] = []
-        size = 0
-        while True:
-            event = await receive()
-            if event["type"] != "http.request":
-                return
-            chunk = event.get("body", b"")
-            size += len(chunk)
-            if size > maximum:
-                return await _error(send, 413, "Payload Too Large")
-            chunks.append(chunk)
-            if not event.get("more_body"):
-                break
+        content = await _read_body(receive, maximum)
+        if content is None:
+            return
+        if len(content) > maximum:
+            await _error(send, 413, "Payload Too Large")
+            return
         try:
-            text = b"".join(chunks).decode("utf-8")
+            text = content.decode("utf-8")
         except UnicodeDecodeError:
             # The session answers a frame that is not valid with an ``invalid-message`` error.
             text = ""
         status = await self.hub.post(_header(scope, b"dovetail-connection"), _digest(scope), text)
         if status == 202:
             await send({"type": "http.response.start", "status": 202, "headers": []})
-            return await send({"type": "http.response.body", "body": b""})
+            await send({"type": "http.response.body", "body": b""})
+            return
         await _error(send, status, "Not found" if status == 404 else "Forbidden")
 
     async def _locks(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -492,7 +460,7 @@ class DovetailASGI:
         if scope["method"] != "POST":
             return await _error(send, 405, "Method not allowed")
         hooks = self.webhooks() if callable(self.webhooks) else self.webhooks
-        body = await _body(receive, hooks.max_body)
+        body = await _read_body(receive, hooks.max_body)
         if body is None:
             return
         headers = {
@@ -504,7 +472,7 @@ class DovetailASGI:
     async def _module(self, module: Any, most: int, scope: Scope, receive: Receive, send: Send) -> None:
         """The HTTP endpoint of a module: it reads the body, and the module gives the answer."""
         module = module() if callable(module) else module
-        body = await _body(receive, most)
+        body = await _read_body(receive, most)
         if body is None:
             return
         status, answer = await module.handle(scope["method"], _header(scope, b"authorization"), body)
@@ -514,45 +482,89 @@ class DovetailASGI:
         header = _header(scope, b"authorization")
         return await self.server.authenticate(header[7:] if header.startswith("Bearer ") else None)
 
-    async def _notifications(self, scope: Scope, send: Send) -> None:
+    async def _notifications(self, scope: Scope, _receive: Receive, send: Send) -> None:
         user = await self._user(scope)
         if user is None:
-            return await _error(send, 401, "Unauthorized")
+            await _error(send, 401, "Unauthorized")
+            return
         query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
         chosen = query.get("filter", "all")
         if chosen not in FILTERS:
-            return await _error(send, 400, "Unknown filter")
+            await _error(send, 400, "Unknown filter")
+            return
         try:
             limit = int(query.get("limit", 20))
         except ValueError:
             limit = 20
-        from .server import call
-
         store = self.server.notifications
         user_id = user_id_of(user)
         page = await call(store.list, user_id, filter=chosen, before=query.get("before"), limit=limit)
         unread = await call(store.unread_count, user_id)
         await _json(send, 200, {"data": page["data"], "meta": {"next": page["next"], "unread": unread}})
 
-    async def _read_all(self, scope: Scope, send: Send) -> None:
+    async def _read_all(self, scope: Scope, _receive: Receive, send: Send) -> None:
         user = await self._user(scope)
         if user is None:
-            return await _error(send, 401, "Unauthorized")
+            await _error(send, 401, "Unauthorized")
+            return
         updated = await self.server.mark_all_read(user_id_of(user))
         await _json(send, 200, {"meta": {"updated": updated}})
 
 
-async def _body(receive: Receive, most: int) -> bytes | None:
-    """The body of a request, until one byte more than ``most``. None when the client went away."""
-    body = b""
-    while len(body) <= most:
-        event = await receive()
-        if event["type"] != "http.request":
-            return None
-        body += event.get("body", b"")
-        if not event.get("more_body"):
-            break
-    return body
+async def _write_socket(connection: Connection, send: Send) -> None:
+    """Writes the queue of a connection to its WebSocket, until the close."""
+    while True:
+        kind, first, second = await connection.queue.get()
+        if kind == "close":
+            await send({"type": "websocket.close", "code": first, "reason": second})
+            return
+        await send({"type": "websocket.send", "text": first})
+        connection.sent(first)
+
+
+async def _body(send: Send, text: str) -> None:
+    await send({"type": "http.response.body", "body": text.encode("utf-8"), "more_body": True})
+
+
+async def _write_stream(connection: Connection, send: Send) -> None:
+    """Writes the queue of a connection to its event stream, until the close."""
+    while True:
+        try:
+            kind, first, _ = await asyncio.wait_for(connection.queue.get(), HEARTBEAT)
+        except TimeoutError:
+            # A comment line keeps an idle stream open through proxies.
+            await _body(send, ": ping\n\n")
+            continue
+        if kind == "close":
+            return
+        # A frame is one line of JSON, so it is one ``data`` line.
+        await _body(send, f"data: {first}\n\n")
+        connection.sent(first)
+
+
+async def _watch_stream(connection: Connection, receive: Receive) -> None:
+    # A client sends nothing on the stream: the next event is the disconnect.
+    while (await receive())["type"] != "http.disconnect":
+        pass
+    connection.close(1001, "the stream closed")
+
+
+async def _run_frames(connection: Connection, frames: asyncio.Queue[str | None]) -> None:
+    """Runs the frames of the POSTs of a stream one at a time, in order."""
+    session = connection.session
+    assert session is not None
+    while (text := await frames.get()) is not None:
+        await session.receive(text)
+
+
+async def _read_body(receive: Receive, maximum: int) -> bytes | None:
+    """The body of a request. It stops after ``maximum`` bytes. None when the client stops first."""
+    content = bytearray()
+    while (event := await receive())["type"] == "http.request":
+        content += event.get("body", b"")
+        if len(content) > maximum or not event.get("more_body"):
+            return bytes(content)
+    return None
 
 
 def _header(scope: Scope, name: bytes) -> str:
@@ -574,3 +586,16 @@ async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
 
 async def _error(send: Send, status: int, title: str) -> None:
     await _json(send, status, {"errors": [{"status": str(status), "title": title}]})
+
+
+async def _not_found(_scope: Scope, _receive: Receive, send: Send) -> None:
+    await _error(send, 404, "Not found")
+
+
+async def _upgrade(_scope: Scope, _receive: Receive, send: Send) -> None:
+    await _error(send, 426, "Upgrade Required")
+
+
+async def _refuse_socket(_scope: Scope, receive: Receive, send: Send) -> None:
+    await receive()
+    await send({"type": "websocket.close", "code": 1008})

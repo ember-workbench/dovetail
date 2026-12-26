@@ -20,6 +20,7 @@ import json
 import time
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPException
 from typing import Any
 
 __all__ = ["RelayClient", "RelayError", "sign_token", "verify_token"]
@@ -57,14 +58,20 @@ def verify_token(token: Any, secret: str, *, now: Callable[[], float] = time.tim
     payload, _, signature = token.partition(".")
     if not hmac.compare_digest(signature.encode(), _signature(payload, secret).encode()):
         return None
+    claims = _claims(payload)
+    end, user = claims.get("exp"), claims.get("user")
+    if not isinstance(end, int) or end <= now():
+        return None
+    return user if isinstance(user, dict) else None
+
+
+def _claims(payload: str) -> dict[str, Any]:
+    """The claims in the payload of a token. Empty when it is not a JSON object."""
     try:
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     except ValueError:
-        return None
-    if not isinstance(claims, dict) or not isinstance(claims.get("exp"), int) or claims["exp"] <= now():
-        return None
-    user = claims.get("user")
-    return user if isinstance(user, dict) else None
+        return {}
+    return claims if isinstance(claims, dict) else {}
 
 
 class RelayError(Exception):
@@ -107,7 +114,7 @@ class RelayClient:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 return json.loads(response.read())
-        except (OSError, ValueError) as error:
+        except (OSError, HTTPException, ValueError) as error:
             # No part of the body in the message: it can have the data of a user.
             raise RelayError(
                 f"dovetail: the relay did not take the {route}: {type(error).__name__}"

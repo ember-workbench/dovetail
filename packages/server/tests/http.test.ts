@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { WebSocket as NodeSocket, WebSocketServer } from 'ws'
+import type { Server as HttpServer } from 'node:http'
+import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import {
   MemoryServerBus,
@@ -224,6 +226,55 @@ class LateBus implements ServerBus {
     return this.#memory.subscribe(listener)
   }
 }
+
+describe('an SSE client that does not read', () => {
+  it('ends the response and its socket after a short time', async () => {
+    const server = createDovetailServer({
+      limits: { maxBufferedBytes: 10_000_000 },
+      onWarning: () => {},
+    })
+    const http = nodeServer(server) as HttpServer
+    await new Promise<void>(resolve => http.listen(0, resolve))
+    running = { close: () => new Promise(done => http.close(() => done())) }
+    const { port } = http.address() as AddressInfo
+    const wire = connect(port, '127.0.0.1')
+    wire.write('GET /sse HTTP/1.1\r\nHost: x\r\n\r\n')
+    const id = await new Promise<string>(resolve =>
+      wire.on('data', data => {
+        const match = /"connection":"([^"]+)"/.exec(String(data))
+        if (match?.[1]) resolve(match[1])
+      }),
+    )
+    const post = (message: unknown) =>
+      fetch(`http://127.0.0.1:${port}/sse`, {
+        method: 'POST',
+        headers: { 'dovetail-connection': id, connection: 'close' },
+        body: JSON.stringify(message),
+      })
+    await post({ type: 'hello', versions: [1] })
+    await post({ type: 'join', id: 'j', room: 'n' })
+    wire.pause()
+    const text = 'x'.repeat(900_000)
+    for (let i = 0; i < 40 && server.connections > 0; i++) {
+      server.publish('n', { data: { type: 'note', id: '1', attributes: { text } } })
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    expect(server.connections).toBe(0)
+    const open = () =>
+      new Promise<number>(resolve => http.getConnections((_error, count) => resolve(count)))
+    expect(await open()).toBe(1)
+    await expect.poll(open, { timeout: 8000 }).toBe(0)
+    wire.destroy()
+  }, 10_000)
+})
+
+describe('listen', () => {
+  it('rejects when the port is in use', async () => {
+    const { port } = await start()
+    const server = createDovetailServer()
+    await expect(listen(server, { port })).rejects.toThrow(/EADDRINUSE/)
+  })
+})
 
 describe('the SSE endpoint on two servers (ADR 0028)', () => {
   /** Two servers on one bus, each one on its own port. */

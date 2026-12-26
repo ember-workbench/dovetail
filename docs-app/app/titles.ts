@@ -1,12 +1,8 @@
 /** Words the sidebar spells in capitals. */
-const ACRONYMS: Record<string, string> = {
-  crdt: 'CRDT',
-}
+const ACRONYMS = new Map([['crdt', 'CRDT']])
 
 /** Names with a spelling of their own. */
-const NAMES: Record<string, string> = {
-  'co-edit': 'Co-Edit',
-}
+const NAMES = new Map([['co-edit', 'Co-Edit']])
 
 /**
  * A page or section's name in the sidebar, in title case: `store-feed` → "Store Feed",
@@ -15,10 +11,12 @@ const NAMES: Record<string, string> = {
 export function title(name: string): string {
   const bare = name.replace(/\.(g[jt]s\.)?md$/, '')
   if (bare === 'index') return 'Overview'
-  if (NAMES[bare]) return NAMES[bare]
-  return bare
-    .split('-')
-    .filter(Boolean)
-    .map(word => ACRONYMS[word] ?? word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
+  return (
+    NAMES.get(bare) ??
+    bare
+      .split('-')
+      .filter(Boolean)
+      .map(word => ACRONYMS.get(word) ?? word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ')
+  )
 }
