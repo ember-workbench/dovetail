@@ -69,7 +69,7 @@ wheels = [
 
 [[package]]
 name = "dovetail-fastapi"
-version = "2.0.1"
+version = "2.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "dovetail-sync", extra = ["socketio"] },
@@ -107,7 +107,7 @@ dev = [
 
 [[package]]
 name = "dovetail-sync"
-version = "2.0.1"
+version = "2.5.0"
 source = { editable = "../dovetail-sync" }
 
 [package.optional-dependencies]

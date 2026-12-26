@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dovetail-django"
-version = "2.0.1"
+version = "2.5.0"
 description = "Dovetail for Django: the WebSocket, SSE and Socket.IO endpoints, settings for the hooks, model decorators, and stores on the ORM, the cache and the channel layer."
 readme = "README.md"
 license = "MIT"
@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 authors = [{ name = "Joe Gaudet", email = "joe@joegaudet.com" }]
 keywords = ["django", "realtime", "offline", "sync", "crdt", "asgi", "websocket", "sse", "socket.io"]
 classifiers = ["Framework :: Django", "Framework :: Django :: 4.2", "Framework :: Django :: 5.2"]
-dependencies = ["dovetail-sync[socketio]==2.0.1", "django>=4.2"]
+dependencies = ["dovetail-sync[socketio]==2.5.0", "django>=4.2"]
 
 [project.optional-dependencies]
 # More than one process: the members of a room through the channel layer of Django Channels.

@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    dovetail (2.4.0)
+    dovetail (2.5.0)
 
 GEM
   remote: https://rubygems.org/

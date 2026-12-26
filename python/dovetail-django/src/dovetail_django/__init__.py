@@ -20,7 +20,7 @@ from asgiref.sync import sync_to_async
 from . import state
 from .broadcast import broadcasts, notifies
 
-__version__ = "2.0.1"
+__version__ = "2.5.0"
 
 __all__ = [
     "__version__",
