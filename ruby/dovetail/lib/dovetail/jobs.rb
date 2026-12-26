@@ -2,6 +2,8 @@
 
 require "json"
 require "securerandom"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # Live job status: a server tells the members of a room how far a long piece of work is. A job
@@ -35,19 +37,19 @@ module Dovetail
       end
 
       def save(job, rooms, expires_at)
-        copy = Marshal.load(Marshal.dump([job, rooms]))
+        copy = Resource.copy([job, rooms])
         @lock.synchronize { @jobs[job["id"]] = [*copy, expires_at] }
       end
 
       def load(id)
         entry = @lock.synchronize { @jobs[id] }
-        entry && Marshal.load(Marshal.dump(entry.first(2)))
+        Resource.copy(entry&.first(2))
       end
 
       def list(room, now)
         @lock.synchronize do
           @jobs.delete_if { |_id, (_job, _rooms, expires_at)| expires_at && expires_at <= now }
-          @jobs.values.select { |_job, rooms, _| rooms.include?(room) }.map { |job, _, _| Marshal.load(Marshal.dump(job)) }
+          @jobs.values.select { |_job, rooms, _| rooms.include?(room) }.map { |job, _, _| Resource.copy(job) }
         end
       end
     end
@@ -81,13 +83,7 @@ module Dovetail
         queued = attributes["state"] == "queued"
         change(now: queued) do |a|
           start(a)
-          if total.nil?
-            a["progress"] = clamp(done)
-          else
-            a["done"] = done
-            a["total"] = total
-            a["progress"] = clamp(total.positive? ? done.fdiv(total) : 0)
-          end
+          a.merge!(total.nil? ? { "progress" => clamp(done) } : units(done, total))
           a["message"] = message unless message.nil?
         end
       end
@@ -144,6 +140,10 @@ module Dovetail
         attributes["finishedAt"] = @tracker.timestamp
       end
 
+      def units(done, total)
+        { "done" => done, "total" => total, "progress" => clamp(total.positive? ? done.fdiv(total) : 0) }
+      end
+
       def clamp(part)
         part = part.to_f
         part.nan? ? 0 : part.clamp(0, 1).then { |value| value == value.to_i ? value.to_i : value }
@@ -173,6 +173,7 @@ module Dovetail
       # finished job stays for a member that joins later. `store`: with more than one process,
       # a store that the processes share. `otel`: the OpenTelemetry API (default: the
       # `OpenTelemetry` module, when the app loaded it), and `context` its `Context` class.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, log_lines: 50, throttle: 0.1, keep: 300, store: MemoryStore.new, clock: -> { Time.now },
                      id: -> { SecureRandom.uuid }, otel: :default, context: nil)
         @server = server
@@ -182,8 +183,7 @@ module Dovetail
         @store = store
         @clock = clock
         @make_id = id
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
-        @context = context || (@otel::Context if @otel.respond_to?(:const_get) && @otel.const_defined?(:Context))
+        @telemetry = Telemetry.new(otel, context: context)
         @known = {}
         @lock = Mutex.new
         @stop = server.snapshot { |room, _user| @store.list(room, time).map { |job| { "data" => job } } }
@@ -196,7 +196,7 @@ module Dovetail
         job = { "type" => TYPE, "id" => id.to_s, "attributes" => attributes.transform_keys(&:to_s).merge(
           "name" => name.to_s, "state" => "queued", "progress" => total && 0, "done" => total && 0,
           "total" => total, "message" => message, "log" => [], "queuedAt" => timestamp, "startedAt" => nil,
-          "finishedAt" => nil, "error" => nil, "result" => nil, "traceparent" => traceparent || active_trace
+          "finishedAt" => nil, "error" => nil, "result" => nil, "traceparent" => traceparent || @telemetry.traceparent
         ) }
         @lock.synchronize { @known[job["id"]] = job }
         publish(job, rooms)
@@ -206,15 +206,13 @@ module Dovetail
       # Runs a block as a job: running, then succeeded with its result, or failed.
       def run(**init, &work)
         job = start(**init)
-        return perform(job, &work) unless @otel
-
         attributes = job.resource["attributes"]
         span_attributes = { "dovetail.job.id" => job.id, "dovetail.job.name" => attributes["name"] }
-        in_trace(attributes["traceparent"]) do
-          @otel.tracer_provider.tracer("dovetail").in_span("job #{attributes['name']}", attributes: span_attributes) do |span|
+        @telemetry.continue(attributes["traceparent"]) do
+          @telemetry.span("job #{attributes['name']}", span_attributes) do |span|
             perform(job, &work)
           ensure
-            span.set_attribute("dovetail.job.state", attributes["state"])
+            span&.set_attribute("dovetail.job.state", attributes["state"])
           end
         end
       end
@@ -236,13 +234,12 @@ module Dovetail
 
       # For the handles.
       def time = @clock.call
-      def timestamp = time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
+      def timestamp = Resource.iso(time)
 
       def publish(job, rooms)
         expires_at = FINISHED.include?(job["attributes"]["state"]) ? time + @keep : nil
         @store.save(job, rooms, expires_at)
-        # A copy, because the feed log of the server keeps the document.
-        rooms.each { |room| @server.publish(room, { "data" => Marshal.load(Marshal.dump(job)) }) }
+        Resource.publish(@server, rooms, job)
       end
 
       private
@@ -255,20 +252,6 @@ module Dovetail
       rescue StandardError => e
         job.fail(e)
         raise
-      end
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
-      end
-
-      def in_trace(traceparent, &)
-        return yield unless traceparent && @context
-
-        @context.with_current(@otel.propagation.extract({ "traceparent" => traceparent }), &)
       end
     end
   end

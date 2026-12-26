@@ -480,6 +480,7 @@ RSpec.describe Dovetail::Support do
       expect(post("nobody", action: "start", body: "Hi")).to include(401, { "errors" => [{ "status" => "401",
                                                                                            "title" => "Unauthorized" }] })
       expect(post("u1", "{")[0]).to eq(400)
+      expect(post("u1", "")[0]).to eq(400)
       expect(post("u1", "[]")[0]).to eq(400)
       expect(post("u1", action: "erase")[0]).to eq(400)
       expect(post("u1", action: "start")[0]).to eq(400)

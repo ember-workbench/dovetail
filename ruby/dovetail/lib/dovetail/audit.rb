@@ -3,6 +3,8 @@
 require "digest"
 require "json"
 require "securerandom"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # The audit trail: who did what to which record, and when. An event is an `audit-event`
@@ -117,7 +119,7 @@ module Dovetail
       private
 
       def key(target) = Audit.identifier(target).values_at("type", "id")
-      def copy(value) = Marshal.load(Marshal.dump(value))
+      def copy(value) = Resource.copy(value)
     end
 
     # Keeps an audit trail on a Dovetail server.
@@ -133,11 +135,8 @@ module Dovetail
         @store = store
         @clock = clock
         @make_id = id
-        @secret = if redact.respond_to?(:call) then redact
-                  elsif redact then ->(field) { redact.map(&:to_s).include?(field) }
-                  else ->(field) { SECRET.match?(field) }
-                  end
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
+        @secret = secret_rule(redact)
+        @telemetry = Telemetry.new(otel)
         @locks = Hash.new { |hash, key| hash[key] = Mutex.new }
         @lock = Mutex.new
         @stop = server.snapshot do |room, _user|
@@ -149,20 +148,20 @@ module Dovetail
 
       # Makes an event, stores it and sends it to its rooms. `actor` is nil for the system.
       # `rooms`: default the audit room of the target, `audit:<type>:<id>`.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword field of the event.
       def record(action:, target:, actor: nil, changes: nil, summary: nil, metadata: {}, rooms: nil, id: nil,
                  traceparent: nil)
         target = Audit.identifier(target)
         rooms = rooms.nil? ? [Audit.room(target)] : Array(rooms).map(&:to_s)
         event = { "type" => TYPE, "id" => (id || @make_id.call).to_s, "attributes" => {
-          "action" => action.to_s, "at" => @clock.call.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ"),
+          "action" => action.to_s, "at" => Resource.iso(@clock.call),
           "changes" => redacted(changes), "summary" => summary, "metadata" => plain(metadata),
-          "seq" => nil, "previousHash" => nil, "hash" => nil, "traceparent" => traceparent || active_trace
+          "seq" => nil, "previousHash" => nil, "hash" => nil, "traceparent" => traceparent || @telemetry.traceparent
         }, "relationships" => { "actor" => { "data" => actor && Audit.identifier(actor) },
                                 "target" => { "data" => target } } }
         # One event of a record at a time, so two events do not get the same place.
         @lock.synchronize { @locks[target] }.synchronize { link(event, target, rooms) }
-        # A copy, because the feed log of the server keeps the document.
-        rooms.each { |room| @server.publish(room, { "data" => Marshal.load(Marshal.dump(event)) }) }
+        Resource.publish(@server, rooms, event)
         event
       end
 
@@ -176,6 +175,14 @@ module Dovetail
       def stop = @stop.call
 
       private
+
+      # The rule that says if the value of a field does not go into an event.
+      def secret_rule(redact)
+        return ->(field) { SECRET.match?(field) } unless redact
+        return redact if redact.respond_to?(:call)
+
+        ->(field) { redact.map(&:to_s).include?(field) }
+      end
 
       def link(event, target, rooms, tries = 5)
         last = @store.last(target)
@@ -201,14 +208,6 @@ module Dovetail
 
       # JSON values with string keys, as the wire has them.
       def plain(value) = JSON.parse(JSON.generate(value))
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
-      end
     end
   end
 end

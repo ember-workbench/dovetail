@@ -23,15 +23,12 @@ module Dovetail
                       "x-accel-buffering" => "no" }.freeze
 
       # `hub` is a proc that gives the Endpoints::Hub.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is the app of one route.
       def initialize(hub, notifications, locks = nil, comments = nil, ai = nil, webhooks = nil,
                      support = nil)
         @hub = hub
-        @notifications = notifications
-        @locks = locks
-        @comments = comments
-        @ai = ai
-        @webhooks = webhooks
-        @support = support
+        @apps = { "/locks" => locks, "/comments" => comments, "/ai" => ai, "/support" => support }
+        @nested = { "/webhooks" => webhooks, "/notifications" => notifications }
       end
 
       def call(env)
@@ -40,20 +37,15 @@ module Dovetail
         in ["GET", "/ws"] then web_socket(env)
         in ["GET", "/sse"] then stream(env)
         in ["POST", "/sse"] then post(env)
-        in [_, "/locks"] if @locks then @locks.call(env)
-        in [_, "/comments"] if @comments then @comments.call(env)
-        in [_, "/ai"] if @ai then @ai.call(env)
-        in [_, "/support"] if @support then @support.call(env)
         else
-          nested(env, path)
+          app = @apps[path]
+          app ? app.call(env) : nested(env, path)
         end
       end
 
       # The apps that have paths below their own path.
       def nested(env, path)
-        name, app = { "/webhooks" => @webhooks, "/notifications" => @notifications }.find do |prefix, _app|
-          path == prefix || path.start_with?("#{prefix}/")
-        end
+        name, app = @nested.find { |prefix, _app| path == prefix || path.start_with?("#{prefix}/") }
         return error(404, "Not found") unless app
 
         app.call(env.merge("PATH_INFO" => path.delete_prefix(name), "SCRIPT_NAME" => "#{env['SCRIPT_NAME']}#{name}"))

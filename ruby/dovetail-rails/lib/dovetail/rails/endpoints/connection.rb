@@ -129,18 +129,20 @@ module Dovetail
         end
 
         def drain
-          loop do
-            block = @inbox_lock.synchronize do
-              @inbox.shift.tap { |found| @draining = false if found.nil? }
-            end
-            break if block.nil?
-
-            begin
-              @hub.wrap(&block)
-            rescue StandardError => e
-              Endpoints.report(e)
-            end
+          while (block = next_block)
+            run(block)
           end
+        end
+
+        # The next block, or nil when none waits. After a nil, the next `enqueue` asks for a worker.
+        def next_block
+          @inbox_lock.synchronize { @inbox.shift.tap { |found| @draining = false if found.nil? } }
+        end
+
+        def run(block)
+          @hub.wrap(&block)
+        rescue StandardError => e
+          Endpoints.report(e)
         end
       end
     end

@@ -432,6 +432,9 @@ RSpec.describe Dovetail::Webhooks do
       expect(call("", { action: "retry", id: "d1" })[0]).to eq(401)
       expect(call("", { action: "retry", id: "d1" }, { "authorization" => "Bearer bad" })[0]).to eq(401)
       expect(call("", "{", auth)[0]).to eq(400)
+      expect(call("", "", auth)[0]).to eq(400)
+      # The signature of an empty body is wrong. The endpoint answers, and does not raise.
+      expect(call("crm", "")[0]).to be_between(400, 499)
       expect(call("", { action: "delete", id: "d1" }, auth)[0]).to eq(400)
       expect(call("", { action: "retry" }, auth)[0]).to eq(400)
       expect(call("", { action: "retry", id: "none" }, auth)[0]).to eq(404)

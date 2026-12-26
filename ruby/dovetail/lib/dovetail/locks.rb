@@ -2,6 +2,9 @@
 
 require "json"
 require "time"
+require_relative "endpoint"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # Record locks: one user edits a record at a time. A lock is a `record-lock` resource in the
@@ -15,17 +18,7 @@ module Dovetail
     module_function
 
     # The type and the id of a record, from a hash or from an object with `type` and `id`.
-    def identifier(target)
-      type, id = if target.respond_to?(:to_h) && !target.respond_to?(:id)
-                   hash = target.to_h.transform_keys(&:to_s)
-                   [hash["type"], hash["id"]]
-                 else
-                   [target.respond_to?(:type) ? target.type : target.class.name.downcase, target.id]
-                 end
-      raise ArgumentError, "dovetail: a lock needs a type and an id" if type.to_s.empty? || id.to_s.empty?
-
-      { "type" => type.to_s, "id" => id.to_s }
-    end
+    def identifier(target) = Resource.identifier(target, "dovetail: a lock needs a type and an id")
 
     # The id of the lock of a record: `<type>:<id>`.
     def id(target)
@@ -36,7 +29,7 @@ module Dovetail
     # The room of the lock of one record.
     def room(target) = "lock:#{id(target)}"
 
-    def iso(time) = time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
+    def iso(time) = Resource.iso(time)
     def holder(lock) = lock && lock["relationships"]["holder"]["data"]["id"]
     def live?(lock, now) = !lock.nil? && Time.iso8601(lock["attributes"]["expiresAt"]) > now
 
@@ -54,8 +47,7 @@ module Dovetail
       # the `acquiredAt` of the old one. Gives the lock that the record has after the call.
       def take(lock, now, force)
         @mutex.synchronize do
-          held = @locks[lock["id"]]
-          held = nil unless Locks.live?(held, now)
+          held = live(lock["id"], now)
           same = Locks.holder(held) == Locks.holder(lock)
           next copy(held) if held && !same && !force
 
@@ -67,26 +59,22 @@ module Dovetail
       end
 
       # The lock of a record, or nil when it has none or its time ended.
-      def get(id, now)
-        @mutex.synchronize do
-          @locks.delete(id) unless Locks.live?(@locks[id], now)
-          copy(@locks[id])
-        end
-      end
+      def get(id, now) = @mutex.synchronize { copy(live(id, now)) }
 
       # Removes the lock when `holder` has it. True when it removed one.
       def drop(id, holder, now)
-        @mutex.synchronize do
-          next false unless Locks.live?(@locks[id], now) && Locks.holder(@locks[id]) == holder
-
-          @locks.delete(id)
-          true
-        end
+        @mutex.synchronize { Locks.holder(live(id, now)) == holder && !@locks.delete(id).nil? }
       end
 
       private
 
-      def copy(value) = value && Marshal.load(Marshal.dump(value))
+      # The stored lock, or nil. It removes a lock whose time ended. The caller has the mutex.
+      def live(id, now)
+        @locks.delete(id) unless Locks.live?(@locks[id], now)
+        @locks[id]
+      end
+
+      def copy(value) = Resource.copy(value)
     end
 
     # Keeps the record locks of a Dovetail server.
@@ -102,6 +90,7 @@ module Dovetail
       # `take-over` action of the HTTP endpoint (default: no user can). `holder_name`: a proc that
       # gives the name of a user (default: its `name`). `otel`: the OpenTelemetry API (default:
       # the `OpenTelemetry` module, when the app loaded it).
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, store: MemoryStore.new, clock: -> { Time.now }, ttl: 30, can_take_over: nil,
                      holder_name: nil, otel: :default)
         @server = server
@@ -109,8 +98,8 @@ module Dovetail
         @clock = clock
         @ttl = ttl
         @can_take_over = can_take_over
-        @holder_name = holder_name || method(:name_of)
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
+        @holder_name = holder_name || Resource.method(:name_of)
+        @telemetry = Telemetry.new(otel)
         @stop = server.snapshot do |room, _user|
           match = /\Alock:([^:]+):(.+)\z/m.match(room)
           lock = match && get("type" => match[1], "id" => match[2])
@@ -130,7 +119,7 @@ module Dovetail
         target = Locks.identifier(target)
         id = Locks.id(target)
         traced("release", id) do
-          dropped = @store.drop(id, user_id(user), @clock.call)
+          dropped = @store.drop(id, Resource.user_id(user), @clock.call)
           @server.remove(Locks.room(target), { "type" => TYPE, "id" => id }) if dropped
           [dropped, dropped ? "released" : "not-held"]
         end
@@ -143,7 +132,7 @@ module Dovetail
       end
 
       # True when `user` has the lock of the record.
-      def held_by?(target, user) = Locks.holder(@store.get(Locks.id(target), @clock.call)) == user_id(user)
+      def held_by?(target, user) = Locks.holder(@store.get(Locks.id(target), @clock.call)) == Resource.user_id(user)
 
       # True when the host lets `user` take the lock of the record over.
       def can_take_over?(target, user) = @can_take_over&.call(user, get(target)) == true
@@ -158,22 +147,30 @@ module Dovetail
         id = Locks.id(target)
         traced(action, id) do
           now = @clock.call
-          holder = user_id(user)
+          holder = Resource.user_id(user)
           before = force ? @store.get(id, now) : nil
-          wanted = { "type" => TYPE, "id" => id, "attributes" => {
-            "acquiredAt" => Locks.iso(now), "expiresAt" => Locks.iso(now + @ttl), "ttl" => (@ttl * 1000).round,
-            "holderName" => @holder_name.call(user), "traceparent" => active_trace
-          }, "relationships" => { "holder" => { "data" => { "type" => "user", "id" => holder } },
-                                  "target" => { "data" => target } } }
+          wanted = resource(target, user, now)
           lock = sent(@store.take(wanted, now, force), now)
           next [{ ok: false, lock: lock }, "locked"] unless Locks.holder(lock) == holder
 
-          # A copy, because the feed log of the server keeps the document.
-          @server.publish(Locks.room(target), { "data" => Marshal.load(Marshal.dump(lock)) })
-          renewed = lock["attributes"]["acquiredAt"] != wanted["attributes"]["acquiredAt"]
-          taken = before && Locks.holder(before) != holder
-          [{ ok: true, lock: lock }, if taken then "taken" elsif renewed then "renewed" else "acquired" end]
+          Resource.publish(@server, [Locks.room(target)], lock)
+          [{ ok: true, lock: lock }, outcome(lock, wanted, before)]
         end
+      end
+
+      # The lock that `user` asks for.
+      def resource(target, user, now)
+        { "type" => TYPE, "id" => Locks.id(target), "attributes" => {
+          "acquiredAt" => Locks.iso(now), "expiresAt" => Locks.iso(now + @ttl), "ttl" => (@ttl * 1000).round,
+          "holderName" => @holder_name.call(user), "traceparent" => @telemetry.traceparent
+        }, "relationships" => { "holder" => { "data" => Resource.user(user) }, "target" => { "data" => target } } }
+      end
+
+      # How the holder of `lock` got it. `before` is the lock that a take-over found.
+      def outcome(lock, wanted, before)
+        return "taken" if before && Locks.holder(before) != Locks.holder(lock)
+
+        lock["attributes"]["acquiredAt"] == wanted["attributes"]["acquiredAt"] ? "acquired" : "renewed"
       end
 
       # The lock as it goes out: `ttl` is the time that is left now, in ms.
@@ -184,35 +181,13 @@ module Dovetail
         lock.merge("attributes" => lock["attributes"].merge("ttl" => [left, 0].max))
       end
 
-      def user_id(user)
-        (user.respond_to?(:id) ? user.id : user[:id] || user["id"]).to_s
-      end
-
-      def name_of(user)
-        name = if user.respond_to?(:name) then user.name
-               elsif user.respond_to?(:[]) then user[:name] || user["name"]
-               end
-        name&.to_s
-      end
-
       # Runs an action in a span. The block gives its result and the outcome for the span.
       def traced(action, id)
-        return yield.first unless @otel
-
-        attributes = { "dovetail.lock.id" => id }
-        @otel.tracer_provider.tracer("dovetail").in_span("lock #{action}", attributes: attributes) do |span|
+        @telemetry.span("lock #{action}", { "dovetail.lock.id" => id }) do |span|
           result, outcome = yield
-          span.set_attribute("dovetail.lock.outcome", outcome)
+          span&.set_attribute("dovetail.lock.outcome", outcome)
           result
         end
-      end
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
       end
     end
   end
@@ -225,10 +200,10 @@ module Dovetail
   # The user must be able to write to the lock room (the `authorize` hook). The answer is 200 with
   # the lock (`data`, null after a release), or 409 with the lock of the other user (`meta.lock`).
   class LocksApp
-    JSON_API = { "content-type" => "application/vnd.api+json" }.freeze
+    include Endpoint
+
+    # The most bytes of a request body.
     MAX_BODY = 4096
-    TITLES = { 400 => "Bad request", 401 => "Unauthorized", 403 => "Forbidden", 405 => "Method not allowed",
-               413 => "Content too large" }.freeze
 
     # `locks` is a Dovetail::Locks::Keeper, or a proc that gives it.
     def initialize(locks)
@@ -236,59 +211,38 @@ module Dovetail
     end
 
     def call(env)
-      return refuse(405) unless env["REQUEST_METHOD"] == "POST"
+      serve(env, @locks, MAX_BODY) do |locks, user, (action, target)|
+        next refuse(403) unless locks.server.allows?(user, Locks.room(target), "write")
 
-      locks = @locks.respond_to?(:call) ? @locks.call : @locks
-      header = env["HTTP_AUTHORIZATION"].to_s
-      user = locks.server.authenticate(header.start_with?("Bearer ") ? header.delete_prefix("Bearer ") : nil)
-      return refuse(401) unless user
-
-      text = env["rack.input"]&.read(MAX_BODY + 1).to_s
-      return refuse(413) if text.bytesize > MAX_BODY
-
-      action, target = request(text)
-      return refuse(400) unless target
-      return refuse(403) unless locks.server.allows?(user, Locks.room(target), "write")
-
-      run(locks, action, target, user)
+        run(locks, action, target, user)
+      end
     end
 
     private
 
-    # The action and the target of a body, or nil when it is not valid. A type has no colon, so
-    # the lock id is clear.
-    def request(text)
-      body = JSON.parse(text)
-      return nil unless body.is_a?(Hash) && Locks::ACTIONS.include?(body["action"]) && body["target"].is_a?(Hash)
-
-      type, id = body["target"].values_at("type", "id")
-      return nil unless type.is_a?(String) && id.is_a?(String) && !type.empty? && !id.empty?
-      return nil if type.include?(":") || type.size + id.size > 512
-
-      [body["action"], { "type" => type, "id" => id }]
-    rescue JSON::ParserError
-      nil
+    # The action and the target of a body, or nil when it is not valid.
+    def parse(text)
+      body = action_of(text, Locks::ACTIONS)
+      target = body && target_of(body["target"])
+      target && [body["action"], target]
     end
 
     def run(locks, action, target, user)
-      if action == "release"
-        return answer(200, { "data" => nil }) if locks.release(target, user)
-
-        held = locks.get(target)
-        return held ? locked(held) : answer(200, { "data" => nil })
-      end
+      return release(locks, target, user) if action == "release"
       return refuse(403) if action == "take-over" && !locks.can_take_over?(target, user)
 
       result = action == "acquire" ? locks.acquire(target, user) : locks.take_over(target, user)
       result[:ok] ? answer(200, { "data" => result[:lock] }) : locked(result[:lock])
     end
 
+    def release(locks, target, user)
+      held = locks.get(target) unless locks.release(target, user)
+      held ? locked(held) : answer(200, { "data" => nil })
+    end
+
     def locked(lock)
       answer(409, { "errors" => [{ "status" => "409", "code" => "locked", "title" => "Another user has the lock" }],
                     "meta" => { "lock" => lock } })
     end
-
-    def answer(status, body) = [status, JSON_API.dup, [JSON.generate(body)]]
-    def refuse(status) = answer(status, { "errors" => [{ "status" => status.to_s, "title" => TITLES[status] }] })
   end
 end

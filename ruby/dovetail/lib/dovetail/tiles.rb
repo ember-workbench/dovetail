@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "resource"
+require_relative "telemetry"
+
 module Dovetail
   # Live dashboard tiles: a server sends the numbers of a dashboard to the members of its room.
   # A tile is a `tile` resource in the store feed, so it needs no new message and works on each
@@ -32,18 +35,18 @@ module Dovetail
       end
 
       def save(tile, rooms)
-        copy = Marshal.load(Marshal.dump([tile, rooms]))
+        copy = Resource.copy([tile, rooms])
         @lock.synchronize { @tiles[tile["id"]] = copy }
       end
 
       def load(id)
         entry = @lock.synchronize { @tiles[id] }
-        entry && Marshal.load(Marshal.dump(entry))
+        Resource.copy(entry)
       end
 
       def list(room)
         found = @lock.synchronize { @tiles.values.select { |_tile, rooms| rooms.include?(room) } }
-        found.map { |tile, _rooms| Marshal.load(Marshal.dump(tile)) }
+        found.map { |tile, _rooms| Resource.copy(tile) }
       end
 
       def delete(id) = @lock.synchronize { @tiles.delete(id) }
@@ -66,6 +69,7 @@ module Dovetail
       # runs the block after the wait (default: a thread). `otel`: the OpenTelemetry API
       # (default: the `OpenTelemetry` module, when the app loaded it). With it, each number is
       # also a point of the gauge `dovetail.tile.value`.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, store: MemoryStore.new, clock: -> { Time.now }, throttle: 1, max_series: 60,
                      timer: THREAD_TIMER, otel: :default)
         @server = server
@@ -74,7 +78,7 @@ module Dovetail
         @throttle = throttle
         @max_series = max_series.clamp(0, MAX_SERIES)
         @timer = timer
-        @gauge = gauge_of(otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel)
+        @gauge = gauge_of(Telemetry.api(otel))
         @sent = {}
         @lock = Mutex.new
         @stopped = false
@@ -84,35 +88,22 @@ module Dovetail
       # Makes a tile, or changes one: a later call gives only what changes. Each number is a new
       # point of the series, unless `sample: false`. A new tile needs `label`, and `dashboard`
       # (the tile goes to the room `dashboard:<name>`) or `rooms`.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword field of the tile.
       def set(id, dashboard: nil, rooms: nil, label: nil, value: KEEP, unit: KEEP, description: KEEP,
               previous: KEEP, status: KEEP, position: nil, sample: true)
         id = id.to_s
         check(value, status)
         tile, known = @store.load(id)
-        rooms = rooms ? Array(rooms).map(&:to_s) : (dashboard && [Tiles.room(dashboard)]) || known
-        raise ArgumentError, "dovetail: a new tile needs a dashboard or rooms" if rooms.nil? || rooms.empty?
-
         before = tile ? tile["attributes"] : {}
-        label = (label || before["label"]).to_s
-        raise ArgumentError, "dovetail: a new tile needs a label" if label.empty?
-
-        series = before["series"].to_a.dup
-        series << value if value.is_a?(Numeric) && sample
-        pick = ->(given, name) { given.equal?(KEEP) ? before[name] : given }
-        tile = { "type" => TYPE, "id" => id,
-                 "attributes" => {
-                   "label" => label, "value" => pick.call(value, "value"), "unit" => pick.call(unit, "unit"),
-                   "description" => pick.call(description, "description"),
-                   "previous" => pick.call(previous, "previous"),
-                   "series" => @max_series.zero? ? [] : series.last(@max_series),
-                   "status" => pick.call(status, "status")&.to_s,
-                   "position" => position || before["position"] || 0,
-                   "updatedAt" => @clock.call.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
-                 } }
+        rooms = rooms_of(rooms, dashboard, known)
+        given = { "value" => value, "unit" => unit, "description" => description, "previous" => previous,
+                  "status" => status, "position" => position || KEEP }
+        tile = resource(id, label_of(label, before), series_of(before, sample ? value : nil),
+                        before.merge(given.reject { |_name, one| one.equal?(KEEP) }))
         @store.save(tile, rooms)
         @gauge&.record(value, attributes: { "dovetail.tile.id" => id }) if value.is_a?(Numeric)
         publish_later(tile, rooms)
-        Marshal.load(Marshal.dump(tile))
+        Resource.copy(tile)
       end
 
       # Adds `by` to the number of a tile. Nil when there is no such tile.
@@ -160,27 +151,55 @@ module Dovetail
 
       private
 
+      def rooms_of(rooms, dashboard, known)
+        rooms = rooms ? Array(rooms).map(&:to_s) : (dashboard && [Tiles.room(dashboard)]) || known
+        raise ArgumentError, "dovetail: a new tile needs a dashboard or rooms" if rooms.nil? || rooms.empty?
+
+        rooms
+      end
+
+      def label_of(label, before)
+        label = (label || before["label"]).to_s
+        raise ArgumentError, "dovetail: a new tile needs a label" if label.empty?
+
+        label
+      end
+
+      # `attributes`: the ones of the tile before the call, with the ones that the call gives.
+      def resource(id, label, series, attributes)
+        { "type" => TYPE, "id" => id,
+          "attributes" => {
+            "label" => label, "value" => attributes["value"], "unit" => attributes["unit"],
+            "description" => attributes["description"], "previous" => attributes["previous"], "series" => series,
+            "status" => attributes["status"]&.to_s, "position" => attributes["position"] || 0,
+            "updatedAt" => Resource.iso(@clock.call)
+          } }
+      end
+
+      # The points of a tile, with a new one for a number.
+      def series_of(before, value)
+        series = before["series"].to_a.dup
+        series << value if value.is_a?(Numeric)
+        series.last(@max_series)
+      end
+
       def check(value, status)
-        unless value.equal?(KEEP) || value.nil? || value.is_a?(String) || (value.is_a?(Numeric) && value.to_f.finite?)
-          raise ArgumentError, "dovetail: the value of a tile is a finite number, a text or nil"
-        end
+        raise ArgumentError, "dovetail: the value of a tile is a finite number, a text or nil" unless value?(value)
         return if status.equal?(KEEP) || status.nil? || STATUSES.include?(status.to_s)
 
         raise ArgumentError, "dovetail: the status of a tile is one of #{STATUSES.join(', ')}"
       end
 
+      def value?(value)
+        return value.to_f.finite? if value.is_a?(Numeric)
+
+        value.equal?(KEEP) || value.nil? || value.is_a?(String)
+      end
+
       # At most one message of a tile in each interval, and the last value at its end.
       def publish_later(tile, rooms)
         id = tile["id"]
-        wait = @lock.synchronize do
-          state = @sent[id]
-          left = state ? state[:at] + @throttle - @clock.call : 0
-          next nil if left <= 0
-
-          planned = state.key?(:waiting)
-          state[:waiting] = [tile, rooms]
-          planned ? :planned : left
-        end
+        wait = @lock.synchronize { hold(tile, rooms) }
         return publish(tile, rooms) if wait.nil?
         return if wait == :planned
 
@@ -190,14 +209,25 @@ module Dovetail
         end
       end
 
+      # Keeps the tile for the end of its interval. Gives the seconds to wait, `:planned` when a
+      # timer runs for it, or nil when the tile can go out now. The caller has the lock.
+      def hold(tile, rooms)
+        state = @sent[tile["id"]]
+        left = state ? state[:at] + @throttle - @clock.call : 0
+        return nil if left <= 0
+
+        planned = state.key?(:waiting)
+        state[:waiting] = [tile, rooms]
+        planned ? :planned : left
+      end
+
       def publish(tile, rooms)
         @lock.synchronize do
           return if @stopped
 
           (@sent[tile["id"]] ||= {})[:at] = @clock.call
         end
-        # A copy for each room, because the feed log of the server keeps the document.
-        rooms.each { |room| @server.publish(room, { "data" => Marshal.load(Marshal.dump(tile)) }) }
+        Resource.publish(@server, rooms, tile)
       end
 
       # The gauge of the OpenTelemetry metrics API, when the app has that API.

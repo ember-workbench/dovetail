@@ -3,6 +3,9 @@
 require "json"
 require "securerandom"
 require "time"
+require_relative "endpoint"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # Comments on any record: threads, changes, deletes and resolved threads. A comment is a
@@ -31,17 +34,7 @@ module Dovetail
 
     # The type and the id of a record, from a hash or from an object with `type` and `id`.
     def identifier(target)
-      type, id = if target.respond_to?(:to_h) && !target.respond_to?(:id)
-                   hash = target.to_h.transform_keys(&:to_s)
-                   [hash["type"], hash["id"]]
-                 else
-                   [target.respond_to?(:type) ? target.type : target.class.name.downcase, target.id]
-                 end
-      if type.to_s.empty? || id.to_s.empty?
-        raise ArgumentError, "dovetail: a comment needs a record with a type and an id"
-      end
-
-      { "type" => type.to_s, "id" => id.to_s }
+      Resource.identifier(target, "dovetail: a comment needs a record with a type and an id")
     end
 
     # The room of the comments of one record.
@@ -50,7 +43,7 @@ module Dovetail
       "comments:#{target['type']}:#{target['id']}"
     end
 
-    def iso(time) = time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
+    def iso(time) = Resource.iso(time)
 
     # The comments in the memory of one process. For one process, and for tests. With more than
     # one process, give each board a store that the processes share, with these three methods.
@@ -78,7 +71,7 @@ module Dovetail
 
       private
 
-      def copy(value) = value && Marshal.load(Marshal.dump(value))
+      def copy(value) = Resource.copy(value)
     end
 
     # Keeps the comments of a Dovetail server.
@@ -93,6 +86,7 @@ module Dovetail
       # (default: no user can). `author_name`: a proc that gives the name of a user (default: its
       # `name`). `notify: false` sends no notification. `otel`: the OpenTelemetry API (default:
       # the `OpenTelemetry` module, when the app loaded it).
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, store: MemoryStore.new, clock: -> { Time.now }, id: -> { SecureRandom.uuid },
                      can_moderate: nil, author_name: nil, notify: true, otel: :default)
         @server = server
@@ -100,14 +94,10 @@ module Dovetail
         @clock = clock
         @make_id = id
         @can_moderate = can_moderate
-        @author_name = author_name || method(:name_of)
+        @author_name = author_name || Resource.method(:name_of)
         @notify = notify
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
-        @stop = server.snapshot do |room, _user|
-          match = /\Acomments:([^:]+):(.+)\z/m.match(room)
-          all = match ? @store.list("type" => match[1], "id" => match[2]) : []
-          all.empty? ? nil : [{ "data" => all }]
-        end
+        @telemetry = Telemetry.new(otel)
+        @stop = server.snapshot { |room, _user| snapshot_of(room) }
       end
 
       # Writes a comment, sends it to the comment room of the record and notifies. `parent_id`:
@@ -119,17 +109,8 @@ module Dovetail
           span&.set_attribute("dovetail.comment.target", "#{target['type']}:#{target['id']}")
           text = body_of(body)
           root = root_of(parent_id, target)
-          author_id = user_id(author)
-          comment = {
-            "type" => TYPE, "id" => id,
-            "attributes" => { "body" => text, "createdAt" => now, "editedAt" => nil, "deletedAt" => nil,
-                              "resolvedAt" => nil, "authorName" => @author_name.call(author),
-                              "mentions" => (mentions.map(&:to_s).uniq - [author_id]).first(MAX_MENTIONS),
-                              "traceparent" => active_trace },
-            "relationships" => { "author" => { "data" => { "type" => "user", "id" => author_id } },
-                                 "target" => { "data" => target },
-                                 "parent" => { "data" => root && { "type" => TYPE, "id" => root["id"] } } }
-          }
+          comment = resource(id, target, author, text, root)
+          comment["attributes"]["mentions"] = mentioned(mentions, author)
           put(comment)
           notify_of(comment, root)
           comment
@@ -156,10 +137,10 @@ module Dovetail
       end
 
       # Resolves the thread of a first comment.
-      def resolve(id, _user = nil) = resolved("resolve", id)
+      def resolve(id, _user = nil) = change("resolve", id) { |comment| thread!(comment)["resolvedAt"] = now }
 
       # Opens a resolved thread again.
-      def reopen(id, _user = nil) = resolved("reopen", id)
+      def reopen(id, _user = nil) = change("reopen", id) { |comment| thread!(comment)["resolvedAt"] = nil }
 
       # The comments of a record, the oldest first.
       def list(target) = @store.list(Comments.identifier(target))
@@ -173,6 +154,27 @@ module Dovetail
       private
 
       def now = Comments.iso(@clock.call)
+
+      def snapshot_of(room)
+        match = /\Acomments:([^:]+):(.+)\z/m.match(room)
+        all = match ? @store.list("type" => match[1], "id" => match[2]) : []
+        all.empty? ? nil : [{ "data" => all }]
+      end
+
+      # A new comment. `root` is the first comment of its thread, or nil.
+      def resource(id, target, author, text, root)
+        { "type" => TYPE, "id" => id,
+          "attributes" => { "body" => text, "createdAt" => now, "editedAt" => nil, "deletedAt" => nil,
+                            "resolvedAt" => nil, "authorName" => @author_name.call(author), "mentions" => [],
+                            "traceparent" => @telemetry.traceparent },
+          "relationships" => { "author" => { "data" => Resource.user(author) }, "target" => { "data" => target },
+                               "parent" => { "data" => root && { "type" => TYPE, "id" => root["id"] } } } }
+      end
+
+      # The ids of the mentioned users, each one once and with no author.
+      def mentioned(ids, author)
+        (ids.map(&:to_s).uniq - [Resource.user_id(author)]).first(MAX_MENTIONS)
+      end
 
       def body_of(text)
         body = text.to_s.strip
@@ -197,20 +199,17 @@ module Dovetail
       end
 
       def own!(comment, user)
-        return if comment["relationships"]["author"]["data"]["id"] == user_id(user)
-        return if @can_moderate&.call(user, comment) == true
+        author = comment["relationships"]["author"]["data"]["id"] == Resource.user_id(user)
+        return if author || @can_moderate&.call(user, comment) == true
 
         raise Error.new(403, "Only the author can change this comment")
       end
 
-      def resolved(action, id)
-        change(action, id) do |comment|
-          if comment["relationships"]["parent"]["data"]
-            raise Error.new(422, "Only the first comment of a thread can be resolved")
-          end
+      # The attributes of the first comment of a thread. A reply has no resolved state.
+      def thread!(comment)
+        return comment["attributes"] if comment["relationships"]["parent"]["data"].nil?
 
-          comment["attributes"]["resolvedAt"] = action == "resolve" ? now : nil
-        end
+        raise Error.new(422, "Only the first comment of a thread can be resolved")
       end
 
       # Changes a comment that is there, in a span.
@@ -227,58 +226,34 @@ module Dovetail
       # Stores the new state of a comment and sends it to the room of its record.
       def put(comment)
         @store.save(comment)
-        # A copy, because the feed log of the server keeps the document.
-        @server.publish(Comments.room(comment["relationships"]["target"]["data"]),
-                        { "data" => Marshal.load(Marshal.dump(comment)) })
+        Resource.publish(@server, [Comments.room(comment["relationships"]["target"]["data"])], comment)
         comment
       end
 
       def notify_of(comment, root)
         return unless @notify
 
-        author = comment["relationships"]["author"]["data"]
-        attributes = comment["attributes"]
-        payload = lambda do |verb|
-          { verb: verb, actor: author, target: comment["relationships"]["target"]["data"],
-            attributes: { "body" => attributes["body"][0, EXCERPT], "commentId" => comment["id"],
-                          "actorName" => attributes["authorName"] } }
-        end
-        sends = attributes["mentions"].map { |user| [user, "mentioned"] }
+        mentions = comment["attributes"]["mentions"]
+        author = comment["relationships"]["author"]["data"]["id"]
         first = root && root["relationships"]["author"]["data"]["id"]
-        sends << [first, "replied"] if first && first != author["id"] && !attributes["mentions"].include?(first)
-        sends.each do |user, verb|
-          @server.notify(user, **payload.call(verb))
-        rescue StandardError
-          # A notification that fails does not undo the comment.
-          next
-        end
+        mentions.each { |user| tell(user, "mentioned", comment) }
+        tell(first, "replied", comment) unless first.nil? || first == author || mentions.include?(first)
       end
 
-      def user_id(user)
-        (user.respond_to?(:id) ? user.id : user[:id] || user["id"]).to_s
-      end
-
-      def name_of(user)
-        name = if user.respond_to?(:name) then user.name
-               elsif user.respond_to?(:[]) then user[:name] || user["name"]
-               end
-        name&.to_s
+      def tell(user, verb, comment)
+        attributes, relationships = comment.values_at("attributes", "relationships")
+        @server.notify(user, verb: verb, actor: relationships["author"]["data"],
+                             target: relationships["target"]["data"],
+                             attributes: { "body" => attributes["body"][0, EXCERPT], "commentId" => comment["id"],
+                                           "actorName" => attributes["authorName"] })
+      rescue StandardError
+        # A notification that fails does not undo the comment.
+        nil
       end
 
       # Runs an action in a span. A span has ids only, and never the body of a comment.
-      def traced(action, id, &block)
-        return block.call(nil) unless @otel
-
-        attributes = { "dovetail.comment.id" => id }
-        @otel.tracer_provider.tracer("dovetail").in_span("comment #{action}", attributes: attributes, &block)
-      end
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
+      def traced(action, id, &)
+        @telemetry.span("comment #{action}", { "dovetail.comment.id" => id }, &)
       end
     end
   end
@@ -294,11 +269,10 @@ module Dovetail
   # The user must be able to write to the comment room of the record (the `authorize` hook). The
   # answer is 200 with the comment (`data`).
   class CommentsApp
-    JSON_API = { "content-type" => "application/vnd.api+json" }.freeze
+    include Endpoint
+
     # The most bytes of a request body: the longest comment in UTF-8, and the rest of the request.
     MAX_BODY = 48 * 1024
-    TITLES = { 400 => "Bad request", 401 => "Unauthorized", 403 => "Forbidden", 405 => "Method not allowed",
-               413 => "Content too large" }.freeze
 
     # `comments` is a Dovetail::Comments::Board, or a proc that gives it.
     def initialize(comments)
@@ -306,55 +280,29 @@ module Dovetail
     end
 
     def call(env)
-      return refuse(405) unless env["REQUEST_METHOD"] == "POST"
-
-      comments = @comments.respond_to?(:call) ? @comments.call : @comments
-      header = env["HTTP_AUTHORIZATION"].to_s
-      user = comments.server.authenticate(header.start_with?("Bearer ") ? header.delete_prefix("Bearer ") : nil)
-      return refuse(401) unless user
-
-      text = env["rack.input"]&.read(MAX_BODY + 1).to_s
-      return refuse(413) if text.bytesize > MAX_BODY
-
-      asked = parse(text)
-      return refuse(400) unless asked
-
-      asked["action"] == "create" ? create(comments, user, asked) : change(comments, user, asked)
+      serve(env, @comments, MAX_BODY) do |comments, user, asked|
+        asked["action"] == "create" ? create(comments, user, asked) : change(comments, user, asked)
+      end
     rescue Comments::Error => e
       refuse(e.status, e.message)
     end
 
     private
 
-    def parse(text)
-      body = JSON.parse(text)
-      body if body.is_a?(Hash) && Comments::ACTIONS.include?(body["action"])
-    rescue JSON::ParserError
-      nil
-    end
-
-    # The target of a body, or nil when it is not valid. A type has no colon, so the room is clear.
-    def target_of(value)
-      return nil unless value.is_a?(Hash)
-
-      type, id = value.values_at("type", "id")
-      return nil unless type.is_a?(String) && id.is_a?(String) && !type.empty? && !id.empty?
-      return nil if type.include?(":") || type.size + id.size > 512
-
-      { "type" => type, "id" => id }
-    end
+    def parse(text) = action_of(text, Comments::ACTIONS)
 
     def create(comments, user, asked)
       target = target_of(asked["target"])
       body, parent, mentions = asked.values_at("body", "parentId", "mentions")
-      valid = target && body.is_a?(String) && (parent.nil? || parent.is_a?(String)) &&
-              (mentions.nil? || (mentions.is_a?(Array) && mentions.all?(String)))
-      return refuse(400) unless valid
+      return refuse(400) unless target && body.is_a?(String) && (parent.nil? || parent.is_a?(String)) && ids?(mentions)
       return refuse(403) unless comments.server.allows?(user, Comments.room(target), "write")
 
       answer(200, { "data" => comments.create(target: target, author: user, body: body, parent_id: parent,
                                               mentions: mentions || []) })
     end
+
+    # True for a list of texts, and for no list.
+    def ids?(value) = value.nil? || (value.is_a?(Array) && value.all?(String))
 
     def change(comments, user, asked)
       id, body, action = asked.values_at("id", "body", "action")
@@ -369,12 +317,6 @@ module Dovetail
                 else comments.public_send(action, id, user)
                 end
       answer(200, { "data" => changed })
-    end
-
-    def answer(status, body) = [status, JSON_API.dup, [JSON.generate(body)]]
-
-    def refuse(status, title = TITLES[status])
-      answer(status, { "errors" => [{ "status" => status.to_s, "title" => title }] })
     end
   end
 end

@@ -31,6 +31,7 @@ module Dovetail
         # record. `actor`: a method name, a proc or a record; default
         # `Dovetail::Rails::Current.actor`. `type`: the JSON:API type (default: the model name).
         # `metadata`: a hash, or a proc that gets the record.
+        # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
         def audits_dovetail(only: nil, except: nil, rooms: nil, actor: nil, type: nil, metadata: nil)
           options = { only: only&.map(&:to_s), except: IGNORED + Array(except).map(&:to_s), rooms: rooms,
                       actor: actor, type: type, metadata: metadata }
@@ -45,15 +46,20 @@ module Dovetail
           changes = action == "deleted" ? nil : changes_of(model, options)
           return if action == "updated" && changes.empty?
 
-          target = { "type" => options[:type] || Model.type_of(model), "id" => model.id.to_s }
-          actor = options[:actor] ? Model.resolve(model, options[:actor]) : Current.actor
-          rooms = options[:rooms] && Model.rooms(model, options[:rooms])
-          Dovetail::Rails.audit.record(action: action, target: target, actor: actor && Model.identifier(actor),
-                                       changes: changes, rooms: rooms,
+          Dovetail::Rails.audit.record(action: action, target: target_of(model, options),
+                                       actor: actor_of(model, options),
+                                       changes: changes, rooms: options[:rooms] && Model.rooms(model, options[:rooms]),
                                        metadata: Model.resolve(model, options[:metadata]) || {})
         end
 
         private
+
+        def target_of(model, options) = { "type" => options[:type] || Model.type_of(model), "id" => model.id.to_s }
+
+        def actor_of(model, options)
+          actor = options[:actor] ? Model.resolve(model, options[:actor]) : Current.actor
+          actor && Model.identifier(actor)
+        end
 
         # The changes of the last save, with camelCase keys, as the store feed has the attributes.
         def changes_of(model, options)

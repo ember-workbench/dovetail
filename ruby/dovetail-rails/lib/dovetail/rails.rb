@@ -90,9 +90,7 @@ module Dovetail
       #
       #   Dovetail::Rails.jobs.run(name: "export", rooms: "user:#{user.id}") { |job| ... }
       def jobs
-        HUB_LOCK.synchronize do
-          @jobs ||= Dovetail::Jobs::Tracker.new(server, store: config.job_store || CacheJobStore.new(::Rails.cache))
-        end
+        shared(:jobs) { Jobs::Tracker.new(server, store: config.job_store || CacheJobStore.new(::Rails.cache)) }
       end
 
       # The audit trail of this process (`Dovetail::Audit::Trail`), in the database
@@ -100,9 +98,9 @@ module Dovetail
       #
       #   Dovetail::Rails.audit.record(action: "approved", actor: user_ref, target: invoice_ref)
       def audit
-        HUB_LOCK.synchronize do
-          @audit ||= Dovetail::Audit::Trail.new(server, store: config.audit_store || RecordAuditStore.new,
-                                                        redact: config.audit_redact)
+        shared(:audit) do
+          Dovetail::Audit::Trail.new(server, store: config.audit_store || RecordAuditStore.new,
+                                             redact: config.audit_redact)
         end
       end
 
@@ -114,9 +112,9 @@ module Dovetail
       #
       #   Dovetail::Rails.locks.acquire(note, current_user)
       def locks
-        HUB_LOCK.synchronize do
-          @locks ||= ModelLocks.new(server, store: config.lock_store || CacheLockStore.new(::Rails.cache),
-                                            ttl: config.lock_ttl, can_take_over: config.lock_take_over)
+        shared(:locks) do
+          ModelLocks.new(server, store: config.lock_store || CacheLockStore.new(::Rails.cache),
+                                 ttl: config.lock_ttl, can_take_over: config.lock_take_over)
         end
       end
 
@@ -136,10 +134,9 @@ module Dovetail
       #
       #   Dovetail::Rails.comments.create(target: note, author: current_user, body: "Looks good")
       def comments
-        HUB_LOCK.synchronize do
-          @comments ||= ModelComments.new(server, store: config.comment_store || RecordCommentStore.new,
-                                                  can_moderate: config.comment_moderate,
-                                                  notify: config.comment_notify)
+        shared(:comments) do
+          ModelComments.new(server, store: config.comment_store || RecordCommentStore.new,
+                                    can_moderate: config.comment_moderate, notify: config.comment_notify)
         end
       end
 
@@ -157,10 +154,10 @@ module Dovetail
       #
       #   Dovetail::Rails.ai.stream(rooms: "chat:#{chat.id}", requester: user) { |response| response << text }
       def ai
-        HUB_LOCK.synchronize do
-          @ai ||= Dovetail::Ai::Responses.new(server, store: config.ai_store || CacheAiStore.new(::Rails.cache),
-                                                      throttle: config.ai_throttle, can_cancel: config.ai_cancel,
-                                                      provider: config.ai_provider)
+        shared(:ai) do
+          Dovetail::Ai::Responses.new(server, store: config.ai_store || CacheAiStore.new(::Rails.cache),
+                                              throttle: config.ai_throttle, can_cancel: config.ai_cancel,
+                                              provider: config.ai_provider)
         end
       end
 
@@ -168,9 +165,7 @@ module Dovetail
       # (`rails generate dovetail:webhooks`). Each attempt of the outbox is an ActiveJob job.
       #
       #   Dovetail::Rails.webhooks.deliver("crm", event: "invoice.paid", payload: { id: invoice.id })
-      def webhooks
-        HUB_LOCK.synchronize { @webhooks ||= Dovetail::Webhooks::Hub.new(server, **webhook_options) }
-      end
+      def webhooks = shared(:webhooks) { Dovetail::Webhooks::Hub.new(server, **webhook_options) }
 
       # A Rack app for the notification endpoints. Mount it in the routes:
       # `mount Dovetail::Rails.notifications_app, at: "/dovetail/notifications"`.
@@ -188,11 +183,16 @@ module Dovetail
       end
 
       # The WebSocket and SSE connections of this process. It starts on first use.
-      def hub
-        HUB_LOCK.synchronize { @hub ||= Endpoints::Hub.new(-> { server }, workers: config.endpoint_workers) }
-      end
+      def hub = shared(:hub) { Endpoints::Hub.new(-> { server }, workers: config.endpoint_workers) }
 
       private
+
+      # The module `name` of this process. The block makes it on first use. `HUB_LOCK` comes before
+      # `SERVER_LOCK`, because the block asks for the server. Thus code that has `SERVER_LOCK` must
+      # not call it: the server sets `@support` itself.
+      def shared(name)
+        HUB_LOCK.synchronize { (@shared ||= {})[name] ||= yield }
+      end
 
       # The rule of `config.support_agent`. It reads the configuration at each call.
       def support_agent?(user) = config.support_agent&.call(user)
@@ -224,34 +224,18 @@ module Dovetail
       #   Dovetail::Rails.tiles.set("orders", dashboard: "sales", label: "Orders today", value: 120)
       #   Dovetail::Rails.tiles.increment("orders")
       def tiles
-        HUB_LOCK.synchronize do
-          @tiles ||= Dovetail::Tiles::Board.new(server, store: config.tile_store || CacheTileStore.new(::Rails.cache),
-                                                        throttle: config.tile_throttle || 1)
+        shared(:tiles) do
+          Dovetail::Tiles::Board.new(server, store: config.tile_store || CacheTileStore.new(::Rails.cache),
+                                             throttle: config.tile_throttle || 1)
         end
       end
 
       # Forgets the server and the configuration. For tests.
       def reset!
-        @tiles&.stop
-        @tiles = nil
-        @hub&.stop
-        @hub = nil
-        @app = nil
+        made = @shared || {}
+        [*made.values_at(:tiles, :hub, :comments, :ai, :webhooks), @support].each { |one| one&.stop }
         @sweeper&.shutdown
-        @sweeper = nil
-        @jobs = nil
-        @audit = nil
-        @locks = nil
-        @comments&.stop
-        @comments = nil
-        @ai&.stop
-        @ai = nil
-        @webhooks&.stop
-        @webhooks = nil
-        @support&.stop
-        @support = nil
-        @server = nil
-        @config = nil
+        @shared = @support = @app = @sweeper = @server = @config = nil
       end
     end
 

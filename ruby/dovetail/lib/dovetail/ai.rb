@@ -2,6 +2,9 @@
 
 require "json"
 require "securerandom"
+require_relative "endpoint"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # Streamed AI responses: a server sends the text of a model to the members of a room, as it
@@ -45,13 +48,13 @@ module Dovetail
       end
 
       def save(response, rooms, expires_at)
-        copy = Marshal.load(Marshal.dump([response, rooms]))
+        copy = Resource.copy([response, rooms])
         @lock.synchronize { @responses[response["id"]] = [*copy, expires_at] }
       end
 
       def load(id)
         entry = @lock.synchronize { @responses[id] }
-        entry && Marshal.load(Marshal.dump(entry.first(2)))
+        Resource.copy(entry&.first(2))
       end
 
       def list(room, now)
@@ -59,7 +62,7 @@ module Dovetail
           @responses.delete_if { |_id, (_response, _rooms, expires_at)| expires_at && expires_at <= now }
           @cancelled.keep_if { |id, _| @responses.key?(id) }
           found = @responses.values.select { |_response, rooms, _| rooms.include?(room) }
-          found.map { |response, _, _| Marshal.load(Marshal.dump(response)) }
+          found.map { |response, _, _| Resource.copy(response) }
         end
       end
 
@@ -67,7 +70,7 @@ module Dovetail
       def cancelled?(id) = @lock.synchronize { @cancelled.key?(id) }
     end
 
-    # One response. `<<` adds text, and `finish`, `fail` or `cancel` ends it.
+    # One response. `<<` (or `append`) adds text, and `finish`, `fail` or `cancel` ends it.
     class Response
       attr_reader :id
 
@@ -92,56 +95,52 @@ module Dovetail
 
       # Adds text to the response. Raises `Cancelled` when the response is cancelled or too
       # long, so the code that reads the model stops.
-      def <<(text)
-        text = text.to_s
-        @lock.synchronize do
-          raise Cancelled if cancelled?
-          next if finished? || text.empty?
-
-          taken = text[0, [@owner.max_length - attributes["text"].size, 0].max]
-          attributes["text"] += taken
-          @waiting << taken
-          if taken.size < text.size
-            attributes["stopReason"] = "max_length"
-            close("done")
-            raise Cancelled, "The response is too long"
-          end
-          next if @sent_at && @owner.time - @sent_at < @owner.throttle
-
-          flush
-        end
+      def append(text)
+        @lock.synchronize { add(text.to_s) }
         self
       end
-      alias append <<
+      alias << append
 
       # The model is done. `usage` has `input_tokens` and `output_tokens`.
       def finish(stop_reason: nil, usage: nil)
-        @lock.synchronize do
-          next if finished?
-
-          attributes["stopReason"] = stop_reason.to_s if stop_reason
-          attributes["usage"] = usage_of(usage) if usage
-          close("done")
+        settle("done") do |a|
+          a["stopReason"] = stop_reason.to_s if stop_reason
+          a["usage"] = usage_of(usage) if usage
         end
       end
 
       def fail(error)
-        @lock.synchronize do
-          next if finished?
-
-          # The message only: a backtrace can show paths and data of the server.
-          attributes["error"] = error.is_a?(Exception) ? error.message : error.to_s
-          close("failed")
-        end
+        # The message only: a backtrace can show paths and data of the server.
+        settle("failed") { |a| a["error"] = error.is_a?(Exception) ? error.message : error.to_s }
       end
 
-      def cancel
-        @lock.synchronize { close("cancelled") unless finished? }
-      end
+      def cancel = settle("cancelled")
 
       private
 
       def attributes = @response["attributes"]
+
+      # Ends the response, unless it has its end. The block sets the last attributes.
+      def settle(state, &)
+        @lock.synchronize { close(state, &) unless finished? }
+      end
+
+      def add(text)
+        raise Cancelled if cancelled?
+        return if finished? || text.empty?
+
+        taken = text[0, [@owner.max_length - attributes["text"].size, 0].max]
+        attributes["text"] += taken
+        @waiting << taken
+        stop_at_max_length if taken.size < text.size
+        flush unless @sent_at && @owner.time - @sent_at < @owner.throttle
+      end
+
+      def stop_at_max_length
+        attributes["stopReason"] = "max_length"
+        close("done")
+        raise Cancelled, "The response is too long"
+      end
 
       # Sends the text that waits. Another process can ask to cancel: this process sees it here.
       def flush
@@ -156,6 +155,7 @@ module Dovetail
       end
 
       def close(state)
+        yield attributes if block_given?
         attributes.merge!("state" => state, "finishedAt" => @owner.timestamp, "seq" => attributes["seq"] + 1)
         @waiting.clear
         @owner.publish(@response, @rooms, nil)
@@ -181,6 +181,7 @@ module Dovetail
       # (default: no other user can). `provider`: the provider of the model, for the span.
       # `otel`: the OpenTelemetry API (default: the `OpenTelemetry` module, when the app loaded
       # it), and `context` its `Context` class.
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, throttle: 0.05, keep: 300, max_length: 1_000_000, store: MemoryStore.new,
                      clock: -> { Time.now }, id: -> { SecureRandom.uuid }, can_cancel: nil, provider: nil,
                      otel: :default, context: nil)
@@ -193,8 +194,7 @@ module Dovetail
         @make_id = id
         @can_cancel = can_cancel
         @provider = provider
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
-        @context = context || (@otel::Context if @otel.respond_to?(:const_get) && @otel.const_defined?(:Context))
+        @telemetry = Telemetry.new(otel, context: context)
         @open = {}
         @lock = Mutex.new
         @stop = server.snapshot { |room, _user| @store.list(room, time).map { |response| { "data" => response } } }
@@ -211,10 +211,10 @@ module Dovetail
           "attributes" => {
             "state" => "streaming", "seq" => 0, "text" => +"", "delta" => nil, "model" => model&.to_s,
             "startedAt" => timestamp, "finishedAt" => nil, "error" => nil, "stopReason" => nil, "usage" => nil,
-            "metadata" => JSON.parse(JSON.generate(metadata)), "traceparent" => traceparent || active_trace
+            "metadata" => JSON.parse(JSON.generate(metadata)), "traceparent" => traceparent || @telemetry.traceparent
           },
           "relationships" => {
-            "requester" => { "data" => requester && { "type" => "user", "id" => user_id(requester) } }
+            "requester" => { "data" => requester && Resource.user(requester) }
           }
         }
         response = Response.new(self, resource, rooms)
@@ -228,21 +228,15 @@ module Dovetail
       # hash that the block gives, with `stop_reason` and `usage`, goes to `finish`. The response
       # fails when the block raises, and the error goes on. A cancel ends the block with no error.
       def stream(**init, &work)
-        return perform(start(**init), &work) unless @otel
-
         id = (init[:id] || @make_id.call).to_s
-        attributes = { "gen_ai.operation.name" => "chat", "dovetail.ai.id" => id }
-        attributes["gen_ai.provider.name"] = @provider.to_s if @provider
-        attributes["gen_ai.request.model"] = init[:model].to_s if init[:model]
-        name = init[:model] ? "chat #{init[:model]}" : "chat"
-        in_trace(init[:traceparent]) do
-          @otel.tracer_provider.tracer("dovetail").in_span(name, attributes: attributes) do |span|
-            # The trace of the response is this span: `traceparent` comes from the active context.
-            response = start(**init.except(:traceparent), id: id)
+        @telemetry.continue(init[:traceparent]) do
+          @telemetry.span(init[:model] ? "chat #{init[:model]}" : "chat", span_attributes(id, init[:model])) do |span|
+            # In a span, the trace of the response is the span: `traceparent` comes from the active context.
+            response = start(**(span ? init.except(:traceparent) : init), id: id)
             begin
               perform(response, &work)
             ensure
-              describe(span, response.resource["attributes"])
+              describe(span, response.resource["attributes"]) if span
             end
           end
         end
@@ -273,7 +267,7 @@ module Dovetail
       # True when `user` can stop the response: the user that asked, or a user of `can_cancel`.
       def can_cancel?(user, response)
         asked = response["relationships"]["requester"]["data"]
-        (asked && asked["id"] == user_id(user)) || @can_cancel&.call(user, response) == true
+        (asked && asked["id"] == Resource.user_id(user)) || @can_cancel&.call(user, response) == true
       end
 
       # Removes the snapshot provider.
@@ -281,7 +275,7 @@ module Dovetail
 
       # For the responses.
       def time = @clock.call
-      def timestamp = time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
+      def timestamp = Resource.iso(time)
       def cancel_asked?(id) = @store.cancelled?(id)
       def closed(id) = @lock.synchronize { @open.delete(id) }
 
@@ -289,10 +283,9 @@ module Dovetail
       def publish(response, rooms, delta)
         finished = response["attributes"]["state"] != "streaming"
         @store.save(response, rooms, finished ? time + @keep : nil)
-        sent = Marshal.load(Marshal.dump(response))
+        sent = Resource.copy(response)
         sent["attributes"].merge!("text" => nil, "delta" => delta) if delta
-        # A copy for each room, because the feed log of the server keeps the document.
-        rooms.each { |room| @server.publish(room, { "data" => Marshal.load(Marshal.dump(sent)) }) }
+        Resource.publish(@server, rooms, sent)
       end
 
       private
@@ -309,6 +302,11 @@ module Dovetail
         raise
       end
 
+      def span_attributes(id, model)
+        { "gen_ai.operation.name" => "chat", "dovetail.ai.id" => id,
+          "gen_ai.provider.name" => @provider&.to_s, "gen_ai.request.model" => model&.to_s }.compact
+      end
+
       # The span has numbers and names only, and never the text of the response.
       def describe(span, attributes)
         span.set_attribute("dovetail.ai.state", attributes["state"])
@@ -316,24 +314,6 @@ module Dovetail
         usage = attributes["usage"] || {}
         span.set_attribute("gen_ai.usage.input_tokens", usage["inputTokens"]) if usage["inputTokens"]
         span.set_attribute("gen_ai.usage.output_tokens", usage["outputTokens"]) if usage["outputTokens"]
-      end
-
-      def user_id(user)
-        (user.respond_to?(:id) ? user.id : user[:id] || user["id"]).to_s
-      end
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
-      end
-
-      def in_trace(traceparent, &)
-        return yield unless traceparent && @context
-
-        @context.with_current(@otel.propagation.extract({ "traceparent" => traceparent }), &)
       end
     end
   end
@@ -346,10 +326,10 @@ module Dovetail
   # Only the user that asked for the response can stop it, or a user of the `can_cancel` rule.
   # The answer is 200 with the response (`data`).
   class AiApp
-    JSON_API = { "content-type" => "application/vnd.api+json" }.freeze
+    include Endpoint
+
+    # The most bytes of a request body.
     MAX_BODY = 4096
-    TITLES = { 400 => "Bad request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not found",
-               405 => "Method not allowed", 413 => "Content too large" }.freeze
 
     # `ai` is a Dovetail::Ai::Responses, or a proc that gives it.
     def initialize(ai)
@@ -357,40 +337,18 @@ module Dovetail
     end
 
     def call(env)
-      return refuse(405) unless env["REQUEST_METHOD"] == "POST"
+      serve(env, @ai, MAX_BODY) do |ai, user, id|
+        response = ai.get(id)
+        next refuse(404) unless response
+        next refuse(403) unless ai.can_cancel?(user, response)
 
-      ai = @ai.respond_to?(:call) ? @ai.call : @ai
-      header = env["HTTP_AUTHORIZATION"].to_s
-      user = ai.server.authenticate(header.start_with?("Bearer ") ? header.delete_prefix("Bearer ") : nil)
-      return refuse(401) unless user
-
-      text = env["rack.input"]&.read(MAX_BODY + 1).to_s
-      return refuse(413) if text.bytesize > MAX_BODY
-
-      id = request(text)
-      return refuse(400) unless id
-
-      response = ai.get(id)
-      return refuse(404) unless response
-      return refuse(403) unless ai.can_cancel?(user, response)
-
-      ai.cancel(id)
-      answer(200, { "data" => ai.get(id) || response })
+        ai.cancel(id)
+        answer(200, { "data" => ai.get(id) || response })
+      end
     end
 
     private
 
-    # The id of a body, or nil when the body is not valid.
-    def request(text)
-      body = JSON.parse(text)
-      return nil unless body.is_a?(Hash) && Ai::ACTIONS.include?(body["action"])
-
-      body["id"] if body["id"].is_a?(String) && !body["id"].empty?
-    rescue JSON::ParserError
-      nil
-    end
-
-    def answer(status, body) = [status, JSON_API.dup, [JSON.generate(body)]]
-    def refuse(status) = answer(status, { "errors" => [{ "status" => status.to_s, "title" => TITLES[status] }] })
+    def parse(text) = id_of(text, Ai::ACTIONS)
   end
 end

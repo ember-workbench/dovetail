@@ -3,6 +3,9 @@
 require "json"
 require "securerandom"
 require "time"
+require_relative "endpoint"
+require_relative "resource"
+require_relative "telemetry"
 
 module Dovetail
   # Support chat: a customer talks with the support agents of the app. A conversation and its
@@ -62,7 +65,7 @@ module Dovetail
       end
     end
 
-    def iso(time) = time.utc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
+    def iso(time) = Resource.iso(time)
 
     # The conversations in the memory of one process. For one process, and for tests. With more
     # than one process, give each desk a store that the processes share, with these six methods.
@@ -121,7 +124,7 @@ module Dovetail
         conversation["attributes"]["lastMessageAt"] || conversation["attributes"]["createdAt"]
       end
 
-      def copy(value) = value && Marshal.load(Marshal.dump(value))
+      def copy(value) = Resource.copy(value)
     end
 
     # The support desk of a Dovetail server.
@@ -140,6 +143,7 @@ module Dovetail
       # `history`: the most messages that a member that joins gets for one conversation.
       # `inbox_size`: the most conversations that an agent that joins the inbox gets. `otel`: the
       # OpenTelemetry API (default: the `OpenTelemetry` module, when the app loaded it).
+      # skillsaw-exempt CQ-PARAM: Public API. Each parameter is a keyword option.
       def initialize(server, store: MemoryStore.new, clock: -> { Time.now }, id: -> { SecureRandom.uuid },
                      agent: nil, name_of: nil, on_message: nil, on_error: nil, history: 200, inbox_size: 200,
                      otel: :default)
@@ -148,12 +152,12 @@ module Dovetail
         @clock = clock
         @make_id = id
         @agent = agent
-        @name_of = name_of || method(:default_name)
+        @name_of = name_of || Resource.method(:name_of)
         @on_message = on_message
         @on_error = on_error
         @history = history
         @inbox_size = inbox_size
-        @otel = otel == :default ? (::OpenTelemetry if defined?(::OpenTelemetry)) : otel
+        @telemetry = Telemetry.new(otel)
         @stop_guard = server.guard(&Support.guard(method(:agent?)))
         @stop_snapshot = server.snapshot { |room, user| snapshot_of(room, user) }
       end
@@ -161,7 +165,7 @@ module Dovetail
       # Starts a conversation of a customer with its first message. When the customer has an open
       # conversation, the message goes into that one. It gives `{ conversation:, message: }`.
       def start(customer:, body:, subject: nil)
-        open = @store.latest(user_id(customer))
+        open = @store.latest(Resource.user_id(customer))
         open = nil unless open && open["attributes"]["state"] == "open"
         id = open ? open["id"] : @make_id.call
         traced("start", id) do |span|
@@ -197,11 +201,8 @@ module Dovetail
           raise Error.new(403, "Only an agent can do this") unless role == "agent"
           raise Error.new(422, "The user is not an agent") unless to.nil? || agent?(to)
 
-          assignee = conversation["relationships"]["assignee"]
-          next conversation if (assignee["data"] && assignee["data"]["id"]) == (to && user_id(to))
+          next conversation unless hand_over(conversation, to)
 
-          assignee["data"] = to && { "type" => "user", "id" => user_id(to) }
-          conversation["attributes"]["assigneeName"] = to && @name_of.call(to)
           put_conversation(conversation)
           put_message(conversation, to, "system", "", "assigned") if to
           conversation
@@ -213,10 +214,10 @@ module Dovetail
         traced("read", id) do |span|
           conversation, role = found(id, user, span)
           count = role == "customer" ? "customerUnread" : "agentUnread"
-          next conversation if conversation["attributes"][count].zero?
-
-          conversation["attributes"][count] = 0
-          put_conversation(conversation)
+          unless conversation["attributes"][count].zero?
+            conversation["attributes"][count] = 0
+            put_conversation(conversation)
+          end
           conversation
         end
       end
@@ -240,13 +241,16 @@ module Dovetail
       def agent?(user) = !user.nil? && @agent&.call(user) == true
 
       def snapshot_of(room, user)
-        resources = if room == INBOX_ROOM then @store.inbox(@inbox_size)
-                    elsif Support.room?(room) then with_messages(@store.conversation(room.delete_prefix(ROOM_PREFIX)))
-                    elsif user && Protocol.user_room?(room) && room == Protocol.user_room(user_id(user))
-                      with_messages(@store.latest(user_id(user)))
-                    else []
-                    end
+        resources = resources_of(room, user)
         resources.empty? ? nil : [{ "data" => resources }]
+      end
+
+      def resources_of(room, user)
+        return @store.inbox(@inbox_size) if room == INBOX_ROOM
+        return with_messages(@store.conversation(room.delete_prefix(ROOM_PREFIX))) if Support.room?(room)
+        return [] unless user && Protocol.user_room?(room) && room == Protocol.user_room(Resource.user_id(user))
+
+        with_messages(@store.latest(Resource.user_id(user)))
       end
 
       def with_messages(conversation)
@@ -259,8 +263,8 @@ module Dovetail
                             "customerName" => @name_of.call(customer), "assigneeName" => nil,
                             "lastMessage" => nil, "lastMessageAt" => nil, "waitingOn" => "agent",
                             "customerUnread" => 0, "agentUnread" => 0, "createdAt" => now, "closedAt" => nil,
-                            "traceparent" => active_trace },
-          "relationships" => { "customer" => { "data" => { "type" => "user", "id" => user_id(customer) } },
+                            "traceparent" => @telemetry.traceparent },
+          "relationships" => { "customer" => { "data" => Resource.user(customer) },
                                "assignee" => { "data" => nil } } }
       end
 
@@ -284,10 +288,7 @@ module Dovetail
       # The conversation, and the side of the user in it. A user of no side gets "not found".
       def found(id, user, span)
         conversation = @store.conversation(id)
-        role = if conversation.nil? then nil
-               elsif conversation["relationships"]["customer"]["data"]["id"] == user_id(user) then "customer"
-               elsif agent?(user) then "agent"
-               end
+        role = conversation && role_of(conversation, user)
         # The same answer as for a conversation that is not there, so a user learns nothing.
         raise Error.new(404, NOT_FOUND) unless role
 
@@ -295,14 +296,19 @@ module Dovetail
         [conversation, role]
       end
 
+      def role_of(conversation, user)
+        return "customer" if customer_of(conversation) == Resource.user_id(user)
+
+        "agent" if agent?(user)
+      end
+
+      def customer_of(conversation) = conversation["relationships"]["customer"]["data"]["id"]
+
       # Stores the new state of a conversation and sends it to the agents and to the customer.
       def put_conversation(conversation)
         @store.save_conversation(conversation)
-        customer = conversation["relationships"]["customer"]["data"]["id"]
-        [INBOX_ROOM, Support.room(conversation["id"]), Protocol.user_room(customer)].each do |room|
-          # A copy, because the feed log of the server keeps the document.
-          @server.publish(room, { "data" => Marshal.load(Marshal.dump(conversation)) })
-        end
+        rooms = [INBOX_ROOM, Support.room(conversation["id"]), Protocol.user_room(customer_of(conversation))]
+        Resource.publish(@server, rooms, conversation)
       end
 
       def put_message(conversation, author, role, body, event = nil)
@@ -310,16 +316,14 @@ module Dovetail
           "type" => MESSAGE_TYPE, "id" => @make_id.call,
           "attributes" => { "body" => body, "role" => role, "event" => event,
                             "authorName" => @name_of.call(author), "createdAt" => now,
-                            "traceparent" => active_trace },
-          "relationships" => { "author" => { "data" => { "type" => "user", "id" => user_id(author) } },
+                            "traceparent" => @telemetry.traceparent },
+          "relationships" => { "author" => { "data" => Resource.user(author) },
                                "conversation" => { "data" => { "type" => CONVERSATION_TYPE,
                                                                "id" => conversation["id"] } } }
         }
         @store.add_message(message)
-        customer = conversation["relationships"]["customer"]["data"]["id"]
-        [Support.room(conversation["id"]), Protocol.user_room(customer)].each do |room|
-          @server.publish(room, { "data" => Marshal.load(Marshal.dump(message)) })
-        end
+        rooms = [Support.room(conversation["id"]), Protocol.user_room(customer_of(conversation))]
+        Resource.publish(@server, rooms, message)
         message
       end
 
@@ -345,10 +349,18 @@ module Dovetail
         attributes.merge!("waitingOn" => "customer", "customerUnread" => attributes["customerUnread"] + 1,
                           "agentUnread" => 0)
         # The first agent that answers has the conversation.
-        return if conversation["relationships"]["assignee"]["data"]
+        hand_over(conversation, author) unless conversation["relationships"]["assignee"]["data"]
+      end
 
-        conversation["relationships"]["assignee"]["data"] = { "type" => "user", "id" => user_id(author) }
-        attributes["assigneeName"] = @name_of.call(author)
+      # Sets the agent of a conversation, or none. False when the conversation has that agent.
+      def hand_over(conversation, agent)
+        assignee = conversation["relationships"]["assignee"]
+        data = agent && Resource.user(agent)
+        return false if assignee.dig("data", "id") == data&.fetch("id")
+
+        assignee["data"] = data
+        conversation["attributes"]["assigneeName"] = agent && @name_of.call(agent)
+        true
       end
 
       def tell(message, conversation)
@@ -372,31 +384,9 @@ module Dovetail
         end
       end
 
-      def user_id(user)
-        (user.respond_to?(:id) ? user.id : user[:id] || user["id"]).to_s
-      end
-
-      def default_name(user)
-        name = if user.respond_to?(:name) then user.name
-               elsif user.respond_to?(:[]) then user[:name] || user["name"]
-               end
-        name&.to_s
-      end
-
       # Runs an action in a span. A span has ids and a role only, and never the text of a message.
-      def traced(action, id, &block)
-        return block.call(nil) unless @otel
-
-        attributes = { "dovetail.support.conversation" => id }
-        @otel.tracer_provider.tracer("dovetail").in_span("support #{action}", attributes: attributes, &block)
-      end
-
-      def active_trace
-        return nil unless @otel
-
-        carrier = {}
-        @otel.propagation.inject(carrier)
-        carrier["traceparent"]
+      def traced(action, id, &)
+        @telemetry.span("support #{action}", { "dovetail.support.conversation" => id }, &)
       end
     end
   end
@@ -412,11 +402,10 @@ module Dovetail
   # The answer is 200 with the conversation or the message (`data`). `start` answers with the
   # conversation (`data`) and its message (`included`).
   class SupportApp
-    JSON_API = { "content-type" => "application/vnd.api+json" }.freeze
+    include Endpoint
+
     # The most bytes of a request body: the longest message in UTF-8, and the rest of the request.
     MAX_BODY = 32 * 1024
-    TITLES = { 400 => "Bad request", 401 => "Unauthorized", 405 => "Method not allowed",
-               413 => "Content too large" }.freeze
 
     # `desk` is a Dovetail::Support::Desk, or a proc that gives it.
     def initialize(desk)
@@ -424,20 +413,9 @@ module Dovetail
     end
 
     def call(env)
-      return refuse(405) unless env["REQUEST_METHOD"] == "POST"
-
-      desk = @desk.respond_to?(:call) ? @desk.call : @desk
-      header = env["HTTP_AUTHORIZATION"].to_s
-      user = desk.server.authenticate(header.start_with?("Bearer ") ? header.delete_prefix("Bearer ") : nil)
-      return refuse(401) unless user
-
-      text = env["rack.input"]&.read(MAX_BODY + 1).to_s
-      return refuse(413) if text.bytesize > MAX_BODY
-
-      asked = parse(text)
-      return refuse(400) unless asked
-
-      asked["action"] == "start" ? start(desk, user, asked) : change(desk, user, asked)
+      serve(env, @desk, MAX_BODY) do |desk, user, asked|
+        asked["action"] == "start" ? start(desk, user, asked) : change(desk, user, asked)
+      end
     rescue Support::Error => e
       refuse(e.status, e.message)
     end
@@ -445,9 +423,8 @@ module Dovetail
     private
 
     def parse(text)
-      body = JSON.parse(text.force_encoding(Encoding::UTF_8))
-      body if body.is_a?(Hash) && Support::ACTIONS.include?(body["action"])
-    rescue JSON::ParserError, EncodingError
+      action_of(text.force_encoding(Encoding::UTF_8), Support::ACTIONS)
+    rescue EncodingError
       nil
     end
 
@@ -459,28 +436,25 @@ module Dovetail
       answer(200, { "data" => started[:conversation], "included" => [started[:message]] })
     end
 
-    def change(desk, user, asked)
-      id, body, action = asked.values_at("conversationId", "body", "action")
-      return refuse(400) unless id.is_a?(String) && !id.empty?
-
-      case action
-      when "send"
-        return refuse(400) unless body.is_a?(String)
-
-        answer(200, { "data" => desk.send_message(conversation_id: id, author: user, body: body) })
-      when "assign"
-        return refuse(400) unless asked["assignee"].nil?
-
-        answer(200, { "data" => desk.assign(id, user, to: asked.key?("assignee") ? nil : user) })
-      else
-        answer(200, { "data" => desk.public_send(action, id, user) })
+    # True when a body has the fields of its action.
+    def complete?(asked)
+      case asked["action"]
+      when "send" then asked["body"].is_a?(String)
+      when "assign" then asked["assignee"].nil?
+      else true
       end
     end
 
-    def answer(status, body) = [status, JSON_API.dup, [JSON.generate(body)]]
+    def change(desk, user, asked)
+      id, body, action = asked.values_at("conversationId", "body", "action")
+      return refuse(400) unless text?(id) && complete?(asked)
 
-    def refuse(status, title = TITLES[status])
-      answer(status, { "errors" => [{ "status" => status.to_s, "title" => title }] })
+      changed = case action
+                when "send" then desk.send_message(conversation_id: id, author: user, body: body)
+                when "assign" then desk.assign(id, user, to: asked.key?("assignee") ? nil : user)
+                else desk.public_send(action, id, user)
+                end
+      answer(200, { "data" => changed })
     end
   end
 end
