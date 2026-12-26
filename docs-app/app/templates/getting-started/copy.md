@@ -40,8 +40,10 @@ import ConnectionBadge from 'my-app/dovetail/ember/components/dovetail/connectio
 
 `npx @dovetail-ts/cli list` shows the names. Give one or more names to `add`, or give `--all`.
 
-- From `@dovetail-ts/ember`: `avatar-stack`, `connection-badge`, `dead-letters`, `editor`,
-  `live-cursors`, `presence`, `sync-status` and `typing`.
+- From `@dovetail-ts/ember`: `ai-response`, `audit-trail`, `avatar-stack`, `comments`,
+  `connection-badge`, `dead-letters`, `editor`, `field-presence`, `job-list`, `job-progress`,
+  `live-cursors`, `presence`, `record-lock`, `support-chat`, `support-inbox`, `sync-status`,
+  `tile`, `tile-grid`, `typing` and `webhook-log`.
 - From `@dovetail-ts/notifications`: `activity-feed`, `inbox`, `inbox-button` and
   `toast-bridge`.
 - From `@dovetail-ts/inspector`: `dovetail-inspector`.
