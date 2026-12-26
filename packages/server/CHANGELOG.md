@@ -1,5 +1,38 @@
 # @dovetail-ts/server
 
+## 2.4.0
+
+### Minor Changes
+
+- 77ac082: Socket.IO is a transport (ADR 0032). `@dovetail-ts/transport-socketio` is a new package with
+  `SocketIoTransport`. `listen` and `nodeServer` of `@dovetail-ts/server` add the Socket.IO endpoint
+  at `socket.io` under `path`; the `socketIo` option turns it off or gives Socket.IO server
+  options. `attachSocketIo` adds the endpoint to your own Node HTTP server. The conformance suite
+  runs each case against the Node server over Socket.IO, on WebSocket and on HTTP long-polling.
+
+  The conformance suite also runs each case against the Rails gem over WebSocket and over SSE: the
+  `dovetail-rails` gem has `Dovetail::Rails.app`, with the `/ws`, `/sse` and `/notifications` routes
+  of the Node server.
+
+  The conformance suite has a run against the Python packages (`sh python/check.sh`): the server of
+  `dovetail-sync` and a Django project with `dovetail-django`, over WebSocket, SSE and Socket.IO.
+
+### Patch Changes
+
+- 9487481: Fixes in the Node server:
+
+  - An `onError` hook that throws no longer stops the connection or makes an unhandled rejection.
+  - `authorizeAwareness` must give an object. Another answer (`undefined`, `true`) refuses the state
+    with `forbidden`. It sent a message that each client refused.
+  - The hello timeout does not close a connection whose `authenticate` hook is still in work.
+  - The rate limits stay correct when the clock of the host goes back.
+  - `listen` rejects when the port is in use. The error ended the process.
+  - The server ends the socket of an SSE client that does not read, 5 seconds after it closed the
+    stream.
+  - `pgListener` gives the error of a failed first `LISTEN` to each caller of the channel.
+
+- @dovetail-ts/protocol@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes

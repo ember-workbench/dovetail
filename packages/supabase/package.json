@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/supabase",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "The Supabase Realtime adapter: the store feed and presence.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
