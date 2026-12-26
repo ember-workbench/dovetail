@@ -7,7 +7,8 @@ import '@harnessed-ts/should/register'
 import { TiptapEditorHarness } from '@dovetail-ts/test-support'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import type { DocHandle } from '@dovetail-ts/crdt'
+import { CursorEphemeralStore } from 'loro-prosemirror'
+import type { DocHandle, JsonValue } from '@dovetail-ts/crdt'
 import { loroEngine } from '@dovetail-ts/crdt-loro'
 import type { LoroDocHandle } from '@dovetail-ts/crdt-loro'
 import { createDovetail } from '../src/index.ts'
@@ -162,6 +163,42 @@ describe('remote carets', () => {
 
     await b.screen.carets.should.eql(['Ann'])
     await b.screen.caretStyle.should.not.match(/url\(|red/)
+  })
+})
+
+describe('carets from awareness', () => {
+  /** Ann with a caret, and the document of Bob with her awareness, before the editor of Bob. */
+  async function annWithCaret(): Promise<[Pane, LoroDocHandle]> {
+    const engine = loroEngine({ now: () => now })
+    const a = await pane(engine.create(), ANN)
+    const handle = engine.load(a.handle.snapshot())
+    pipe(a.handle, handle)
+    a.editor.commands.insertContent('Hello world')
+    a.editor.view.focus()
+    a.editor.commands.setTextSelection({ from: 1, to: 6 })
+    await tick()
+    return [a, handle]
+  }
+
+  it('shows the caret of a peer that is there before the editor', async () => {
+    const [, handle] = await annWithCaret()
+    const b = await pane(handle, BOB)
+    await tick()
+    await b.screen.carets.should.eql(['Ann'])
+  })
+
+  it('ignores cursor bytes that it cannot read, and keeps the other carets', async () => {
+    const [, handle] = await annWithCaret()
+    const b = await pane(handle, BOB)
+    const hostile = new CursorEphemeralStore('99')
+    cleanups.push(() => hostile.destroy())
+    hostile.set('99', { anchor: Uint8Array.of(1, 2, 3), focus: null, user: null })
+    const fields: JsonValue[] = [[], [1, 2, 3], [...hostile.encodeAll()], 'x', ['x'], null]
+    for (const loroCursor of fields)
+      expect(() => handle.awareness.applyRemoteState('s-x', { loroCursor })).not.toThrow()
+    await tick()
+    b.editor.commands.insertContentAt(1, 'Oh ')
+    await b.screen.carets.should.eql(['Ann'])
   })
 })
 
@@ -345,6 +382,77 @@ describe('comment threads', () => {
   })
 })
 
+describe('comment marks', () => {
+  it('mark the text after a line break', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.setContent('<p>one<br>two three</p>')
+    const from = positionOf(a.editor, 'two')
+    a.editor.commands.setTextSelection({ from, to: from + 3 })
+    a.dovetail.threads.create('Two?')
+    await tick()
+    await a.screen.comments.should.eql(['two'])
+    await b.screen.comments.should.eql(['two'])
+  })
+
+  it('stay on their text while this user types before it, in it and after it', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    a.dovetail.threads.create('Which word?')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    a.editor.commands.insertContentAt(1, 'A')
+    await a.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(1, 'B')
+    await a.screen.comments.should.eql(['word'])
+    await b.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(positionOf(a.editor, 'rd'), 'o')
+    await a.screen.comments.should.eql(['woord'])
+    await b.screen.comments.should.eql(['woord'])
+    // The mark and the anchor agree on text that goes in at the two ends of the word.
+    for (const [next, text] of [
+      ['woord', 'woord'],
+      [' please', 'woords'],
+    ] as const) {
+      a.editor.commands.insertContentAt(positionOf(a.editor, next), 's')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await a.screen.comments.should.eql([text])
+      const [thread] = a.dovetail.threads.list()
+      expect(a.editor.state.doc.textBetween(thread!.from!, thread!.to!)).toBe(text)
+    }
+    // Two edits in one transaction, then an edit of a peer.
+    a.editor.chain().insertContentAt(1, 'C').insertContentAt(1, 'D').run()
+    await a.screen.comments.should.eql(['woords'])
+    b.editor.commands.insertContentAt(1, 'E')
+    await a.screen.comments.should.eql(['woords'])
+    await b.screen.comments.should.eql(['woords'])
+    expect(a.editor.getText()).toBe(b.editor.getText())
+  })
+
+  it('come back after a local change that replaces their text', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    const from = positionOf(a.editor, 'word')
+    a.editor.commands.setTextSelection({ from, to: from + 4 })
+    a.dovetail.threads.create('Which word?')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const version = a.dovetail.versions.create('One')
+    a.editor.commands.insertContentAt(1, 'A')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    a.dovetail.versions.restore(version.id)
+    await a.screen.comments.should.eql(['word'])
+    await b.screen.comments.should.eql(['word'])
+    // The same text in the place of the old text: the engine keeps the anchors.
+    const range = { from: positionOf(a.editor, 'this'), to: positionOf(a.editor, 'please') }
+    a.editor.commands.insertContentAt(range, 'this word ')
+    await a.screen.comments.should.eql(['word'])
+    a.editor.commands.insertContentAt(1, 'B')
+    await a.screen.comments.should.eql(['word'])
+  })
+})
+
 describe('comment edit and remove', () => {
   /** A thread of Ann on "word", with a reply of Bob one second later. */
   function discussion(a: Pane, b: Pane) {
@@ -460,6 +568,67 @@ describe('comment edit and remove', () => {
   })
 })
 
+/** Records that a peer with other code can write in the shared maps. */
+const BAD_THREADS: Record<string, JsonValue> = {
+  't-1': { id: 't-1', anchor: { from: null, to: null } },
+  't-2': { id: 't-2', by: 'u9', createdAt: 5, anchor: { from: null, to: null } },
+  't-3': { id: 't-3', by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', anchor: null },
+  't-4': { id: 4, by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', anchor: {} },
+}
+
+describe('records of a peer with other code', () => {
+  it('skips a thread or a comment without its fields, and the editor still works', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Fix this word please')
+    a.editor.commands.setTextSelection({ from: 1, to: 4 })
+    const thread = a.dovetail.threads.create('Look')
+    for (const [key, value] of Object.entries(BAD_THREADS))
+      a.handle.map('dovetail:threads').set(key, value)
+    const comment = { threadId: thread.id, by: 'u9', createdAt: '2026-12-03T10:00:00.000Z' }
+    const comments = a.handle.map('dovetail:comments')
+    comments.set('c-1', { ...comment, id: 'c-1' })
+    comments.set('c-2', { ...comment, id: 'c-2', body: 'Hi', createdAt: null })
+    comments.set('c-3', 'text')
+    await Promise.resolve()
+
+    expect(b.dovetail.threads.list()).toEqual([thread])
+    b.editor.commands.insertContentAt(b.editor.state.doc.content.size - 1, '!')
+    expect(a.editor.getText()).toBe('Fix this word please!')
+    await Promise.resolve()
+    await b.screen.comments.should.eql(['Fix'])
+  })
+
+  it('gives null for an anchor that it cannot read', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Text')
+    const thread = { by: 'u9', createdAt: '2026-12-03T10:00:00.000Z', resolved: false }
+    const anchors: JsonValue[] = [null, 'x', 7, {}, [], [1, 2, 3], { type: 5 }, { item: 'x' }]
+    for (const [i, from] of anchors.entries())
+      a.handle
+        .map('dovetail:threads')
+        .set(`t-${i}`, { ...thread, id: `t-${i}`, anchor: { from, to: from } })
+    await Promise.resolve()
+    expect(b.dovetail.threads.list().map(({ from, to }) => [from, to])).toEqual(
+      anchors.map(() => [null, null]),
+    )
+    await b.screen.comments.should.eql([])
+  })
+
+  it('refuses a reply to a thread that is not in the document', async () => {
+    const [a, b] = await twoPanes()
+    a.editor.commands.insertContent('Some text')
+    a.editor.commands.setTextSelection({ from: 1, to: 5 })
+    const { id } = a.dovetail.threads.create('Look')
+    a.dovetail.threads.removeThread(id)
+    for (const gone of [id, 'nope'])
+      expect(() => b.dovetail.threads.reply(gone, 'Late')).toThrow(
+        `No thread "${gone}" in this document.`,
+      )
+    expect(a.handle.map('dovetail:comments').entries()).toHaveLength(1)
+    expect(b.events).toEqual([])
+  })
+})
+
 describe('activity events', () => {
   it('reports local edits once per interval, comments and restores, but not remote edits', async () => {
     const [a, b] = await twoPanes()
@@ -491,6 +660,133 @@ describe('activity events', () => {
 })
 
 describe('the binding', () => {
+  /** What `resolve` gives for the anchor of each position, or 'none' when there is no anchor. */
+  function resolved(editor: Editor, anchors: (JsonValue | undefined)[]): unknown[] {
+    return anchors.map(anchor =>
+      anchor === undefined ? 'none' : loroBinding.resolve(editor.state, anchor),
+    )
+  }
+  function anchorsOf(editor: Editor): (JsonValue | undefined)[] {
+    return Array.from({ length: editor.state.doc.content.size + 1 }, (_, pos) => {
+      try {
+        return loroBinding.anchor(editor.state, pos)
+      } catch {
+        return undefined
+      }
+    })
+  }
+
+  it('finds each position of a text in blocks, lists, marks and empty blocks', async () => {
+    const a = await pane(loroEngine().create(), ANN)
+    a.editor.commands.setContent(
+      '<h2>Hi</h2><p></p><ul><li><p>a<strong>b</strong></p><ul><li><p>c</p></li></ul></li></ul><hr><p>x<br>y</p>',
+    )
+    await tick()
+    const anchors = anchorsOf(a.editor)
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        1,
+        2,
+        3,
+        "none",
+        5,
+        "none",
+        "none",
+        "none",
+        9,
+        10,
+        11,
+        "none",
+        "none",
+        "none",
+        15,
+        16,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        23,
+        24,
+        25,
+        26,
+        "none",
+      ]
+    `)
+
+    a.editor.commands.insertContentAt(0, '<p>New</p>')
+    await tick()
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        6,
+        7,
+        8,
+        "none",
+        10,
+        "none",
+        "none",
+        "none",
+        14,
+        15,
+        16,
+        "none",
+        "none",
+        "none",
+        20,
+        21,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        28,
+        29,
+        30,
+        31,
+        "none",
+      ]
+    `)
+
+    a.editor.commands.setContent('<p>Gone</p>')
+    await tick()
+    expect(resolved(a.editor, anchors)).toMatchInlineSnapshot(`
+      [
+        "none",
+        null,
+        null,
+        null,
+        "none",
+        null,
+        "none",
+        "none",
+        "none",
+        null,
+        null,
+        null,
+        "none",
+        "none",
+        "none",
+        null,
+        null,
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        null,
+        null,
+        null,
+        null,
+        "none",
+      ]
+    `)
+  })
+
   it('refuses a document of another engine', async () => {
     const { yjsEngine } = await import('@dovetail-ts/crdt-yjs')
     const handle = yjsEngine().create()
