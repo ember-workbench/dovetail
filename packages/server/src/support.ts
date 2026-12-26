@@ -23,8 +23,17 @@ import type {
   SupportMessageResource,
   SupportRole,
 } from '@dovetail-ts/protocol'
-import type { OtelApi, OtelSpan } from './jobs'
-import type { RoomGuard, ServerClock, SnapshotProvider, User } from './server'
+import { actionEndpoint, answer, refuse } from './action-endpoint'
+import type { ActionRequest } from './action-endpoint'
+import { MODULE_CLOCK, publishTo, randomId, userName } from './module-tools'
+import type { RoomGuard, ServerClock, SnapshotProvider, User } from './options'
+import { MemorySupportStore } from './support-store'
+import type { SupportStore } from './support-store'
+import { inSpan, traceparentOf } from './trace'
+import type { OtelApi, OtelSpan } from './trace'
+
+export { MemorySupportStore } from './support-store'
+export type { SupportStore } from './support-store'
 
 /** The part of a Dovetail server that the support chat uses. */
 export interface SupportServer<U extends User = User> {
@@ -32,70 +41,6 @@ export interface SupportServer<U extends User = User> {
   snapshot(provider: SnapshotProvider<U>): () => void
   guard(rule: RoomGuard<U>): () => void
   authenticate(token: string | undefined): Promise<U | null>
-}
-
-type Maybe<T> = T | Promise<T>
-
-/**
- * Keeps the conversations and the messages. The memory store is for one process and for tests:
- * give a store on your database for production. Each method can give a promise.
- */
-export interface SupportStore {
-  conversation(id: string): Maybe<SupportConversationResource | undefined>
-  /** Stores a new conversation, or the new state of a conversation. */
-  saveConversation(conversation: SupportConversationResource): Maybe<void>
-  /** The newest conversation of a customer. */
-  latest(customerId: string): Maybe<SupportConversationResource | undefined>
-  /** The conversations, the one with the newest message first. `limit` is the most to give. */
-  inbox(limit: number): Maybe<readonly SupportConversationResource[]>
-  addMessage(message: SupportMessageResource): Maybe<void>
-  /** The last `limit` messages of a conversation, the oldest first. */
-  messages(conversationId: string, limit: number): Maybe<readonly SupportMessageResource[]>
-}
-
-/** The conversations in the memory of one process. For one process, and for tests. */
-export class MemorySupportStore implements SupportStore {
-  readonly #conversations = new Map<string, SupportConversationResource>()
-  readonly #messages = new Map<string, SupportMessageResource[]>()
-
-  conversation(id: string): SupportConversationResource | undefined {
-    const found = this.#conversations.get(id)
-    return found && structuredClone(found)
-  }
-
-  saveConversation(conversation: SupportConversationResource): void {
-    this.#conversations.set(conversation.id, structuredClone(conversation))
-  }
-
-  latest(customerId: string): SupportConversationResource | undefined {
-    const own = [...this.#conversations.values()].filter(
-      conversation => conversation.relationships.customer.data.id === customerId,
-    )
-    const found = own.at(-1)
-    return found && structuredClone(found)
-  }
-
-  inbox(limit: number): SupportConversationResource[] {
-    const time = (conversation: SupportConversationResource) =>
-      conversation.attributes.lastMessageAt ?? conversation.attributes.createdAt
-    return [...this.#conversations.values()]
-      .reverse()
-      .sort((a, b) => time(b).localeCompare(time(a)))
-      .slice(0, limit)
-      .map(conversation => structuredClone(conversation))
-  }
-
-  addMessage(message: SupportMessageResource): void {
-    const id = message.relationships.conversation.data.id
-    const list = this.#messages.get(id) ?? []
-    this.#messages.set(id, list)
-    list.push(structuredClone(message))
-  }
-
-  messages(conversationId: string, limit: number): SupportMessageResource[] {
-    const all = this.#messages.get(conversationId) ?? []
-    return (limit > 0 ? all.slice(-limit) : []).map(message => structuredClone(message))
-  }
 }
 
 /** A request that the support chat refuses. `status` is the HTTP status of the answer. */
@@ -185,25 +130,150 @@ export interface SupportChat<U extends User = User> {
   stop(): void
 }
 
-const JSON_API = { 'content-type': 'application/vnd.api+json' }
 /** The most bytes of a request body: the longest message in UTF-8, and the rest of the request. */
 const MAX_REQUEST = 32 * 1024
 /** The most characters of a message on its conversation. */
 const EXCERPT = 140
 const NOT_FOUND = 'There is no such conversation'
-const TITLES: Record<number, string> = {
-  400: 'Bad request',
-  401: 'Unauthorized',
-  405: 'Method not allowed',
-  413: 'Content too large',
-}
-
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: JSON_API })
-const refuse = (status: number, title = TITLES[status]) =>
-  answer(status, { errors: [{ status: String(status), title }] })
 
 type Role = Exclude<SupportRole, 'system'>
+
+type Span = Pick<OtelSpan, 'setAttribute'>
+type SupportRequest<U extends User> = ActionRequest<U, SupportAction>
+
+/** What a message says: the text of a person, or an event of the system. */
+interface MessageContent {
+  role: SupportRole
+  body: string
+  event: SupportEvent | null
+}
+const systemEvent = (event: SupportEvent): MessageContent => ({ role: 'system', body: '', event })
+
+function bodyOf(text: string): string {
+  const body = text.trim()
+  if (!body) throw new SupportError(422, 'The message is empty')
+  if (body.length > SUPPORT_MAX_BODY)
+    throw new SupportError(422, `The message has more than ${SUPPORT_MAX_BODY} characters`)
+  return body
+}
+
+function subjectOf(text = ''): string | null {
+  const subject = text.trim()
+  if (subject.length > SUPPORT_MAX_SUBJECT)
+    throw new SupportError(422, `The subject has more than ${SUPPORT_MAX_SUBJECT} characters`)
+  return subject || null
+}
+
+/** A new open conversation. `say` counts its first message. */
+const newConversation = (
+  id: string,
+  { customer, subject }: SupportStart,
+  given: { customerName: string | null; createdAt: string; traceparent: string | null },
+): SupportConversationResource => ({
+  type: SUPPORT_CONVERSATION_TYPE,
+  id,
+  attributes: {
+    subject: subjectOf(subject),
+    state: 'open',
+    customerName: given.customerName,
+    assigneeName: null,
+    lastMessage: null,
+    lastMessageAt: null,
+    waitingOn: 'agent',
+    customerUnread: 0,
+    agentUnread: 0,
+    createdAt: given.createdAt,
+    closedAt: null,
+    traceparent: given.traceparent,
+  },
+  relationships: {
+    customer: { data: { type: 'user', id: customer.id } },
+    assignee: { data: null },
+  },
+})
+
+async function answerStart<U extends User>(
+  support: SupportChat<U>,
+  { user, fields }: SupportRequest<U>,
+): Promise<Response> {
+  const { body, subject } = fields
+  if (typeof body !== 'string') return refuse(400)
+  if (subject !== undefined && typeof subject !== 'string') return refuse(400)
+  const started = await support.start({ customer: user, body, subject })
+  return answer(200, { data: started.conversation, included: [started.message] })
+}
+
+/** The answer of an action on a conversation that is there. */
+async function answerChange<U extends User>(
+  support: SupportChat<U>,
+  { user, fields }: SupportRequest<U>,
+  action: Exclude<SupportAction, 'start'>,
+): Promise<Response> {
+  const { conversationId: id, body, assignee } = fields
+  if (typeof id !== 'string' || !id) return refuse(400)
+  if (action === 'send') {
+    if (typeof body !== 'string') return refuse(400)
+    return answer(200, { data: await support.send({ conversationId: id, author: user, body }) })
+  }
+  if (action !== 'assign') return answer(200, { data: await support[action](id, user) })
+  if (assignee === undefined) return answer(200, { data: await support.assign(id, user, user) })
+  return assignee === null
+    ? answer(200, { data: await support.assign(id, user, null) })
+    : refuse(400)
+}
+
+async function answerRequest<U extends User>(
+  support: SupportChat<U>,
+  request: SupportRequest<U>,
+): Promise<Response> {
+  const { action } = request
+  return action === 'start' ? answerStart(support, request) : answerChange(support, request, action)
+}
+
+/** The state of a room of the support chat now. Empty for another room. */
+async function stateOf(
+  store: SupportStore,
+  limits: { history: number; inboxSize: number },
+  room: string,
+  user: User | null,
+): Promise<Resource[]> {
+  const thread = async (conversation: SupportConversationResource | undefined) =>
+    conversation ? [conversation, ...(await store.messages(conversation.id, limits.history))] : []
+  if (room === SUPPORT_INBOX_ROOM) return [...(await store.inbox(limits.inboxSize))]
+  if (isSupportRoom(room)) return thread(await store.conversation(room.slice('support:'.length)))
+  const own = user !== null && isUserRoom(room) && room === userRoom(user.id)
+  return own ? thread(await store.latest(user.id)) : []
+}
+
+/** The span of an action. It has ids and a role only, and never the text of a message. */
+const spanOf = (action: SupportAction, id: string) => ({
+  name: `support ${action}`,
+  attributes: { 'dovetail.support.conversation': id },
+})
+
+/** The rooms of the members of a conversation. The inbox of the agents is one more room. */
+const roomsOf = ({ id, relationships }: SupportConversationResource) => [
+  supportRoom(id),
+  userRoom(relationships.customer.data.id),
+]
+
+/** Writes a new message of a person on its conversation: its text, its time and the counts. */
+function addToThread(
+  { attributes }: SupportConversationResource,
+  { role, body, at }: { role: Role; body: string; at: string },
+): void {
+  attributes.lastMessage = body.length > EXCERPT ? `${body.slice(0, EXCERPT - 1)}…` : body
+  attributes.lastMessageAt = at
+  if (role === 'customer') {
+    attributes.waitingOn = 'agent'
+    attributes.agentUnread += 1
+    attributes.customerUnread = 0
+  } else {
+    attributes.waitingOn = 'customer'
+    attributes.customerUnread += 1
+    attributes.agentUnread = 0
+  }
+}
 
 /**
  * Support chat on a Dovetail server.
@@ -215,18 +285,15 @@ export function supportChat<U extends User = User>(
   server: SupportServer<U>,
   options: SupportChatOptions<U> = {},
 ): SupportChat<U> {
-  const store = options.store ?? new MemorySupportStore()
-  const clock = options.clock ?? { now: () => Date.now() }
-  const makeId = options.id ?? (() => crypto.randomUUID())
-  const history = options.history ?? 200
-  const inboxSize = options.inboxSize ?? 200
-  const { otel } = options
-  const nameOf =
-    options.nameOf ??
-    ((user: U) => {
-      const name = (user as { name?: unknown }).name
-      return typeof name === 'string' ? name : null
-    })
+  const {
+    store = new MemorySupportStore(),
+    clock = MODULE_CLOCK,
+    id: makeId = randomId,
+    history = 200,
+    inboxSize = 200,
+    nameOf = userName,
+    otel,
+  } = options
   const now = () => new Date(clock.now()).toISOString()
   const isAgent = async (user: U | null) =>
     user !== null && (await options.isAgent?.(user)) === true
@@ -236,86 +303,29 @@ export function supportChat<U extends User = User>(
   )
 
   const stopSnapshot = server.snapshot(async (room, user) => {
-    let resources: Resource[] = []
-    if (room === SUPPORT_INBOX_ROOM) {
-      resources = [...(await store.inbox(inboxSize))]
-    } else if (isSupportRoom(room)) {
-      const conversation = await store.conversation(room.slice('support:'.length))
-      if (conversation)
-        resources = [conversation, ...(await store.messages(conversation.id, history))]
-    } else if (user !== null && isUserRoom(room) && room === userRoom(user.id)) {
-      const conversation = await store.latest(user.id)
-      if (conversation)
-        resources = [conversation, ...(await store.messages(conversation.id, history))]
-    }
+    const resources = await stateOf(store, { history, inboxSize }, room, user)
     return resources.length ? [{ data: resources }] : null
   })
 
-  function traceparent(): string | null {
-    if (!otel) return null
-    const carrier: Record<string, string> = {}
-    otel.propagation.inject(otel.context.active() as never, carrier)
-    return carrier['traceparent'] ?? null
-  }
+  const traced = <T>(action: SupportAction, id: string, run: (span: Span) => Promise<T>) =>
+    inSpan(otel, spanOf(action, id), run)
 
-  /** Runs an action in a span. A span has ids and a role only, and never the text of a message. */
-  async function traced<T>(
-    action: SupportAction,
-    id: string,
-    run: (span: Pick<OtelSpan, 'setAttribute'>) => Promise<T>,
-  ): Promise<T> {
-    if (!otel) return run({ setAttribute: () => undefined })
-    return otel.trace
-      .getTracer('@dovetail-ts/server')
-      .startActiveSpan(
-        `support ${action}`,
-        { attributes: { 'dovetail.support.conversation': id } },
-        otel.context.active() as never,
-        async span => {
-          try {
-            return await run(span)
-          } catch (error) {
-            const known = error instanceof Error ? error : new Error(String(error))
-            span.recordException(known)
-            span.setStatus({ code: otel.SpanStatusCode.ERROR, message: known.message })
-            throw error
-          } finally {
-            span.end()
-          }
-        },
-      )
-  }
-
-  function bodyOf(text: string): string {
-    const body = text.trim()
-    if (!body) throw new SupportError(422, 'The message is empty')
-    if (body.length > SUPPORT_MAX_BODY)
-      throw new SupportError(422, `The message has more than ${SUPPORT_MAX_BODY} characters`)
-    return body
-  }
-
-  function subjectOf(text: string | undefined): string | null {
-    const subject = text?.trim() ?? ''
-    if (subject.length > SUPPORT_MAX_SUBJECT)
-      throw new SupportError(422, `The subject has more than ${SUPPORT_MAX_SUBJECT} characters`)
-    return subject || null
+  /** The side of a user in a conversation. Null for a user of no side. */
+  async function roleOf(conversation: SupportConversationResource, user: U): Promise<Role | null> {
+    if (conversation.relationships.customer.data.id === user.id) return 'customer'
+    return (await isAgent(user)) ? 'agent' : null
   }
 
   /** The conversation, and the side of the user in it. A user of no side gets "not found". */
   async function found(
     id: string,
     user: U,
-    span: Pick<OtelSpan, 'setAttribute'>,
+    span: Span,
   ): Promise<{ conversation: SupportConversationResource; role: Role }> {
     const conversation = await store.conversation(id)
-    if (!conversation) throw new SupportError(404, NOT_FOUND)
-    const role: Role | null =
-      conversation.relationships.customer.data.id === user.id
-        ? 'customer'
-        : (await isAgent(user))
-          ? 'agent'
-          : null
-    // The same answer as for a conversation that is not there, so a user learns nothing.
+    const role = conversation && (await roleOf(conversation, user))
+    // One answer for a conversation that is not there and for a user of no side, so a user
+    // learns nothing.
     if (!role) throw new SupportError(404, NOT_FOUND)
     span.setAttribute('dovetail.support.role', role)
     return { conversation, role }
@@ -323,17 +333,13 @@ export function supportChat<U extends User = User>(
 
   async function putConversation(conversation: SupportConversationResource): Promise<void> {
     await store.saveConversation(conversation)
-    const customer = conversation.relationships.customer.data.id
-    for (const room of [SUPPORT_INBOX_ROOM, supportRoom(conversation.id), userRoom(customer)])
-      server.publish(room, { data: structuredClone(conversation) })
+    publishTo(server, [SUPPORT_INBOX_ROOM, ...roomsOf(conversation)], conversation)
   }
 
   async function putMessage(
     conversation: SupportConversationResource,
     author: U,
-    role: SupportRole,
-    body: string,
-    event: SupportEvent | null = null,
+    { role, body, event }: MessageContent,
   ): Promise<SupportMessageResource> {
     const message: SupportMessageResource = {
       type: SUPPORT_MESSAGE_TYPE,
@@ -344,7 +350,7 @@ export function supportChat<U extends User = User>(
         event,
         authorName: nameOf(author),
         createdAt: now(),
-        traceparent: traceparent(),
+        traceparent: traceparentOf(otel),
       },
       relationships: {
         author: { data: { type: 'user', id: author.id } },
@@ -352,9 +358,7 @@ export function supportChat<U extends User = User>(
       },
     }
     await store.addMessage(message)
-    const customer = conversation.relationships.customer.data.id
-    for (const room of [supportRoom(conversation.id), userRoom(customer)])
-      server.publish(room, { data: structuredClone(message) })
+    publishTo(server, roomsOf(conversation), message)
     return message
   }
 
@@ -365,31 +369,31 @@ export function supportChat<U extends User = User>(
     role: Role,
     body: string,
   ): Promise<SupportMessageResource> {
-    const attributes = conversation.attributes
-    attributes.lastMessage = body.length > EXCERPT ? `${body.slice(0, EXCERPT - 1)}…` : body
-    attributes.lastMessageAt = now()
-    if (role === 'customer') {
-      attributes.waitingOn = 'agent'
-      attributes.agentUnread += 1
-      attributes.customerUnread = 0
-    } else {
-      attributes.waitingOn = 'customer'
-      attributes.customerUnread += 1
-      attributes.agentUnread = 0
-      // The first agent that answers has the conversation.
-      if (!conversation.relationships.assignee.data) {
-        conversation.relationships.assignee.data = { type: 'user', id: author.id }
-        attributes.assigneeName = nameOf(author)
-      }
+    addToThread(conversation, { role, body, at: now() })
+    const { assignee } = conversation.relationships
+    // The first agent that answers has the conversation.
+    if (role === 'agent' && !assignee.data) {
+      assignee.data = { type: 'user', id: author.id }
+      conversation.attributes.assigneeName = nameOf(author)
     }
     await putConversation(conversation)
-    const message = await putMessage(conversation, author, role, body)
+    const message = await putMessage(conversation, author, { role, body, event: null })
     try {
       await options.onMessage?.(message, conversation)
     } catch (error) {
       options.onError?.(error)
     }
     return message
+  }
+
+  /** Gives a conversation to an agent, or to no agent. */
+  async function giveTo(conversation: SupportConversationResource, to: U | null): Promise<void> {
+    const { attributes, relationships } = conversation
+    if (relationships.assignee.data?.id === to?.id) return
+    relationships.assignee.data = to && { type: 'user', id: to.id }
+    attributes.assigneeName = to && nameOf(to)
+    await putConversation(conversation)
+    if (to) await putMessage(conversation, to, systemEvent('assigned'))
   }
 
   const setState = (action: 'close' | 'reopen', id: string, user: U) =>
@@ -401,7 +405,7 @@ export function supportChat<U extends User = User>(
       conversation.attributes.closedAt = closed ? now() : null
       conversation.attributes.waitingOn = closed ? null : 'agent'
       await putConversation(conversation)
-      await putMessage(conversation, user, 'system', '', closed ? 'closed' : 'reopened')
+      await putMessage(conversation, user, systemEvent(closed ? 'closed' : 'reopened'))
       return conversation
     })
 
@@ -412,31 +416,14 @@ export function supportChat<U extends User = User>(
       return traced('start', id, async span => {
         span.setAttribute('dovetail.support.role', 'customer')
         const body = bodyOf(init.body)
-        const conversation: SupportConversationResource =
+        const conversation =
           open?.id === id
             ? open
-            : {
-                type: SUPPORT_CONVERSATION_TYPE,
-                id,
-                attributes: {
-                  subject: subjectOf(init.subject),
-                  state: 'open',
-                  customerName: nameOf(init.customer),
-                  assigneeName: null,
-                  lastMessage: null,
-                  lastMessageAt: null,
-                  waitingOn: 'agent',
-                  customerUnread: 0,
-                  agentUnread: 0,
-                  createdAt: now(),
-                  closedAt: null,
-                  traceparent: traceparent(),
-                },
-                relationships: {
-                  customer: { data: { type: 'user', id: init.customer.id } },
-                  assignee: { data: null },
-                },
-              }
+            : newConversation(id, init, {
+                customerName: nameOf(init.customer),
+                createdAt: now(),
+                traceparent: traceparentOf(otel),
+              })
         const message = await say(conversation, init.customer, 'customer', body)
         return { conversation, message }
       })
@@ -460,12 +447,7 @@ export function supportChat<U extends User = User>(
         const to = assignee === undefined ? agent : assignee
         if (to !== null && !(await isAgent(to)))
           throw new SupportError(422, 'The user is not an agent')
-        if ((conversation.relationships.assignee.data?.id ?? null) === (to?.id ?? null))
-          return conversation
-        conversation.relationships.assignee.data = to ? { type: 'user', id: to.id } : null
-        conversation.attributes.assigneeName = to ? nameOf(to) : null
-        await putConversation(conversation)
-        if (to) await putMessage(conversation, to, 'system', '', 'assigned')
+        await giveTo(conversation, to)
         return conversation
       }),
 
@@ -487,60 +469,11 @@ export function supportChat<U extends User = User>(
       return store.messages(id, history)
     },
 
-    async fetch(request) {
-      if (request.method !== 'POST') return refuse(405)
-      const header = request.headers.get('authorization') ?? ''
-      const user = await server.authenticate(
-        header.startsWith('Bearer ') ? header.slice(7) : undefined,
-      )
-      if (!user) return refuse(401)
-      const text = await request.text()
-      if (text.length > MAX_REQUEST) return refuse(413)
-      let asked: Record<string, unknown>
-      try {
-        const parsed: unknown = JSON.parse(text)
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-          return refuse(400)
-        asked = parsed as Record<string, unknown>
-      } catch {
-        return refuse(400)
-      }
-      const action = asked['action'] as SupportAction
-      if (!SUPPORT_ACTIONS.includes(action)) return refuse(400)
-      const { conversationId, body, subject, assignee } = asked
-      try {
-        if (action === 'start') {
-          if (typeof body !== 'string') return refuse(400)
-          if (subject !== undefined && typeof subject !== 'string') return refuse(400)
-          const started = await support.start({
-            customer: user,
-            body,
-            ...(subject === undefined ? {} : { subject }),
-          })
-          return answer(200, { data: started.conversation, included: [started.message] })
-        }
-        if (typeof conversationId !== 'string' || !conversationId) return refuse(400)
-        if (action === 'send') {
-          if (typeof body !== 'string') return refuse(400)
-          return answer(200, {
-            data: await support.send({ conversationId, author: user, body }),
-          })
-        }
-        if (action === 'assign') {
-          if (assignee !== undefined && assignee !== null) return refuse(400)
-          const changed = await support.assign(
-            conversationId,
-            user,
-            assignee === null ? null : user,
-          )
-          return answer(200, { data: changed })
-        }
-        return answer(200, { data: await support[action](conversationId, user) })
-      } catch (error) {
-        if (error instanceof SupportError) return refuse(error.status, error.message)
-        throw error
-      }
-    },
+    fetch: actionEndpoint(
+      server,
+      { actions: SUPPORT_ACTIONS, most: MAX_REQUEST, refusal: SupportError },
+      request => answerRequest(support, request),
+    ),
 
     stop() {
       stopGuard()

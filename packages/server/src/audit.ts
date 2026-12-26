@@ -9,8 +9,10 @@ import type {
   JsonValue,
   ResourceIdentifier,
 } from '@dovetail-ts/protocol'
-import type { OtelApi } from './jobs'
-import type { ServerClock, SnapshotProvider, User } from './server'
+import { MODULE_CLOCK, publishTo, randomId, roomsOf } from './module-tools'
+import type { ServerClock, SnapshotProvider, User } from './options'
+import { traceparentOf } from './trace'
+import type { OtelApi } from './trace'
 
 /** The part of a Dovetail server that the audit trail uses. */
 export interface AuditServer<U extends User = User> {
@@ -164,6 +166,30 @@ export async function verifyAuditChain(events: readonly AuditResource[]): Promis
   return { ok: true, count: events.length }
 }
 
+/** The rule of the fields whose values do not go into an event. */
+function secretRule(redact: AuditTrailOptions['redact']): (field: string) => boolean {
+  if (typeof redact === 'function') return redact
+  return redact ? field => redact.includes(field) : field => SECRET.test(field)
+}
+
+/** The changes of an event, with no value of a secret field. */
+function safeChanges(
+  changes: Record<string, AuditChange>,
+  secret: (field: string) => boolean,
+): Record<string, AuditChange> {
+  const safe = Object.entries(changes).map(([field, change]): [string, AuditChange] => [
+    field,
+    secret(field) ? [REDACTED, REDACTED] : change,
+  ])
+  return Object.fromEntries(safe)
+}
+
+/** The place after the event `last`, or the first place of a chain. */
+const placeAfter = (last: AuditResource | undefined) =>
+  last
+    ? { seq: last.attributes.seq + 1, previousHash: last.attributes.hash }
+    : { seq: 1, previousHash: null }
+
 /**
  * Keeps an audit trail on a Dovetail server.
  *
@@ -179,17 +205,14 @@ export function auditTrail<U extends User = User>(
   server: AuditServer<U>,
   options: AuditTrailOptions = {},
 ): AuditTrail {
-  const store = options.store ?? new MemoryAuditStore()
-  const clock = options.clock ?? { now: () => Date.now() }
-  const makeId = options.id ?? (() => crypto.randomUUID())
-  const snapshot = options.snapshot ?? 50
-  const { redact, otel } = options
-  const secret =
-    typeof redact === 'function'
-      ? redact
-      : redact
-        ? (field: string) => redact.includes(field)
-        : (field: string) => SECRET.test(field)
+  const {
+    store = new MemoryAuditStore(),
+    clock = MODULE_CLOCK,
+    id: makeId = randomId,
+    snapshot = 50,
+    otel,
+  } = options
+  const secret = secretRule(options.redact)
   /** The end of the work of each chain, so two events of one record do not get the same place. */
   const queues = new Map<string, Promise<unknown>>()
 
@@ -199,14 +222,6 @@ export function auditTrail<U extends User = User>(
     // One document, the oldest first, so a client adds them in the order of the chain.
     return newest.length ? [{ data: [...newest].reverse() }] : null
   })
-
-  function traceparent(given: string | undefined): string | null {
-    if (given !== undefined) return given
-    if (!otel) return null
-    const carrier: Record<string, string> = {}
-    otel.propagation.inject(otel.context.active() as never, carrier)
-    return carrier['traceparent'] ?? null
-  }
 
   async function append(init: AuditInit, trace: string | null): Promise<AuditResource> {
     const id = init.id ?? makeId()
@@ -221,25 +236,16 @@ export function auditTrail<U extends User = User>(
 
   async function link(init: AuditInit, id: string, trace: string | null): Promise<AuditResource> {
     const last = await store.last(init.target)
-    const changes = init.changes
-      ? Object.fromEntries(
-          Object.entries(init.changes).map(([field, change]): [string, AuditChange] => [
-            field,
-            secret(field) ? [REDACTED, REDACTED] : change,
-          ]),
-        )
-      : null
     const event: AuditResource = {
       type: AUDIT_TYPE,
       id,
       attributes: {
         action: init.action,
         at: new Date(clock.now()).toISOString(),
-        changes,
+        changes: init.changes ? safeChanges(init.changes, secret) : null,
         summary: init.summary ?? null,
         metadata: init.metadata ?? {},
-        seq: (last?.attributes.seq ?? 0) + 1,
-        previousHash: last?.attributes.hash ?? null,
+        ...placeAfter(last),
         hash: '',
         traceparent: trace,
       },
@@ -249,17 +255,16 @@ export function auditTrail<U extends User = User>(
       },
     }
     event.attributes.hash = await auditHash(event)
-    const rooms = init.rooms === undefined ? [auditRoom(init.target)] : [init.rooms].flat()
+    const rooms = roomsOf(init.rooms, auditRoom(init.target))
     await store.append(event, rooms)
-    // A copy, because the feed log of the server keeps the document.
-    for (const room of rooms) server.publish(room, { data: structuredClone(event) })
+    publishTo(server, rooms, event)
     return event
   }
 
   return {
     record(init) {
       // The trace is the one of the caller, not of the event before it in the queue.
-      const trace = traceparent(init.traceparent)
+      const trace = traceparentOf(otel, init.traceparent)
       const key = chainKey(init.target)
       const work = (queues.get(key) ?? Promise.resolve()).then(() => append(init, trace))
       const settled = work.catch(() => {})

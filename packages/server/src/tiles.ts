@@ -5,10 +5,12 @@ import { MAX_TILE_SERIES, TILE_STATUSES, TILE_TYPE, tileRoom } from '@dovetail-t
 import type {
   JsonApiDocument,
   ResourceIdentifier,
+  TileAttributes,
   TileResource,
   TileStatus,
 } from '@dovetail-ts/protocol'
-import type { ServerClock, SnapshotProvider, User } from './server'
+import { MODULE_CLOCK, publishTo } from './module-tools'
+import type { ServerClock, SnapshotProvider, User } from './options'
 
 /** The part of a Dovetail server that the tiles use. */
 export interface TileServer<U extends User = User> {
@@ -129,14 +131,31 @@ export interface Tiles {
   stop(): void
 }
 
-const REAL_CLOCK: ServerClock = {
-  now: () => Date.now(),
-  setTimeout: (run, ms) => setTimeout(run, ms),
-  clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
-}
-
 const inOrder = (a: TileResource, b: TileResource) =>
   a.attributes.position - b.attributes.position || a.id.localeCompare(b.id)
+
+const isNumber = (value: unknown): value is number => typeof value === 'number'
+
+function check({ value, status }: TileInit): void {
+  if (isNumber(value) && !Number.isFinite(value))
+    throw new Error('dovetail: the value of a tile is a finite number, a text or null')
+  if (status != null && !TILE_STATUSES.includes(status))
+    throw new Error(`dovetail: the status of a tile is one of ${TILE_STATUSES.join(', ')}`)
+}
+
+/** The value that a call gives, or the value of before. */
+const kept = <T>(given: T | null | undefined, before: T | null | undefined): T | null =>
+  given === undefined ? (before ?? null) : given
+
+/** The attributes of a tile that a call changes. The label and the series have more rules. */
+const merged = (init: TileInit, before: Partial<TileAttributes>) => ({
+  value: kept(init.value, before.value),
+  unit: kept(init.unit, before.unit),
+  description: kept(init.description, before.description),
+  previous: kept(init.previous, before.previous),
+  status: kept(init.status, before.status),
+  position: init.position ?? before.position ?? 0,
+})
 
 /**
  * The live tiles of a Dovetail server.
@@ -149,9 +168,7 @@ export function tiles<U extends User = User>(
   server: TileServer<U>,
   options: TilesOptions = {},
 ): Tiles {
-  const clock = options.clock ?? REAL_CLOCK
-  const store = options.store ?? new MemoryTileStore()
-  const throttleMs = options.throttleMs ?? 1_000
+  const { clock = MODULE_CLOCK, store = new MemoryTileStore(), throttleMs = 1_000 } = options
   const maxSeries = Math.min(Math.max(options.maxSeries ?? 60, 0), MAX_TILE_SERIES)
   const gauge = options.otel?.metrics
     .getMeter('dovetail')
@@ -172,8 +189,7 @@ export function tiles<U extends User = User>(
     state.waiting = undefined
     if (stopped) return
     state.at = clock.now()
-    // A copy, because the feed log of the server keeps the document.
-    for (const room of entry.rooms) server.publish(room, { data: structuredClone(entry.tile) })
+    publishTo(server, entry.rooms, entry.tile)
   }
   /** At most one message of a tile in each interval, and the last value at its end. */
   const publishLater = (entry: StoredTile) => {
@@ -189,39 +205,33 @@ export function tiles<U extends User = User>(
     return init.dashboard === undefined ? undefined : [tileRoom(init.dashboard)]
   }
 
+  const seriesOf = ({ value, sample }: TileInit, before: readonly number[] = []): number[] => {
+    if (maxSeries === 0) return []
+    const added = isNumber(value) && sample !== false ? [value] : []
+    return [...before, ...added].slice(-maxSeries)
+  }
+
   async function change(id: string, init: TileInit): Promise<TileResource> {
-    const { value } = init
-    if (typeof value === 'number' && !Number.isFinite(value))
-      throw new Error('dovetail: the value of a tile is a finite number, a text or null')
-    if (init.status != null && !TILE_STATUSES.includes(init.status))
-      throw new Error(`dovetail: the status of a tile is one of ${TILE_STATUSES.join(', ')}`)
+    check(init)
     const found = await store.load(id)
     const rooms = roomsOf(init) ?? found?.rooms
     if (!rooms?.length) throw new Error('dovetail: a new tile needs a dashboard or rooms')
-    const before = found?.tile.attributes
-    const label = init.label ?? before?.label
+    const before: Partial<TileAttributes> = found?.tile.attributes ?? {}
+    const label = init.label ?? before.label
     if (!label) throw new Error('dovetail: a new tile needs a label')
-    const series = [...(before?.series ?? [])]
-    if (typeof value === 'number' && init.sample !== false) series.push(value)
     const tile: TileResource = {
       type: TILE_TYPE,
       id,
       attributes: {
         label,
-        value: value === undefined ? (before?.value ?? null) : value,
-        unit: init.unit === undefined ? (before?.unit ?? null) : init.unit,
-        description:
-          init.description === undefined ? (before?.description ?? null) : init.description,
-        previous: init.previous === undefined ? (before?.previous ?? null) : init.previous,
-        series: maxSeries === 0 ? [] : series.slice(-maxSeries),
-        status: init.status === undefined ? (before?.status ?? null) : init.status,
-        position: init.position ?? before?.position ?? 0,
+        ...merged(init, before),
+        series: seriesOf(init, before.series),
         updatedAt: new Date(clock.now()).toISOString(),
       },
     }
     const entry = { tile, rooms }
     await store.save(entry)
-    if (typeof value === 'number') gauge?.record(value, { 'dovetail.tile.id': id })
+    if (isNumber(init.value)) gauge?.record(init.value, { 'dovetail.tile.id': id })
     publishLater(entry)
     return structuredClone(tile)
   }

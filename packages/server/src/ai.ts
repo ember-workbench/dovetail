@@ -2,16 +2,21 @@
 // comes. A response is an `ai-response` resource in the store feed, so it needs no new message
 // and works on each transport. The module does not call a model: your code reads the stream of
 // your provider, and gives each piece of text to the response.
-import { AI_RESPONSE_TYPE, aiRoom, isAiFinished } from '@dovetail-ts/protocol'
+import { AI_RESPONSE_ACTIONS, AI_RESPONSE_TYPE, aiRoom, isAiFinished } from '@dovetail-ts/protocol'
 import type {
+  AiResponseAction,
   AiResponseResource,
   AiResponseState,
   AiUsage,
   JsonApiDocument,
   JsonValue,
 } from '@dovetail-ts/protocol'
-import type { OtelApi } from './jobs'
-import type { ServerClock, SnapshotProvider, User } from './server'
+import { actionEndpoint, answer, refuse } from './action-endpoint'
+import type { ActionRequest } from './action-endpoint'
+import { MODULE_CLOCK, callStore, messageOf, publishTo, randomId, roomsOf } from './module-tools'
+import type { ServerClock, SnapshotProvider, User } from './options'
+import { inSpan, traceparentOf } from './trace'
+import type { OtelApi, OtelSpan } from './trace'
 
 /** The part of a Dovetail server that the responses use. */
 export interface AiServer<U extends User = User> {
@@ -177,28 +182,101 @@ export interface AiResponses {
   stop(): void
 }
 
-const REAL_CLOCK: ServerClock = {
-  now: () => Date.now(),
-  setTimeout: (run, ms) => setTimeout(run, ms),
-  clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
-}
-const JSON_API = { 'content-type': 'application/vnd.api+json' }
 const MAX_BODY = 4096
-const TITLES: Record<number, string> = {
-  400: 'Bad request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  404: 'Not found',
-  405: 'Method not allowed',
-  413: 'Content too large',
-}
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: JSON_API })
-const refuse = (status: number) =>
-  answer(status, { errors: [{ status: String(status), title: TITLES[status] }] })
 const isIterable = (value: unknown): value is AsyncIterable<string> =>
   typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+
+/** A response with no text. */
+const newResponse = (
+  { model, metadata = {}, requester }: AiResponseInit,
+  given: { id: string; startedAt: string; traceparent: string | null },
+): AiResponseResource => ({
+  type: AI_RESPONSE_TYPE,
+  id: given.id,
+  attributes: {
+    state: 'streaming',
+    seq: 0,
+    text: '',
+    delta: null,
+    model: model ?? null,
+    startedAt: given.startedAt,
+    finishedAt: null,
+    error: null,
+    stopReason: null,
+    usage: null,
+    metadata,
+    traceparent: given.traceparent,
+  },
+  relationships: {
+    requester: { data: requester ? { type: 'user', id: requester.id } : null },
+  },
+})
+
+/** The attributes of the span at the start of a response. */
+function spanAttributes(id: string, provider?: string, model?: string): Record<string, string> {
+  const attributes: Record<string, string> = {
+    'gen_ai.operation.name': 'chat',
+    'dovetail.ai.id': id,
+  }
+  if (provider) attributes['gen_ai.provider.name'] = provider
+  if (model) attributes['gen_ai.request.model'] = model
+  return attributes
+}
+
+/** How the response ended. A span has numbers and names only, and never the text. */
+function setEnd(
+  span: Pick<OtelSpan, 'setAttribute'>,
+  { state, stopReason, usage }: AiResponseResource['attributes'],
+): void {
+  span.setAttribute('dovetail.ai.state', state)
+  if (stopReason) span.setAttribute('gen_ai.response.finish_reasons', [stopReason])
+  if (typeof usage?.inputTokens === 'number')
+    span.setAttribute('gen_ai.usage.input_tokens', usage.inputTokens)
+  if (typeof usage?.outputTokens === 'number')
+    span.setAttribute('gen_ai.usage.output_tokens', usage.outputTokens)
+}
+
+/** Gives the result of the work to the response: its text, or only its end. */
+async function take(response: AiResponseHandle, result: Awaited<AiWork>): Promise<void> {
+  if (!isIterable(result)) return response.finish(result ?? {})
+  for await (const text of result) {
+    if (response.signal.aborted) break
+    response.append(text)
+  }
+  response.finish()
+}
+
+async function work(
+  response: AiResponseHandle,
+  run: (response: AiResponseHandle) => AiWork,
+): Promise<AiResponseResource> {
+  try {
+    await take(response, await run(response))
+  } catch (error) {
+    // An abort of the call of the provider, after a cancel, is not an error.
+    if (!response.signal.aborted) {
+      response.fail(error)
+      throw error
+    }
+  }
+  return response.resource
+}
+
+/** The answer of a request to stop a response. */
+async function answerCancel<U extends User>(
+  responses: AiResponses,
+  options: AiResponsesOptions<U>,
+  { user, fields: { id } }: ActionRequest<U, AiResponseAction>,
+): Promise<Response> {
+  if (typeof id !== 'string' || !id) return refuse(400)
+  const response = await responses.get(id)
+  if (!response) return refuse(404)
+  const mine = response.relationships.requester.data?.id === user.id
+  if (!mine && (await options.canCancel?.(user, response)) !== true) return refuse(403)
+  await responses.cancel(id)
+  return answer(200, { data: (await responses.get(id)) ?? response })
+}
 
 /**
  * Streamed AI responses on a Dovetail server.
@@ -215,13 +293,15 @@ export function aiResponses<U extends User = User>(
   server: AiServer<U>,
   options: AiResponsesOptions<U> = {},
 ): AiResponses {
-  const clock = options.clock ?? REAL_CLOCK
-  const throttleMs = options.throttleMs ?? 50
-  const keepMs = options.keepMs ?? 5 * 60_000
-  const maxLength = options.maxLength ?? 1_000_000
-  const store = options.store ?? new MemoryAiStore()
-  const { otel } = options
-  const makeId = options.id ?? (() => crypto.randomUUID())
+  const {
+    clock = MODULE_CLOCK,
+    throttleMs = 50,
+    keepMs = 5 * 60_000,
+    maxLength = 1_000_000,
+    store = new MemoryAiStore(),
+    otel,
+    id: makeId = randomId,
+  } = options
   const open = new Map<string, AiResponseHandle>()
   const timers = new Set<unknown>()
   let stopped = false
@@ -232,38 +312,11 @@ export function aiResponses<U extends User = User>(
   const now = () => new Date(clock.now()).toISOString()
   const report = (error: unknown) => options.onError?.(error)
 
-  function traceparent(given: string | undefined): string | null {
-    if (given !== undefined) return given
-    if (!otel) return null
-    const carrier: Record<string, string> = {}
-    otel.propagation.inject(otel.context.active() as never, carrier)
-    return carrier['traceparent'] ?? null
-  }
-
   function start(init: AiResponseInit = {}): AiResponseHandle {
     const id = init.id ?? makeId()
-    const rooms = init.rooms === undefined ? [aiRoom(id)] : [init.rooms].flat()
-    const response: AiResponseResource = {
-      type: AI_RESPONSE_TYPE,
-      id,
-      attributes: {
-        state: 'streaming',
-        seq: 0,
-        text: '',
-        delta: null,
-        model: init.model ?? null,
-        startedAt: now(),
-        finishedAt: null,
-        error: null,
-        stopReason: null,
-        usage: null,
-        metadata: init.metadata ?? {},
-        traceparent: traceparent(init.traceparent),
-      },
-      relationships: {
-        requester: { data: init.requester ? { type: 'user', id: init.requester.id } : null },
-      },
-    }
+    const rooms = roomsOf(init.rooms, aiRoom(id))
+    const traceparent = traceparentOf(otel, init.traceparent)
+    const response = newResponse(init, { id, startedAt: now(), traceparent })
     const a = response.attributes
     const abort = new AbortController()
     /** The text that no message has yet. */
@@ -273,12 +326,7 @@ export function aiResponses<U extends User = User>(
 
     const save = () => {
       const expiresAt = isAiFinished(a.state) ? clock.now() + keepMs : null
-      try {
-        const saved = store.save({ response, rooms, expiresAt })
-        if (saved instanceof Promise) saved.catch(report)
-      } catch (error) {
-        report(error)
-      }
+      callStore(() => store.save({ response, rooms, expiresAt }), report)
     }
     /** Sends a message: the whole text, or only the text that waits. */
     const send = (whole: boolean) => {
@@ -293,8 +341,7 @@ export function aiResponses<U extends User = User>(
       save()
       const sent = structuredClone(response)
       if (!whole) Object.assign(sent.attributes, { text: null, delta })
-      // A copy for each room, because the feed log of the server keeps the document.
-      for (const room of rooms) server.publish(room, { data: structuredClone(sent) })
+      publishTo(server, rooms, sent)
     }
     const end = (state: Exclude<AiResponseState, 'streaming'>) => {
       a.state = state
@@ -304,20 +351,14 @@ export function aiResponses<U extends User = User>(
       send(true)
     }
     /** Another process asked to cancel: this process sees it when it sends a message. */
-    const checkCancel = () => {
-      const stopNow = (cancelled: boolean) => {
-        if (!cancelled || isAiFinished(a.state)) return
-        abort.abort()
-        end('cancelled')
-      }
-      try {
-        const cancelled = store.cancelled(id)
-        if (cancelled instanceof Promise) cancelled.then(stopNow).catch(report)
-        else stopNow(cancelled)
-      } catch (error) {
-        report(error)
-      }
-    }
+    const checkCancel = () =>
+      callStore(
+        () => store.cancelled(id),
+        report,
+        cancelled => {
+          if (cancelled) handle.cancel()
+        },
+      )
     const flush = () => {
       sentAt = clock.now()
       a.seq++
@@ -361,7 +402,7 @@ export function aiResponses<U extends User = User>(
       fail(error) {
         if (isAiFinished(a.state)) return
         // The message only: a stack can show paths and data of the server.
-        a.error = error instanceof Error ? error.message : String(error)
+        a.error = messageOf(error)
         end('failed')
       },
       cancel() {
@@ -372,31 +413,8 @@ export function aiResponses<U extends User = User>(
     }
     open.set(id, handle)
     save()
-    for (const room of rooms) server.publish(room, { data: structuredClone(response) })
+    publishTo(server, rooms, response)
     return handle
-  }
-
-  async function work(
-    response: AiResponseHandle,
-    run: (response: AiResponseHandle) => AiWork,
-  ): Promise<AiResponseResource> {
-    try {
-      const result = await run(response)
-      if (isIterable(result)) {
-        for await (const text of result) {
-          if (response.signal.aborted) break
-          response.append(text)
-        }
-        response.finish()
-      } else response.finish(result ?? {})
-    } catch (error) {
-      // An abort of the call of the provider, after a cancel, is not an error.
-      if (!response.signal.aborted) {
-        response.fail(error)
-        throw error
-      }
-    }
-    return response.resource
   }
 
   async function cancel(id: string): Promise<boolean> {
@@ -416,79 +434,30 @@ export function aiResponses<U extends User = User>(
     stream(init, run) {
       if (!otel) return work(start(init), run)
       const id = init.id ?? makeId()
-      const parent =
-        init.traceparent === undefined
-          ? otel.context.active()
-          : otel.propagation.extract(otel.context.active() as never, {
-              traceparent: init.traceparent,
-            })
-      const attributes: Record<string, string> = {
-        'gen_ai.operation.name': 'chat',
-        'dovetail.ai.id': id,
+      const span = {
+        name: init.model ? `chat ${init.model}` : 'chat',
+        attributes: spanAttributes(id, options.provider, init.model),
+        traceparent: init.traceparent,
       }
-      if (options.provider) attributes['gen_ai.provider.name'] = options.provider
-      if (init.model) attributes['gen_ai.request.model'] = init.model
-      return otel.trace
-        .getTracer('@dovetail-ts/server')
-        .startActiveSpan(
-          init.model ? `chat ${init.model}` : 'chat',
-          { attributes },
-          parent as never,
-          async span => {
-            // The trace of the response is this span: `traceparent` comes from the active context.
-            const { traceparent: _given, ...rest } = init
-            const response = start({ ...rest, id })
-            const a = response.resource.attributes
-            try {
-              return await work(response, run)
-            } catch (error) {
-              const known = error instanceof Error ? error : new Error(String(error))
-              span.recordException(known)
-              span.setStatus({ code: otel.SpanStatusCode.ERROR, message: known.message })
-              throw error
-            } finally {
-              // The span has numbers and names only, and never the text of the response.
-              span.setAttribute('dovetail.ai.state', a.state)
-              if (a.stopReason) span.setAttribute('gen_ai.response.finish_reasons', [a.stopReason])
-              if (typeof a.usage?.inputTokens === 'number')
-                span.setAttribute('gen_ai.usage.input_tokens', a.usage.inputTokens)
-              if (typeof a.usage?.outputTokens === 'number')
-                span.setAttribute('gen_ai.usage.output_tokens', a.usage.outputTokens)
-              span.end()
-            }
-          },
-        )
+      return inSpan(otel, span, async active => {
+        // The trace of the response is this span: `traceparent` comes from the active context.
+        const { traceparent: _given, ...rest } = init
+        const response = start({ ...rest, id })
+        try {
+          return await work(response, run)
+        } finally {
+          setEnd(active, response.resource.attributes)
+        }
+      })
     },
     cancel,
     async get(id) {
       return open.get(id)?.resource ?? (await store.load(id))?.response
     },
 
-    async fetch(request) {
-      if (request.method !== 'POST') return refuse(405)
-      const header = request.headers.get('authorization') ?? ''
-      const user = await server.authenticate(
-        header.startsWith('Bearer ') ? header.slice(7) : undefined,
-      )
-      if (!user) return refuse(401)
-      const text = await request.text()
-      if (text.length > MAX_BODY) return refuse(413)
-      let asked: { action?: unknown; id?: unknown }
-      try {
-        const parsed: unknown = JSON.parse(text)
-        if (typeof parsed !== 'object' || parsed === null) return refuse(400)
-        asked = parsed
-      } catch {
-        return refuse(400)
-      }
-      if (asked.action !== 'cancel' || typeof asked.id !== 'string' || !asked.id) return refuse(400)
-      const response = await responses.get(asked.id)
-      if (!response) return refuse(404)
-      const mine = response.relationships.requester.data?.id === user.id
-      if (!mine && (await options.canCancel?.(user, response)) !== true) return refuse(403)
-      await cancel(asked.id)
-      return answer(200, { data: (await responses.get(asked.id)) ?? response })
-    },
+    fetch: actionEndpoint(server, { actions: AI_RESPONSE_ACTIONS, most: MAX_BODY }, request =>
+      answerCancel(responses, options, request),
+    ),
 
     stop() {
       stopped = true

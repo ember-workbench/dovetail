@@ -7,47 +7,18 @@ import type {
   JsonValue,
   ResourceIdentifier,
 } from '@dovetail-ts/protocol'
-import type { ServerClock, SnapshotProvider, User } from './server'
+import { MODULE_CLOCK, callStore, messageOf, publishTo, randomId, roomsOf } from './module-tools'
+import type { ServerClock, SnapshotProvider, User } from './options'
+import { inSpan, traceparentOf } from './trace'
+import type { OtelApi } from './trace'
+
+export type { OtelApi, OtelSpan } from './trace'
 
 /** The part of a Dovetail server that the tracker uses. */
 export interface JobServer<U extends User = User> {
   publish(room: string, document: JsonApiDocument): string
   remove(room: string, ref: ResourceIdentifier): string
   snapshot(provider: SnapshotProvider<U>): () => void
-}
-
-/** A span of OpenTelemetry, as far as the tracker uses it. */
-export interface OtelSpan {
-  setAttribute(key: string, value: string | number | boolean | string[]): unknown
-  recordException(error: Error): unknown
-  setStatus(status: { code: number; message?: string }): unknown
-  end(): void
-}
-
-/**
- * The OpenTelemetry API, as far as the tracker uses it. Give the module itself:
- * `import * as otel from '@opentelemetry/api'`. With no SDK, each call does nothing.
- */
-export interface OtelApi {
-  trace: {
-    getTracer(
-      name: string,
-      version?: string,
-    ): {
-      startActiveSpan<T>(
-        name: string,
-        options: { attributes?: Record<string, string | number | boolean | string[]> },
-        context: never,
-        run: (span: OtelSpan) => T,
-      ): T
-    }
-  }
-  context: { active(): unknown }
-  propagation: {
-    inject(context: never, carrier: Record<string, string>): void
-    extract(context: never, carrier: Record<string, string>): unknown
-  }
-  SpanStatusCode: { ERROR: number }
 }
 
 /** A job in a store: the resource, its rooms, and the time after which the store drops it. */
@@ -155,12 +126,6 @@ export interface JobTracker {
   stop(): void
 }
 
-const REAL_CLOCK: ServerClock = {
-  now: () => Date.now(),
-  setTimeout: (run, ms) => setTimeout(run, ms),
-  clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
-}
-
 function isJson(value: unknown, depth = 0): value is JsonValue {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
   if (typeof value === 'number') return Number.isFinite(value)
@@ -172,6 +137,18 @@ function isJson(value: unknown, depth = 0): value is JsonValue {
 
 function clamp(part: number): number {
   return Number.isFinite(part) ? Math.min(1, Math.max(0, part)) : 0
+}
+
+async function work<T>(job: JobHandle, run: (job: JobHandle) => T | Promise<T>): Promise<T> {
+  job.running()
+  try {
+    const result = await run(job)
+    job.succeed(result)
+    return result
+  } catch (error) {
+    job.fail(error)
+    throw error
+  }
 }
 
 /**
@@ -190,13 +167,15 @@ export function trackJobs<U extends User = User>(
   server: JobServer<U>,
   options: JobTrackerOptions = {},
 ): JobTracker {
-  const clock = options.clock ?? REAL_CLOCK
-  const logLines = options.logLines ?? 50
-  const throttleMs = options.throttleMs ?? 100
-  const keepMs = options.keepMs ?? 5 * 60_000
-  const store = options.store ?? new MemoryJobStore()
-  const otel = options.otel
-  const makeId = options.id ?? (() => crypto.randomUUID())
+  const {
+    clock = MODULE_CLOCK,
+    logLines = 50,
+    throttleMs = 100,
+    keepMs = 5 * 60_000,
+    store = new MemoryJobStore(),
+    otel,
+    id: makeId = randomId,
+  } = options
   const known = new Map<string, JobResource>()
   const timers = new Set<unknown>()
   let stopped = false
@@ -205,6 +184,13 @@ export function trackJobs<U extends User = User>(
     (await store.list(room, clock.now())).map(job => ({ data: job })),
   )
   const now = () => new Date(clock.now()).toISOString()
+  const report = (error: unknown) => options.onError?.(error)
+
+  function publish(job: JobResource, rooms: readonly string[]): void {
+    const expiresAt = isFinished(job.attributes.state) ? clock.now() + keepMs : null
+    callStore(() => store.save({ job, rooms, expiresAt }), report)
+    publishTo(server, rooms, job)
+  }
 
   function handle(job: JobResource, rooms: readonly string[]): JobHandle {
     const a = job.attributes
@@ -219,15 +205,7 @@ export function trackJobs<U extends User = User>(
       }
       if (stopped) return
       sentAt = clock.now()
-      const expiresAt = isFinished(a.state) ? clock.now() + keepMs : null
-      try {
-        const saved = store.save({ job, rooms, expiresAt })
-        if (saved instanceof Promise) saved.catch(error => options.onError?.(error))
-      } catch (error) {
-        options.onError?.(error)
-      }
-      // A copy, because the feed log of the server keeps the document.
-      for (const room of rooms) server.publish(room, { data: structuredClone(job) })
+      publish(job, rooms)
     }
     /** Progress and log lines: at most one publish in each interval, and the last one at its end. */
     const sendLater = () => {
@@ -288,7 +266,7 @@ export function trackJobs<U extends User = User>(
       fail(error) {
         if (!open()) return
         // The message only: a stack can show paths and data of the server.
-        a.error = error instanceof Error ? error.message : String(error)
+        a.error = messageOf(error)
         end('failed')
       },
       cancel() {
@@ -297,17 +275,9 @@ export function trackJobs<U extends User = User>(
     }
   }
 
-  function traceparent(given: string | undefined): string | null {
-    if (given !== undefined) return given
-    if (!otel) return null
-    const carrier: Record<string, string> = {}
-    otel.propagation.inject(otel.context.active() as never, carrier)
-    return carrier['traceparent'] ?? null
-  }
-
   function start(init: JobInit): JobHandle {
     const id = init.id ?? makeId()
-    const rooms = init.rooms === undefined ? [jobRoom(id)] : [init.rooms].flat()
+    const rooms = roomsOf(init.rooms, jobRoom(id))
     const counted = init.total !== undefined
     const job: JobResource = {
       type: JOB_TYPE,
@@ -326,66 +296,29 @@ export function trackJobs<U extends User = User>(
         finishedAt: null,
         error: null,
         result: null,
-        traceparent: traceparent(init.traceparent),
+        traceparent: traceparentOf(otel, init.traceparent),
       },
     }
     known.set(id, job)
-    publishNew(job, rooms)
+    // The first publish does not start the interval of the progress.
+    publish(job, rooms)
     return handle(job, rooms)
-  }
-
-  /** The first publish of a job. It does not start the interval of the progress. */
-  function publishNew(job: JobResource, rooms: readonly string[]): void {
-    try {
-      const saved = store.save({ job, rooms, expiresAt: null })
-      if (saved instanceof Promise) saved.catch(error => options.onError?.(error))
-    } catch (error) {
-      options.onError?.(error)
-    }
-    for (const room of rooms) server.publish(room, { data: structuredClone(job) })
-  }
-
-  async function work<T>(job: JobHandle, run: (job: JobHandle) => T | Promise<T>): Promise<T> {
-    job.running()
-    try {
-      const result = await run(job)
-      job.succeed(result)
-      return result
-    } catch (error) {
-      job.fail(error)
-      throw error
-    }
   }
 
   return {
     start,
     async run(init, run) {
       const job = start(init)
-      if (!otel) return work(job, run)
       const a = job.resource.attributes
-      const parent = a.traceparent
-        ? otel.propagation.extract(otel.context.active() as never, { traceparent: a.traceparent })
-        : otel.context.active()
       const attributes = { 'dovetail.job.id': job.id, 'dovetail.job.name': a.name }
-      const tracer = otel.trace.getTracer('@dovetail-ts/server')
-      return tracer.startActiveSpan(
-        `job ${a.name}`,
-        { attributes },
-        parent as never,
-        async span => {
-          try {
-            return await work(job, run)
-          } catch (error) {
-            const known = error instanceof Error ? error : new Error(String(error))
-            span.recordException(known)
-            span.setStatus({ code: otel.SpanStatusCode.ERROR, message: known.message })
-            throw error
-          } finally {
-            span.setAttribute('dovetail.job.state', a.state)
-            span.end()
-          }
-        },
-      )
+      const span = { name: `job ${a.name}`, attributes, traceparent: a.traceparent }
+      return inSpan(otel, span, async active => {
+        try {
+          return await work(job, run)
+        } finally {
+          active.setAttribute('dovetail.job.state', a.state)
+        }
+      })
     },
     async attach(id) {
       const entry = await store.load(id)

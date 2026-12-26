@@ -15,8 +15,12 @@ import type {
   JsonApiDocument,
   ResourceIdentifier,
 } from '@dovetail-ts/protocol'
-import type { OtelApi } from './jobs'
-import type { NotifyPayload, RoomAction, ServerClock, SnapshotProvider, User } from './server'
+import { actionEndpoint, answer, refuse, targetOf, targetOfRoom } from './action-endpoint'
+import type { ActionRequest } from './action-endpoint'
+import { MODULE_CLOCK, publishTo, randomId, userName } from './module-tools'
+import type { NotifyPayload, RoomAction, ServerClock, SnapshotProvider, User } from './options'
+import { inSpan, traceparentOf } from './trace'
+import type { OtelApi } from './trace'
 
 /** The part of a Dovetail server that the comments use. */
 export interface CommentServer<U extends User = User> {
@@ -123,36 +127,81 @@ export interface RecordComments<U extends User = User> {
   stop(): void
 }
 
-const JSON_API = { 'content-type': 'application/vnd.api+json' }
 /** The most bytes of a request body: the longest comment in UTF-8, and the rest of the request. */
 const MAX_BODY = 48 * 1024
 /** The most characters of a comment in a notification. */
 const EXCERPT = 280
-const TITLES: Record<number, string> = {
-  400: 'Bad request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  405: 'Method not allowed',
-  413: 'Content too large',
+
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isOptionalText = (value: unknown): value is string | undefined =>
+  value === undefined || isText(value)
+const isOptionalList = (value: unknown): value is string[] | undefined =>
+  value === undefined || (Array.isArray(value) && value.every(isText))
+
+/** The parts of `recordComments` that its HTTP endpoint uses. */
+interface Desk<U extends User> {
+  server: CommentServer<U>
+  comments: RecordComments<U>
+  /** The comment with the id. It throws a `CommentError` when there is none. */
+  found(id: string): Promise<CommentResource>
+}
+type CommentRequest<U extends User> = ActionRequest<U, CommentAction>
+
+/** The fields of a `create` request, or null when one of them is not valid. */
+function createFields({ target: record, body, parentId, mentions }: Record<string, unknown>) {
+  const target = targetOf(record)
+  if (!target || !isText(body)) return null
+  if (!isOptionalText(parentId) || !isOptionalList(mentions)) return null
+  return { target, body, parentId, mentions }
 }
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: JSON_API })
-const refuse = (status: number, title = TITLES[status]) =>
-  answer(status, { errors: [{ status: String(status), title }] })
-
-function targetOf(value: unknown): ResourceIdentifier | null {
-  if (typeof value !== 'object' || value === null) return null
-  const { type, id } = value as { type?: unknown; id?: unknown }
-  if (typeof type !== 'string' || typeof id !== 'string') return null
-  if (!type || !id || type.includes(':') || type.length + id.length > 512) return null
-  return { type, id }
+async function answerCreate<U extends User>(
+  { server, comments }: Desk<U>,
+  { user, fields }: CommentRequest<U>,
+): Promise<Response> {
+  const valid = createFields(fields)
+  if (!valid) return refuse(400)
+  if (!(await server.allows(user, commentRoom(valid.target), 'write'))) return refuse(403)
+  return answer(200, { data: await comments.create({ ...valid, author: user }) })
 }
 
-function targetOfRoom(room: string): ResourceIdentifier | null {
-  const match = /^comments:([^:]+):(.+)$/s.exec(room)
-  return match ? { type: match[1]!, id: match[2]! } : null
+async function answerChange<U extends User>(
+  { server, comments, found }: Desk<U>,
+  { user, fields: { id, body } }: CommentRequest<U>,
+  action: Exclude<CommentAction, 'create'>,
+): Promise<Response> {
+  if (!isText(id) || (action === 'edit' && !isText(body))) return refuse(400)
+  const comment = await found(id)
+  const room = commentRoom(comment.relationships.target.data)
+  if (!(await server.allows(user, room, 'write'))) return refuse(403)
+  const changes = {
+    edit: () => comments.edit(id, user, body as string),
+    delete: () => comments.remove(id, user),
+    resolve: () => comments.resolve(id, user),
+    reopen: () => comments.reopen(id, user),
+  }
+  return answer(200, { data: await changes[action]() })
 }
+
+async function answerRequest<U extends User>(
+  desk: Desk<U>,
+  request: CommentRequest<U>,
+): Promise<Response> {
+  const { action } = request
+  return action === 'create' ? answerCreate(desk, request) : answerChange(desk, request, action)
+}
+
+function bodyOf(text: string): string {
+  const body = text.trim()
+  if (!body) throw new CommentError(422, 'The comment is empty')
+  if (body.length > COMMENT_MAX_BODY)
+    throw new CommentError(422, `The comment has more than ${COMMENT_MAX_BODY} characters`)
+  return body
+}
+
+/** The users that a new comment mentions: each one once, and not the author. */
+const mentionsOf = ({ mentions = [], author }: CommentInit) =>
+  [...new Set(mentions)].filter(userId => userId !== author.id).slice(0, COMMENT_MAX_MENTIONS)
 
 /**
  * Comments on a Dovetail server.
@@ -164,68 +213,34 @@ export function recordComments<U extends User = User>(
   server: CommentServer<U>,
   options: RecordCommentsOptions<U> = {},
 ): RecordComments<U> {
-  const store = options.store ?? new MemoryCommentStore()
-  const clock = options.clock ?? { now: () => Date.now() }
-  const makeId = options.id ?? (() => crypto.randomUUID())
-  const { otel } = options
-  const nameOf =
-    options.authorName ??
-    ((user: U) => {
-      const name = (user as { name?: unknown }).name
-      return typeof name === 'string' ? name : null
-    })
+  const {
+    store = new MemoryCommentStore(),
+    clock = MODULE_CLOCK,
+    id: makeId = randomId,
+    authorName: nameOf = userName,
+    otel,
+  } = options
   const now = () => new Date(clock.now()).toISOString()
 
   const stopSnapshot = server.snapshot(async room => {
-    const target = targetOfRoom(room)
+    const target = targetOfRoom('comments', room)
     if (!target) return null
     const all = await store.list(target)
     return all.length ? [{ data: [...all] }] : null
   })
 
-  function traceparent(): string | null {
-    if (!otel) return null
-    const carrier: Record<string, string> = {}
-    otel.propagation.inject(otel.context.active() as never, carrier)
-    return carrier['traceparent'] ?? null
-  }
-
   /** Runs an action in a span. A span has ids only, and never the body of a comment. */
-  async function traced(
+  function traced(
     action: CommentAction,
     id: string,
     run: (setTarget: (target: ResourceIdentifier) => void) => Promise<CommentResource>,
   ): Promise<CommentResource> {
-    if (!otel) return run(() => undefined)
-    return otel.trace
-      .getTracer('@dovetail-ts/server')
-      .startActiveSpan(
-        `comment ${action}`,
-        { attributes: { 'dovetail.comment.id': id } },
-        otel.context.active() as never,
-        async span => {
-          try {
-            return await run(target =>
-              span.setAttribute('dovetail.comment.target', `${target.type}:${target.id}`),
-            )
-          } catch (error) {
-            const known = error instanceof Error ? error : new Error(String(error))
-            span.recordException(known)
-            span.setStatus({ code: otel.SpanStatusCode.ERROR, message: known.message })
-            throw error
-          } finally {
-            span.end()
-          }
-        },
-      )
-  }
-
-  function bodyOf(text: string): string {
-    const body = text.trim()
-    if (!body) throw new CommentError(422, 'The comment is empty')
-    if (body.length > COMMENT_MAX_BODY)
-      throw new CommentError(422, `The comment has more than ${COMMENT_MAX_BODY} characters`)
-    return body
+    const attributes = { 'dovetail.comment.id': id }
+    return inSpan(otel, { name: `comment ${action}`, attributes }, span =>
+      run(({ type, id: record }) =>
+        span.setAttribute('dovetail.comment.target', `${type}:${record}`),
+      ),
+    )
   }
 
   async function found(id: string): Promise<CommentResource> {
@@ -243,9 +258,7 @@ export function recordComments<U extends User = User>(
   /** Stores the new state of a comment and sends it to the room of its record. */
   async function put(comment: CommentResource): Promise<CommentResource> {
     await store.save(comment)
-    server.publish(commentRoom(comment.relationships.target.data), {
-      data: structuredClone(comment),
-    })
+    publishTo(server, [commentRoom(comment.relationships.target.data)], comment)
     return comment
   }
 
@@ -281,6 +294,17 @@ export function recordComments<U extends User = User>(
     await Promise.allSettled(sends)
   }
 
+  /** The first comment of the thread that a reply goes into. */
+  async function rootOf(parentId: string, target: ResourceIdentifier) {
+    const parent = await store.get(parentId)
+    const of = parent?.relationships.target.data
+    if (!parent || of?.type !== target.type || of.id !== target.id)
+      throw new CommentError(422, 'The parent is not a comment of this record')
+    // A thread has one level: a reply to a reply goes to the first comment.
+    const first = parent.relationships.parent.data
+    return first ? store.get(first.id) : parent
+  }
+
   const setResolved = (action: 'resolve' | 'reopen', id: string) =>
     change(action, id, comment => {
       if (comment.relationships.parent.data)
@@ -295,19 +319,7 @@ export function recordComments<U extends User = User>(
         const target = { type: init.target.type, id: init.target.id }
         setTarget(target)
         const body = bodyOf(init.body)
-        let root: CommentResource | undefined
-        if (init.parentId !== undefined) {
-          const parent = await store.get(init.parentId)
-          const of = parent?.relationships.target.data
-          if (!parent || of?.type !== target.type || of.id !== target.id)
-            throw new CommentError(422, 'The parent is not a comment of this record')
-          // A thread has one level: a reply to a reply goes to the first comment.
-          const first = parent.relationships.parent.data
-          root = first ? await store.get(first.id) : parent
-        }
-        const mentions = [...new Set(init.mentions ?? [])]
-          .filter(userId => userId !== init.author.id)
-          .slice(0, COMMENT_MAX_MENTIONS)
+        const root = init.parentId === undefined ? undefined : await rootOf(init.parentId, target)
         const comment: CommentResource = {
           type: COMMENT_TYPE,
           id,
@@ -318,8 +330,8 @@ export function recordComments<U extends User = User>(
             deletedAt: null,
             resolvedAt: null,
             authorName: nameOf(init.author),
-            mentions,
-            traceparent: traceparent(),
+            mentions: mentionsOf(init),
+            traceparent: traceparentOf(otel),
           },
           relationships: {
             author: { data: { type: 'user', id: init.author.id } },
@@ -356,63 +368,11 @@ export function recordComments<U extends User = User>(
       return store.list(target)
     },
 
-    async fetch(request) {
-      if (request.method !== 'POST') return refuse(405)
-      const header = request.headers.get('authorization') ?? ''
-      const user = await server.authenticate(
-        header.startsWith('Bearer ') ? header.slice(7) : undefined,
-      )
-      if (!user) return refuse(401)
-      const text = await request.text()
-      if (text.length > MAX_BODY) return refuse(413)
-      let asked: Record<string, unknown>
-      try {
-        const parsed: unknown = JSON.parse(text)
-        if (typeof parsed !== 'object' || parsed === null) return refuse(400)
-        asked = parsed as Record<string, unknown>
-      } catch {
-        return refuse(400)
-      }
-      const action = asked['action'] as CommentAction
-      if (!COMMENT_ACTIONS.includes(action)) return refuse(400)
-      const { id, body, parentId, mentions } = asked
-      try {
-        if (action === 'create') {
-          const target = targetOf(asked['target'])
-          const valid =
-            target &&
-            typeof body === 'string' &&
-            (parentId === undefined || typeof parentId === 'string') &&
-            (mentions === undefined ||
-              (Array.isArray(mentions) && mentions.every(m => typeof m === 'string')))
-          if (!valid) return refuse(400)
-          if (!(await server.allows(user, commentRoom(target), 'write'))) return refuse(403)
-          const created = await comments.create({
-            target,
-            author: user,
-            body,
-            ...(parentId === undefined ? {} : { parentId }),
-            ...(mentions === undefined ? {} : { mentions: mentions as string[] }),
-          })
-          return answer(200, { data: created })
-        }
-        if (typeof id !== 'string' || (action === 'edit' && typeof body !== 'string'))
-          return refuse(400)
-        const comment = await found(id)
-        const room = commentRoom(comment.relationships.target.data)
-        if (!(await server.allows(user, room, 'write'))) return refuse(403)
-        const changed =
-          action === 'edit'
-            ? await comments.edit(id, user, body as string)
-            : action === 'delete'
-              ? await comments.remove(id, user)
-              : await comments[action](id, user)
-        return answer(200, { data: changed })
-      } catch (error) {
-        if (error instanceof CommentError) return refuse(error.status, error.message)
-        throw error
-      }
-    },
+    fetch: actionEndpoint(
+      server,
+      { actions: COMMENT_ACTIONS, most: MAX_BODY, refusal: CommentError },
+      request => answerRequest({ server, comments, found }, request),
+    ),
 
     stop: stopSnapshot,
   }

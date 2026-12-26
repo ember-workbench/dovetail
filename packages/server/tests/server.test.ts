@@ -631,6 +631,20 @@ describe('an onError hook that throws', () => {
     expect(rejections).not.toHaveBeenCalled()
     process.off('unhandledRejection', rejections)
   })
+
+  it('does not stop the feed of a room after a snapshot provider that throws', async () => {
+    const { hub, server } = setup({
+      onError: () => {
+        throw new Error('the log is down')
+      },
+    })
+    server.snapshot(() => {
+      throw new Error('the database is down')
+    })
+    const a = await joined(hub, 'job:1')
+    server.publish('job:1', { data: { type: 'job', id: 'a' } })
+    expect(await a.next()).toMatchObject({ type: 'feed', room: 'job:1' })
+  })
 })
 
 describe('memory limits (S5)', () => {
