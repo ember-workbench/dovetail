@@ -32,14 +32,14 @@ name is **Inlay** (`@inlay-ts/*`, `joegaudet/inlay`). Nobody has accepted the na
 
 All durable files are in `/home/user/dovetail-sheets-plan/`.
 
-| File                    | What it is                                                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `dovetail-2.0-plan.zip` | The deliverable that was sent to the user                                                                                                        |
-| `dovetail-2.0-plan/`    | The unzipped contents: `README.md`, `PLAN.md`, `patches/0001–0004`, and `preview/` (the PRD page, its mock-ups, ADR 0042, and the Mermaid asset) |
-| `PLAN.md`               | The same plan as in the zip: 30 patches for both PRDs                                                                                            |
-| `patches/0001-…patch`   | The first Sheets patch, from before. The same diff is in the zip                                                                                 |
-| `knowledge-base/`       | A copy of the uploaded zip                                                                                                                       |
-| `artifact/`             | The Sheets PRD files that were published as an artifact: https://claude.ai/artifact/CySh42WLac2o7AGu4FhPWj (private)                             |
+| File                    | What it is                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dovetail-2.0-plan.zip` | The deliverable that was sent to the user                                                                                                              |
+| `dovetail-2.0-plan/`    | The unzipped contents: `README.md`, `PLAN.md`, `patches/0001–0004`, and `preview/` (the PRD page, its mock-ups, the record ADR, and the Mermaid asset) |
+| `PLAN.md`               | The same plan as in the zip: 30 patches for both PRDs                                                                                                  |
+| `patches/0001-…patch`   | The first Sheets patch, from before. The same diff is in the zip                                                                                       |
+| `knowledge-base/`       | A copy of the uploaded zip                                                                                                                             |
+| `artifact/`             | The Sheets PRD files that were published as an artifact: https://claude.ai/artifact/CySh42WLac2o7AGu4FhPWj (private)                                   |
 
 These scratch clones will be lost when the session ends. Rebuild them from the patches.
 
@@ -59,12 +59,12 @@ These scratch clones will be lost when the session ends. Rebuild them from the p
 The base is `feat/joe/tracker-wi28-lattice-board-timeline` at `a6fade0`. Patch 0004 does not
 apply to `main`.
 
-| #    | Patch                                                                                                                           | State                          |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| 0001 | DocEngine 2.0: `SharedList`, `ListDelta`, the `sheet` capability (Yjs only), major changeset                                    | Done                           |
-| 0002 | The PRD "Co-edited Document Types" with 6 mock-ups, ADR 0042 (`docs/adr/0042-record-documents.md`), and a row in `docs/plan.md` | Done                           |
-| 0003 | crdt-automerge: after each merged update, run `A.load(A.save(doc), { actor })`                                                  | Done. **Needs Joe's decision** |
-| 0004 | `@dovetail-ts/crdt`: `rankBetween`, `compareRanks` and `records()`, with the tree read rule                                     | Done                           |
+| #    | Patch                                                                                          | State                          |
+| ---- | ---------------------------------------------------------------------------------------------- | ------------------------------ |
+| 0001 | DocEngine 2.0: `SharedList`, `ListDelta`, the `sheet` capability (Yjs only), major changeset   | Done                           |
+| 0002 | The PRD "Co-edited Document Types" with 6 mock-ups, and the record ADR (now ADR 0001 of Inlay) | Done                           |
+| 0003 | crdt-automerge: after each merged update, run `A.load(A.save(doc), { actor })`                 | Done. **Needs Joe's decision** |
+| 0004 | `@dovetail-ts/crdt`: `rankBetween`, `compareRanks` and `records()`, with the tree read rule    | Done. The code is in Inlay now |
 
 These checks were run with Node 22.23.5:
 
@@ -73,7 +73,7 @@ These checks were run with Node 22.23.5:
 - `tsc --build` and `tsc -p tsconfig.tools.json` were clean.
 - ESLint and Prettier were clean.
 - `git am` applied all four patches to a clean `a6fade0` with no warning.
-- `skillsaw prd check`, `design check` (all 6 mock-ups) and `prose check` (ADR 0042) all passed.
+- `skillsaw prd check`, `design check` (all 6 mock-ups) and `prose check` (the record ADR) all passed.
 
 These checks were **not run**:
 
@@ -92,14 +92,14 @@ These checks were **not run**:
   - Joe must choose one of these: accept the fix, find the cause and report it upstream, or drop
     record support on Automerge.
 - **Equal ranks.** Two peers can write the same rank, and no rank exists between equal ranks. A
-  record that goes between two equal ranks goes after both. A comment in `records.ts` says this.
+  record that goes between two equal ranks goes after both. A comment in `records.ts` of Inlay says this.
 - **Lattice is on npm.** `@ember-lattice/sheet` is 1.1.1, but ADR 0010 says that Lattice is not
   on npm.
   - The real `SheetCollab` is in `ember-lattice` `packages/sheet/src/surface/surface.ts:48`, at
     `a04c797`.
   - Its `undo()` and `redo()` return `Promise<SheetWireOp[]>`.
   - Rules and validations are local only.
-- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. Thus 0042 is the Types ADR, and the Sheets DEC-1 ADR is 0043.
+- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. The plan kept 0042 for the record ADR, which is now ADR 0001 of Inlay, and the Sheets DEC-1 ADR is 0043.
 - **Spline** (`8629787`): "It is not released yet." This blocks the whiteboard (Types WI-6).
 - **Meridian Draw** (`a02acc4`, `packages/draw/src/draw.gts:25`): "A new array replaces all
   features." Types WI-10 is an upstream change to add, update and remove features by id.
@@ -113,7 +113,7 @@ These checks were **not run**:
   The session could not reach w3.org, so the PRD cites no WCAG page.
 
 - **ADR format.** `skillsaw adr new` ignores Dovetail's Markdown ADRs and numbers from 0001. For
-  that reason ADR 0042 is Dovetail Markdown, with a link under _Related_, and there is no
+  that reason the record ADR was Dovetail Markdown, with a link under _Related_, and there was no
   `p.adr` link.
 - **Name clash.** Lattice already has a package named `marquetry`, so do not use that name. Nobody
   has checked npm or the full list of `joegaudet` repos for `inlay`.
@@ -157,7 +157,7 @@ These checks were **not run**:
 - the `code` capability and `DocHandle.text`;
 - Sheets.
 
-ADR 0042 changes to a short ADR: "The document kinds live in Inlay."
+Dovetail has no ADR for the document kinds. ADR 0001 of Inlay records the move.
 
 **Inlay gets the rest:**
 
@@ -212,7 +212,6 @@ separate repo", and a changelog row records the move.
 2. If Inlay is accepted:
    - build the Inlay scaffold zip;
    - move the code and tests of 0004, and run them again;
-   - rewrite 0002 for Dovetail as the short ADR;
    - update the Types PRD, then run `prd build` and `prd check` until exit code 0.
 3. Before merge, run `volta run --node 24.11.1 pnpm gate` on the Dovetail series, and open the
    PRD page and mock-ups in a browser.

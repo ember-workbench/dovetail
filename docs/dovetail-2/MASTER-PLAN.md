@@ -64,12 +64,12 @@ Each decision unblocks some items. Joe Gaudet makes all of them.
 
 The patches move as follows:
 
-| Patch                         | Goes to                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 0001 `SharedList` and `sheet` | Dovetail D1, as it is                                                                                     |
-| 0002 Types PRD and ADR 0042   | It splits. The PRD, the mock-ups and the record ADR go to Inlay I2. Dovetail keeps a short ADR 0042 (D2). |
-| 0003 Automerge reload         | Dovetail D3, as it is (G1)                                                                                |
-| 0004 records, rank, tree rule | Inlay I3 (the code and the tests)                                                                         |
+| Patch                         | Goes to                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 0001 `SharedList` and `sheet` | Dovetail D1, as it is                                                                                |
+| 0002 Types PRD and record ADR | It splits. The PRD, the mock-ups and the record ADR go to Inlay I2. Dovetail has no ADR for it (D2). |
+| 0003 Automerge reload         | Dovetail D3, as it is (G1)                                                                           |
+| 0004 records, rank, tree rule | Inlay I3 (the code and the tests)                                                                    |
 
 ## 4. The Dovetail track: the engine and sheets, for the 2.0 major
 
@@ -80,7 +80,7 @@ implement. Each item has a changeset. The packages are in the fixed group `@dove
 | #   | Item                                                                                                                                                             | Source                    | Pts | Depends on                      | Blockers                                                  | Done when                                                                                          |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --- | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | D1  | `SharedList`, `ListDelta`, capability `sheet` (Yjs; Loro and Automerge throw `CapabilityError`)                                                                  | Sheets WI-1, patch 0001   | 5   | —                               | —                                                         | **Written.** 107 tests in the clean run; the gate on Node 24 is not run yet                        |
-| D2  | ADR 0042 (short): the document kinds live in Inlay; Dovetail keeps the engine features                                                                           | G3                        | 1   | —                               | G3                                                        | ADR, a row in `docs/plan.md`                                                                       |
+| D2  | The document kinds live in Inlay; Dovetail keeps the engine features                                                                                             | G3                        | 1   | —                               | G3                                                        | **Done.** ADR 0001 of Inlay records the move. Dovetail has no ADR for it                           |
 | D3  | crdt-automerge: load again after a merged update                                                                                                                 | Patch 0003                | 1   | —                               | G1                                                        | **Written.** I3's convergence test passes on Automerge                                             |
 | D4  | The `code` capability and `DocHandle.text(name)` (`Y.Text` on Yjs; `CapabilityError` on Loro and Automerge)                                                      | Engine part of Types WI-5 | 3   | D1                              | —                                                         | A text block in the engine suite: concurrent inserts merge (Types FR-4)                            |
 | D5  | ADR 0043: sheets on a CRDT                                                                                                                                       | Sheets DEC-1              | 1   | —                               | G2                                                        | ADR, a row in `docs/plan.md`; ADR 0010 stays for the op-log bridge                                 |
@@ -185,7 +185,7 @@ The I1 scaffold has these parts:
 | Milestone                | Contents                        | Gate                                                       |
 | ------------------------ | ------------------------------- | ---------------------------------------------------------- |
 | M0 Start                 | Phase 0, and decisions G1 to G4 | `pnpm gate` passes on the base branch with D1 and D3       |
-| M1 Engine 2.0            | D1 to D5                        | Engine suite on 3 engines; ADRs 0042 and 0043              |
+| M1 Engine 2.0            | D1 to D5                        | Engine suite on 3 engines; ADR 0043                        |
 | M2 Inlay core            | I1 to I5                        | Inlay gate; conformance on 3 engines                       |
 | M3 Sheets in the client  | D6 and D8 to D12                | Sheets NFR-1, NFR-2, NFR-3 and NFR-5                       |
 | M4 Sheets on the servers | D7 and D13 to D18               | Conformance on Node, Rails and Django, and over Socket.IO  |
@@ -253,12 +253,12 @@ These rules come from Dovetail `CLAUDE.md`, `docs/agents.md` and skillsaw. Inlay
 
 Written and tested in the cloud session:
 
-| Patch | Contents                                          |
-| ----- | ------------------------------------------------- |
-| 0001  | D1                                                |
-| 0002  | Types PRD and ADR 0042. It splits into I2 and D2. |
-| 0003  | D3                                                |
-| 0004  | I3 code                                           |
+| Patch | Contents                                                |
+| ----- | ------------------------------------------------------- |
+| 0001  | D1                                                      |
+| 0002  | Types PRD and the record ADR. It splits into I2 and D2. |
+| 0003  | D3                                                      |
+| 0004  | I3 code. It is in Inlay, not in Dovetail                |
 
 The checks: 178 tests passed; `tsc`, ESLint and Prettier were clean; `prd check` gave exit 0;
 `design check` passed on the 6 mock-ups; `git am` applied on a clean `a6fade0`.

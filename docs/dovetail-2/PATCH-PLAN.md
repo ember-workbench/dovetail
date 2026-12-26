@@ -24,39 +24,39 @@ refuse a row that is not valid, and one transaction entry for each id"). That br
 
 `Sheets WI-n` and `Types WI-n` are the work items of the two PRDs.
 
-| #    | Patch                                                                              | PRD item            | State                                                   |
-| ---- | ---------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------- |
-| 0001 | DocEngine 2.0: `SharedList` and the `sheet` capability                             | Sheets WI-1         | **Written, verified**                                   |
-| 0002 | PRD "Co-edited Document Types", its 6 mock-ups, ADR 0042, a line in `docs/plan.md` | Types DEC-3, DEC-4  | **Written, verified**                                   |
-| 0003 | crdt-automerge: load the document again after a merged update                      | Found by Types WI-1 | **Written, verified.** Needs Joe's decision (see below) |
-| 0004 | Records, a string rank and the tree read rule                                      | Types WI-1          | **Written, verified**                                   |
-| 0005 | ADR 0043: sheets use a CRDT, not the op log (for sheets, in place of ADR 0010)     | Sheets DEC-1        | Needs Joe's decision                                    |
-| 0006 | Kind registry (`createDoc`, `openDoc`), selection and view presence                | Types WI-2          | Can start now                                           |
-| 0007 | `boardMove` with a string rank                                                     | Types WI-3          | Can start now                                           |
-| 0008 | `@dovetail-ts/sheet`: `SheetDoc`, the FR-4 rules, the convergence test             | Sheets WI-2         | Blocked: A1, A2                                         |
-| 0009 | `dovetail-django`: the full server                                                 | Sheets WI-12        | Blocked: A4, A5. Can run in parallel                    |
-| 0010 | `YjsSheetCollab` for the Lattice sheet                                             | Sheets WI-3         | Blocked: A2 (Lattice), spike Sheets FW-1                |
-| 0011 | `<Dovetail::Sheet>`, `SheetHarness`, Jig stories                                   | Sheets WI-4         | Waits for 0010                                          |
-| 0012 | Offline sheets in IndexedDB                                                        | Sheets WI-5         | Waits for 0010                                          |
-| 0013 | Sheet versions and cell comments                                                   | Sheets WI-6         | Waits for 0010                                          |
-| 0014 | Activity events and notifications                                                  | Sheets WI-7         | Waits for 0013                                          |
-| 0015 | Browser export: XLSX, CSV, PDF, the menu                                           | Sheets WI-8         | Blocked: A2                                             |
-| 0016 | Browser XLSX import and the dialog                                                 | Sheets WI-9         | Waits for 0015                                          |
-| 0017 | Node export and import endpoints                                                   | Sheets WI-10        | Waits for 0015, 0016                                    |
-| 0018 | Rails export and import (y-rb, wasmtime)                                           | Sheets WI-11        | Blocked: A6                                             |
-| 0019 | Django export and import (pycrdt, wasmtime)                                        | Sheets WI-13        | Waits for 0009, 0017                                    |
-| 0020 | Socket.IO transport on Node and Django                                             | Sheets WI-14        | Blocked: A2. Spike Sheets FW-2 decides Rails            |
-| 0021 | Outline component, harness, story                                                  | Types WI-4          | Waits for 0006                                          |
-| 0022 | Code capability and the CodeMirror binding                                         | Types WI-5          | Blocked: A2                                             |
-| 0023 | Slides                                                                             | Types WI-7          | Waits for 0006                                          |
-| 0024 | Polls                                                                              | Types WI-8          | Waits for 0006                                          |
-| 0025 | Forms on Formwright                                                                | Types WI-9          | Waits for 0006                                          |
-| 0026 | Whiteboard on Spline                                                               | Types WI-6          | Blocked: Spline is not released (B1)                    |
-| —    | Meridian Draw: change features by id (in the Meridian repo)                        | Types WI-10         | Can start now, outside this repo (B2)                   |
-| 0027 | Map documents on Meridian                                                          | Types WI-11         | Waits for 0006 and Types WI-10                          |
-| 0028 | Offline, versions and record comments for each kind                                | Types WI-12         | Waits for 0021–0025                                     |
-| 0029 | Types guide, demo panes, latency and size benchmarks                               | Types WI-13         | Waits for 0028                                          |
-| 0030 | Sheets guide, demo, migration page, 2.0 release                                    | Sheets WI-15        | Waits for all                                           |
+| #    | Patch                                                                          | PRD item            | State                                                   |
+| ---- | ------------------------------------------------------------------------------ | ------------------- | ------------------------------------------------------- |
+| 0001 | DocEngine 2.0: `SharedList` and the `sheet` capability                         | Sheets WI-1         | **Written, verified**                                   |
+| 0002 | PRD "Co-edited Document Types", its 6 mock-ups, the record ADR                 | Types DEC-3, DEC-4  | **Written, verified**                                   |
+| 0003 | crdt-automerge: load the document again after a merged update                  | Found by Types WI-1 | **Written, verified.** Needs Joe's decision (see below) |
+| 0004 | Records, a string rank and the tree read rule                                  | Types WI-1          | **Written, verified**                                   |
+| 0005 | ADR 0043: sheets use a CRDT, not the op log (for sheets, in place of ADR 0010) | Sheets DEC-1        | Needs Joe's decision                                    |
+| 0006 | Kind registry (`createDoc`, `openDoc`), selection and view presence            | Types WI-2          | Can start now                                           |
+| 0007 | `boardMove` with a string rank                                                 | Types WI-3          | Can start now                                           |
+| 0008 | `@dovetail-ts/sheet`: `SheetDoc`, the FR-4 rules, the convergence test         | Sheets WI-2         | Blocked: A1, A2                                         |
+| 0009 | `dovetail-django`: the full server                                             | Sheets WI-12        | Blocked: A4, A5. Can run in parallel                    |
+| 0010 | `YjsSheetCollab` for the Lattice sheet                                         | Sheets WI-3         | Blocked: A2 (Lattice), spike Sheets FW-1                |
+| 0011 | `<Dovetail::Sheet>`, `SheetHarness`, Jig stories                               | Sheets WI-4         | Waits for 0010                                          |
+| 0012 | Offline sheets in IndexedDB                                                    | Sheets WI-5         | Waits for 0010                                          |
+| 0013 | Sheet versions and cell comments                                               | Sheets WI-6         | Waits for 0010                                          |
+| 0014 | Activity events and notifications                                              | Sheets WI-7         | Waits for 0013                                          |
+| 0015 | Browser export: XLSX, CSV, PDF, the menu                                       | Sheets WI-8         | Blocked: A2                                             |
+| 0016 | Browser XLSX import and the dialog                                             | Sheets WI-9         | Waits for 0015                                          |
+| 0017 | Node export and import endpoints                                               | Sheets WI-10        | Waits for 0015, 0016                                    |
+| 0018 | Rails export and import (y-rb, wasmtime)                                       | Sheets WI-11        | Blocked: A6                                             |
+| 0019 | Django export and import (pycrdt, wasmtime)                                    | Sheets WI-13        | Waits for 0009, 0017                                    |
+| 0020 | Socket.IO transport on Node and Django                                         | Sheets WI-14        | Blocked: A2. Spike Sheets FW-2 decides Rails            |
+| 0021 | Outline component, harness, story                                              | Types WI-4          | Waits for 0006                                          |
+| 0022 | Code capability and the CodeMirror binding                                     | Types WI-5          | Blocked: A2                                             |
+| 0023 | Slides                                                                         | Types WI-7          | Waits for 0006                                          |
+| 0024 | Polls                                                                          | Types WI-8          | Waits for 0006                                          |
+| 0025 | Forms on Formwright                                                            | Types WI-9          | Waits for 0006                                          |
+| 0026 | Whiteboard on Spline                                                           | Types WI-6          | Blocked: Spline is not released (B1)                    |
+| —    | Meridian Draw: change features by id (in the Meridian repo)                    | Types WI-10         | Can start now, outside this repo (B2)                   |
+| 0027 | Map documents on Meridian                                                      | Types WI-11         | Waits for 0006 and Types WI-10                          |
+| 0028 | Offline, versions and record comments for each kind                            | Types WI-12         | Waits for 0021–0025                                     |
+| 0029 | Types guide, demo panes, latency and size benchmarks                           | Types WI-13         | Waits for 0028                                          |
+| 0030 | Sheets guide, demo, migration page, 2.0 release                                | Sheets WI-15        | Waits for all                                           |
 
 ## The written patches
 
@@ -75,8 +75,7 @@ a remote row insert or delete into a Lattice op.
   6 decisions and 4 future-work items.
 - `ui/` of the PRD: 6 mock-ups made with `skillsaw design mockup`. `design check` gives `ok` for
   each one.
-- `docs/adr/0042-record-documents.md`: Dovetail Markdown ADR format, status proposed.
-- A row for 0042 in the ADR table of `docs/plan.md`.
+- The record ADR. It is not in Dovetail now: ADR 0001 of Inlay records the move.
 
 **0003 (crdt-automerge).** The Types WI-1 convergence test found a bug. With
 `@automerge/automerge` 3.5.0, after some merges of concurrent writes to one map key, the document
@@ -99,7 +98,8 @@ Joe must decide one of these:
 - find the cause and file it upstream;
 - mark Automerge as not supported for records.
 
-**0004 (Types WI-1).** In `packages/crdt/src/`:
+**0004 (Types WI-1).** This code is not in Dovetail now. Inlay has it in `packages/core/src/`. The
+patch put it in `packages/crdt/src/`:
 
 - `rank.ts`: `rankBetween`, `compareRanks`. Base-62 digits, no dependency.
 - `records.ts`: `records(handle, name)` with `put`, `patch`, `move`, `remove`, `get`, `all`,
@@ -135,7 +135,7 @@ Tests in `packages/crdt/tests/`:
 
 ## Corrections to the earlier plan
 
-- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. Thus 0042 is the Types ADR, and the Sheets DEC-1 ADR is 0043.
+- **ADR numbers.** Main has ADR 0029 to 0033 (0032 is each server, each transport, and 0033 is WebRTC), and #38 takes 0034 to 0041. The plan kept 0042 for the record ADR, which is now ADR 0001 of Inlay, and the Sheets DEC-1 ADR is 0043.
 - **Lattice is on npm.** `@ember-lattice/*` is published (the sheet package is 1.1.1).
   ADR 0010 says that it is not. Sheets WI-3 does not need Lattice source copied in. It needs the
   dependency approved (A2).

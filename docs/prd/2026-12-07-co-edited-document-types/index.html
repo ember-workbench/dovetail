@@ -1991,7 +1991,7 @@
         </div>
         <div>
           <dt>Updated</dt>
-          <dd data-meta="updated"><time>2026-12-07</time></dd>
+          <dd data-meta="updated"><time>2026-12-25</time></dd>
         </div>
         <div>
           <dt>One-pager</dt>
@@ -2000,7 +2000,7 @@
         <div>
           <dt>Related</dt>
           <dd data-meta="related">
-            <a href="../../adr/0042-record-documents.md">ADR 0042</a>,
+            ADR 0001 of Inlay (the record documents),
             <a href="../../adr/0031-lattice-map-source.md">ADR 0031</a>,
             <a href="../2026-12-07-crdt-sheets/index.html">PRD: Co-edited Sheets</a>
           </dd>
@@ -2278,7 +2278,7 @@
     <section id="proposed">
       <h2 data-state="proposed">Proposed state</h2>
       <p>
-        A new module in <code>@dovetail-ts/crdt</code> gives records on a <code>SharedMap</code>: a
+        A new module in <code>@inlay-ts/core</code> gives records on a <code>SharedMap</code>: a
         string rank, a parent id, and fixed read rules for deleted parents and loops. A kind
         registry writes the kind into <code>dovetail:meta</code> and opens the right model. Each
         kind is a thin layer on records, except code, which needs plain text from the engine.
@@ -3154,7 +3154,7 @@
       <div class="api">
         <h3 id="api">API</h3>
         <p>
-          Library functions in <code>@dovetail-ts/crdt</code> and
+          Library functions in <code>@inlay-ts/core</code> and
           <code>@dovetail-ts/integrations</code>. There is no new HTTP endpoint.
         </p>
         <details
@@ -3170,7 +3170,7 @@
           </summary>
           <div class="semantics">
             <p>
-              From <code>@dovetail-ts/crdt</code>. <code>put</code>, <code>patch</code>,
+              From <code>@inlay-ts/core</code>. <code>put</code>, <code>patch</code>,
               <code>move</code>, <code>remove</code>, <code>children(parent)</code> and
               <code>onChange</code>. Each write takes an origin, as <code>SharedMap</code> does.
               Works on each engine.
@@ -3203,7 +3203,7 @@ items.move('c', { parent: 'p', after: 'b' }, origin)</code></pre>
           </summary>
           <div class="semantics">
             <p>
-              From <code>@dovetail-ts/crdt</code>. Throws a <code>RangeError</code> when
+              From <code>@inlay-ts/core</code>. Throws a <code>RangeError</code> when
               <code>before</code> is not less than <code>after</code>. No new dependency.
             </p>
           </div>
@@ -3231,9 +3231,9 @@ items.move('c', { parent: 'p', after: 'b' }, origin)</code></pre>
           </summary>
           <div class="semantics">
             <p>
-              From <code>@dovetail-ts/crdt</code>. Throws <code>KindError</code> on a different
-              kind, and <code>CapabilityError</code> when the engine does not have the capability of
-              the kind.
+              From <code>@inlay-ts/core</code>. Throws <code>KindError</code> on a different kind,
+              and <code>CapabilityError</code> when the engine does not have the capability of the
+              kind.
             </p>
           </div>
           <div class="exchange">
@@ -3425,7 +3425,7 @@ handle.text('code').insert(0, 'const ', origin)</code></pre>
               "Records": {
                 "title": "Records (new)",
                 "summary": "Ordered records and trees.",
-                "body": "In packages/crdt/src/records.ts, with rank.ts and the tree read rule.",
+                "body": "In packages/core/src/records.ts of Inlay, with rank.ts and the tree read rule.",
                 "why": "Each kind needs order, moves and deletes that converge.",
                 "reqs": ["FR-2", "FR-3"]
               },
@@ -3646,8 +3646,7 @@ handle.text('code').insert(0, 'const ', origin)</code></pre>
         data-issue=""
       >
         <h3>
-          <span class="work-id">WI-1</span>Records, string rank and tree read rule in
-          @dovetail-ts/crdt
+          <span class="work-id">WI-1</span>Records, string rank and tree read rule in @inlay-ts/core
         </h3>
         <p>
           <code>records.ts</code>, <code>rank.ts</code> and the tree rule, with a records block in
@@ -4001,7 +4000,7 @@ handle.text('code').insert(0, 'const ', origin)</code></pre>
           <b>Revisit if:</b> FW-1 shows a native type that is smaller or faster on all three
           engines.
         </p>
-        <p>ADR 0042 records this decision (see Related).</p>
+        <p>ADR 0001 of Inlay records this decision (see Related).</p>
       </article>
       <article class="decision" id="DEC-4" data-kind="technical" data-reqs="FR-2 FR-5">
         <h3><span class="decision-id">DEC-4</span>What kind of rank?</h3>
@@ -4032,7 +4031,7 @@ handle.text('code').insert(0, 'const ', origin)</code></pre>
         <p class="revisit">
           <b>Revisit if:</b> Rank strings in the size benchmark get longer than 64 characters.
         </p>
-        <p>ADR 0042 records this decision (see Related).</p>
+        <p>ADR 0001 of Inlay records this decision (see Related).</p>
       </article>
       <article class="decision" id="DEC-5" data-kind="technical" data-reqs="FR-6 FR-9 FR-10">
         <h3><span class="decision-id">DEC-5</span>Where does the code go?</h3>
@@ -4264,6 +4263,14 @@ handle.text('code').insert(0, 'const ', origin)</code></pre>
               <td class="num">2026-12-07</td>
               <td>Joe Gaudet (agent)</td>
               <td>First draft.</td>
+            </tr>
+            <tr>
+              <td class="num">2026-12-25</td>
+              <td>Joe Gaudet (agent)</td>
+              <td>
+                The records, the rank, the tree read rule and the kinds are in
+                <code>@inlay-ts/core</code>, not in Dovetail. The record ADR is ADR 0001 of Inlay.
+              </td>
             </tr>
           </tbody>
         </table>

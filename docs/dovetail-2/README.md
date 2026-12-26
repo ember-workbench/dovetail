@@ -17,17 +17,17 @@ sheets and the engine features) and for Inlay (co-edited document kinds, in its 
 4. [HANDOFF.md](HANDOFF.md) and [PATCH-PLAN.md](PATCH-PLAN.md): the notes of the session that
    wrote patches 0001–0004, and the facts that it found.
 
-## The state of this branch
+## The state of the patches
 
-This branch is `feat/joe/tracker-wi28-lattice-board-timeline` at `a6fade0`, plus the four
-patches as commits, plus this folder and the Sheets PRD.
+The plans were written on `feat/joe/tracker-wi28-lattice-board-timeline` at `a6fade0`, with the
+four patches as commits. This table shows where each patch is now.
 
-| Commit                                                        | Plan item        | State                                                                                                               |
-| ------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| DocEngine 2.0: `SharedList` and the `sheet` capability        | D1 (Sheets WI-1) | Done. Gate on Node 24 not run yet.                                                                                  |
-| PRD and ADR 0042: co-edited document types on records         | I2 and D2        | The PRD moves to Inlay. ADR 0042 becomes the short ADR "The document kinds live in Inlay" (D2).                     |
-| crdt-automerge: load the document again after a merged update | D3 and I0        | Accepted (G1). It needs its own regression test in Dovetail (I0).                                                   |
-| Records, a string rank and the tree read rule                 | I3               | The code and tests move to `@inlay-ts/core` and `@inlay-ts/conformance`. Remove them from Dovetail when I3 is done. |
+| Commit                                                        | Plan item        | State                                                                                               |
+| ------------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| DocEngine 2.0: `SharedList` and the `sheet` capability        | D1 (Sheets WI-1) | Done. It is on `main` (#30).                                                                        |
+| PRD: co-edited document types on records                      | I2 and D2        | The PRD moves to Inlay (I2). The record ADR is not in Dovetail: ADR 0001 of Inlay records the move. |
+| crdt-automerge: load the document again after a merged update | D3 and I0        | Accepted (G1). It is on `main` (#28), with its regression test (I0).                                |
+| Records, a string rank and the tree read rule                 | I3               | Not in Dovetail (2026-12-25). Inlay has the code in `packages/core/src/records.ts` and `rank.ts`.   |
 
 ## Decisions made on 2026-12-07
 

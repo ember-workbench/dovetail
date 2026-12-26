@@ -19,8 +19,5 @@ export type {
   Version,
 } from './engine'
 export { JsonAwareness } from './awareness'
-export { compareRanks, rankBetween } from './rank'
-export { Records, records } from './records'
-export type { DocRecord, NewRecord, Place } from './records'
 export { MemoryDocCache, MemoryDocStorage } from './storage'
 export type { DocCache, DocKey, DocStorage } from './storage'
