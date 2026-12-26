@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/transport-socketio",
-  "version": "2.0.1",
+  "version": "2.4.0",
   "description": "The Socket.IO transport.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

@@ -1,0 +1,489 @@
+<head>
+  <!-- skillsaw:design -->
+  <meta name="skillsaw:design" content="Joinery (zinc) on the Dovetail demo" />
+  <title>outline</title>
+  <style>
+    /*
+ * The Neutral base colour, ported from shadcn-ui/ui@8ab2771
+ * apps/v4/registry/themes.ts by scripts/port-styles.mjs. Do not edit it: change the script, or
+ * move upstream.json forward and run it again.
+ */
+
+    :root {
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.145 0 0);
+      --card: oklch(1 0 0);
+      --card-foreground: oklch(0.145 0 0);
+      --popover: oklch(1 0 0);
+      --popover-foreground: oklch(0.145 0 0);
+      --primary: oklch(0.205 0 0);
+      --primary-foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.97 0 0);
+      --secondary-foreground: oklch(0.205 0 0);
+      --muted: oklch(0.97 0 0);
+      --muted-foreground: oklch(0.556 0 0);
+      --accent: oklch(0.97 0 0);
+      --accent-foreground: oklch(0.205 0 0);
+      --destructive: oklch(0.577 0.245 27.325);
+      --border: oklch(0.922 0 0);
+      --input: oklch(0.922 0 0);
+      --ring: oklch(0.708 0 0);
+      --chart-1: oklch(0.87 0 0);
+      --chart-2: oklch(0.556 0 0);
+      --chart-3: oklch(0.439 0 0);
+      --chart-4: oklch(0.371 0 0);
+      --chart-5: oklch(0.269 0 0);
+      --radius: 0.625rem;
+      --sidebar: oklch(0.985 0 0);
+      --sidebar-foreground: oklch(0.145 0 0);
+      --sidebar-primary: oklch(0.205 0 0);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.97 0 0);
+      --sidebar-accent-foreground: oklch(0.205 0 0);
+      --sidebar-border: oklch(0.922 0 0);
+      --sidebar-ring: oklch(0.708 0 0);
+    }
+
+    .dark {
+      --background: oklch(0.145 0 0);
+      --foreground: oklch(0.985 0 0);
+      --card: oklch(0.205 0 0);
+      --card-foreground: oklch(0.985 0 0);
+      --popover: oklch(0.205 0 0);
+      --popover-foreground: oklch(0.985 0 0);
+      --primary: oklch(0.922 0 0);
+      --primary-foreground: oklch(0.205 0 0);
+      --secondary: oklch(0.269 0 0);
+      --secondary-foreground: oklch(0.985 0 0);
+      --muted: oklch(0.269 0 0);
+      --muted-foreground: oklch(0.708 0 0);
+      --accent: oklch(0.269 0 0);
+      --accent-foreground: oklch(0.985 0 0);
+      --destructive: oklch(0.704 0.191 22.216);
+      --border: oklch(1 0 0 / 10%);
+      --input: oklch(1 0 0 / 15%);
+      --ring: oklch(0.556 0 0);
+      --chart-1: oklch(0.87 0 0);
+      --chart-2: oklch(0.556 0 0);
+      --chart-3: oklch(0.439 0 0);
+      --chart-4: oklch(0.371 0 0);
+      --chart-5: oklch(0.269 0 0);
+      --sidebar: oklch(0.205 0 0);
+      --sidebar-foreground: oklch(0.985 0 0);
+      --sidebar-primary: oklch(0.488 0.243 264.376);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.269 0 0);
+      --sidebar-accent-foreground: oklch(0.985 0 0);
+      --sidebar-border: oklch(1 0 0 / 10%);
+      --sidebar-ring: oklch(0.556 0 0);
+    }
+
+    /*
+ * The Zinc base colour, ported from shadcn-ui/ui@8ab2771
+ * apps/v4/registry/themes.ts by scripts/port-styles.mjs. Do not edit it: change the script, or
+ * move upstream.json forward and run it again.
+ */
+
+    :root {
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.141 0.005 285.823);
+      --card: oklch(1 0 0);
+      --card-foreground: oklch(0.141 0.005 285.823);
+      --popover: oklch(1 0 0);
+      --popover-foreground: oklch(0.141 0.005 285.823);
+      --primary: oklch(0.21 0.006 285.885);
+      --primary-foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.967 0.001 286.375);
+      --secondary-foreground: oklch(0.21 0.006 285.885);
+      --muted: oklch(0.967 0.001 286.375);
+      --muted-foreground: oklch(0.552 0.016 285.938);
+      --accent: oklch(0.967 0.001 286.375);
+      --accent-foreground: oklch(0.21 0.006 285.885);
+      --destructive: oklch(0.577 0.245 27.325);
+      --border: oklch(0.92 0.004 286.32);
+      --input: oklch(0.92 0.004 286.32);
+      --ring: oklch(0.705 0.015 286.067);
+      --chart-1: oklch(0.871 0.006 286.286);
+      --chart-2: oklch(0.552 0.016 285.938);
+      --chart-3: oklch(0.442 0.017 285.786);
+      --chart-4: oklch(0.37 0.013 285.805);
+      --chart-5: oklch(0.274 0.006 286.033);
+      --radius: 0.625rem;
+      --sidebar: oklch(0.985 0 0);
+      --sidebar-foreground: oklch(0.141 0.005 285.823);
+      --sidebar-primary: oklch(0.21 0.006 285.885);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.967 0.001 286.375);
+      --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+      --sidebar-border: oklch(0.92 0.004 286.32);
+      --sidebar-ring: oklch(0.705 0.015 286.067);
+    }
+
+    .dark {
+      --background: oklch(0.141 0.005 285.823);
+      --foreground: oklch(0.985 0 0);
+      --card: oklch(0.21 0.006 285.885);
+      --card-foreground: oklch(0.985 0 0);
+      --popover: oklch(0.21 0.006 285.885);
+      --popover-foreground: oklch(0.985 0 0);
+      --primary: oklch(0.92 0.004 286.32);
+      --primary-foreground: oklch(0.21 0.006 285.885);
+      --secondary: oklch(0.274 0.006 286.033);
+      --secondary-foreground: oklch(0.985 0 0);
+      --muted: oklch(0.274 0.006 286.033);
+      --muted-foreground: oklch(0.705 0.015 286.067);
+      --accent: oklch(0.274 0.006 286.033);
+      --accent-foreground: oklch(0.985 0 0);
+      --destructive: oklch(0.704 0.191 22.216);
+      --border: oklch(1 0 0 / 10%);
+      --input: oklch(1 0 0 / 15%);
+      --ring: oklch(0.552 0.016 285.938);
+      --chart-1: oklch(0.871 0.006 286.286);
+      --chart-2: oklch(0.552 0.016 285.938);
+      --chart-3: oklch(0.442 0.017 285.786);
+      --chart-4: oklch(0.37 0.013 285.805);
+      --chart-5: oklch(0.274 0.006 286.033);
+      --sidebar: oklch(0.21 0.006 285.885);
+      --sidebar-foreground: oklch(0.985 0 0);
+      --sidebar-primary: oklch(0.488 0.243 264.376);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.274 0.006 286.033);
+      --sidebar-accent-foreground: oklch(0.985 0 0);
+      --sidebar-border: oklch(1 0 0 / 10%);
+      --sidebar-ring: oklch(0.552 0.016 285.938);
+    }
+
+    /* The layout of the live demo. The colors are the Joinery tokens, so the demo follows the
+   light and the dark theme (the `.dark` class on <html>). */
+    /* The demo route fills its frame on the marketing page, with no white edge in the dark theme. */
+    body:has(.demo) {
+      margin: 0;
+      background: var(--background);
+    }
+
+    .demo {
+      display: grid;
+      gap: 0.75rem;
+      padding: 0.75rem;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: Inter, system-ui, sans-serif;
+    }
+
+    .demo-hint {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+    }
+
+    .demo-panes {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    @media (min-width: 46rem) {
+      .demo-panes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .demo-pane {
+      display: grid;
+      align-content: start;
+      gap: 0.6rem;
+      min-width: 0;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 1.5);
+      background: var(--card);
+      color: var(--card-foreground);
+    }
+
+    .demo-pane-head,
+    .demo-pane-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .demo-pane-title {
+      margin: 0 auto 0 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .demo-switch {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-inline-end: auto;
+    }
+
+    .demo-board {
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    .demo-comment {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .demo-comments {
+      display: grid;
+      gap: 0.25rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.875rem;
+    }
+
+    .demo-comments li {
+      padding: 0.35rem 0.5rem;
+      border-radius: var(--radius);
+      background: var(--muted);
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <!-- /skillsaw:design -->
+</head>
+<body
+  style="
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: Inter, system-ui, sans-serif;
+  "
+>
+  <div class="demo">
+    <!-- skillsaw:content -->
+    <style>
+      .m {
+        font:
+          14px/1.4 Inter,
+          system-ui,
+          sans-serif;
+        padding: 16px;
+        color: var(--foreground);
+      }
+      .m h1 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+      .m .sub {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 12px;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .chip {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 12px;
+        background: var(--card);
+      }
+      .av {
+        display: inline-flex;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        color: #fff;
+      }
+      .a1 {
+        background: #155e75;
+      }
+      .a2 {
+        background: #9a3412;
+      }
+      .a3 {
+        background: #4d7c0f;
+      }
+      .box {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--card);
+        padding: 8px;
+      }
+      .lanes {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+      .lane h2 {
+        font-size: 12px;
+        text-transform: uppercase;
+        color: var(--muted-foreground);
+        margin: 0 0 6px;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--background);
+        padding: 6px 8px;
+        margin-bottom: 6px;
+        font-size: 13px;
+      }
+      .ring1 {
+        outline: 2px solid #155e75;
+      }
+      .ring2 {
+        outline: 2px solid #9a3412;
+      }
+      .tag {
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+      .btn {
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 10px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        font-size: 12px;
+      }
+      .btn.s {
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+      }
+      ul.tree {
+        list-style: none;
+        margin: 0;
+        padding-left: 16px;
+      }
+      ul.tree li {
+        margin: 3px 0;
+      }
+      pre.code {
+        margin: 0;
+        font:
+          12px/1.6 ui-monospace,
+          monospace;
+        background: var(--muted);
+        padding: 8px;
+        border-radius: 8px;
+        overflow: auto;
+      }
+      .caret1 {
+        border-left: 2px solid #155e75;
+      }
+      .caret2 {
+        border-left: 2px solid #9a3412;
+      }
+      .flag {
+        font-size: 10px;
+        color: #fff;
+        padding: 0 4px;
+        border-radius: 3px;
+        vertical-align: top;
+      }
+      .canvas {
+        position: relative;
+        height: 260px;
+        background: radial-gradient(var(--border) 1px, transparent 1px) 0 0/16px 16px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+      .node {
+        position: absolute;
+        border: 1px solid var(--foreground);
+        border-radius: 8px;
+        background: var(--background);
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      .map {
+        position: relative;
+        height: 260px;
+        background: linear-gradient(135deg, #e7efe9, #dbe7f0);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+      .poly {
+        position: absolute;
+        border: 2px solid #155e75;
+        background: rgba(21, 94, 117, 0.15);
+      }
+      .pin {
+        position: absolute;
+        font-size: 18px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+      }
+      .col {
+        flex: 1;
+      }
+      .meter {
+        height: 8px;
+        border-radius: 4px;
+        background: var(--muted);
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        background: var(--primary);
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        margin: 8px 0 2px;
+      }
+      input,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--input);
+        border-radius: 6px;
+        padding: 5px;
+        font: inherit;
+      }
+      .focus {
+        outline: 2px solid #9a3412;
+      }
+    </style>
+    <div class="m">
+      <h1>Q1 plan (outline)</h1>
+      <p class="sub">Kind: outline · Tab indents, Shift+Tab outdents</p>
+      <div class="bar">
+        <span class="av a1" aria-label="Ana">A</span><span class="av a2" aria-label="Ben">B</span
+        ><span class="av a3" aria-label="Chi">C</span>
+      </div>
+      <div class="box" role="tree" aria-label="Q1 plan">
+        <ul class="tree">
+          <li role="treeitem" aria-expanded="true">
+            ▾ Goals
+            <ul class="tree">
+              <li role="treeitem">Ship all document kinds</li>
+              <li role="treeitem" class="ring1">
+                Keep the demo green <span class="flag a1">Ana</span>
+              </li>
+            </ul>
+          </li>
+          <li role="treeitem" aria-expanded="true">
+            ▾ Risks
+            <ul class="tree">
+              <li role="treeitem" class="ring2">
+                Two people move one item at the same time <span class="flag a2">Ben</span>
+              </li>
+            </ul>
+          </li>
+          <li role="treeitem" aria-expanded="false">▸ Notes (4)</li>
+        </ul>
+      </div>
+    </div>
+    <!-- /skillsaw:content -->
+  </div>
+</body>

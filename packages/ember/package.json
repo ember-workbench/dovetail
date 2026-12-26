@@ -1,6 +1,6 @@
 {
   "name": "@dovetail-ts/ember",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Dovetail for Ember: services, resources and the Joinery-based presence and status components.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
