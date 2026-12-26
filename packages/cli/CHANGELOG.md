@@ -1,5 +1,9 @@
 # @dovetail-ts/cli
 
+## 2.5.0
+
+No changes in this release.
+
 ## 2.4.0
 
 ### Patch Changes
