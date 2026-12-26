@@ -1,0 +1,25 @@
+# frozen_string_literal: true
+
+# The audit trail of Dovetail: one row for each event, and one row for each room of an event.
+class CreateDovetailAuditEvents < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
+  def change
+    create_table :dovetail_audit_events do |t|
+      t.string :uid, null: false
+      t.string :target_type, null: false
+      t.string :target_id, null: false
+      t.integer :seq, null: false
+      t.text :payload, null: false
+      t.datetime :created_at, null: false
+    end
+    add_index :dovetail_audit_events, :uid, unique: true
+    # One event for each place in the chain of a record.
+    add_index :dovetail_audit_events, %i[target_type target_id seq], unique: true,
+                                                                     name: "index_dovetail_audit_events_on_chain"
+
+    create_table :dovetail_audit_event_rooms do |t|
+      t.string :room, null: false
+      t.bigint :event_id, null: false
+    end
+    add_index :dovetail_audit_event_rooms, %i[room event_id]
+  end
+end

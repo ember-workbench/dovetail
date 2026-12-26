@@ -5,6 +5,12 @@
   ``Dovetail-Connection`` header, and has the ``Authorization`` header of the stream.
 - ``/socket.io``: the Socket.IO endpoint, with the ``socketio`` extra (python-socketio).
 - ``GET /notifications`` and ``POST /notifications/read-all``: the notification endpoints.
+- ``POST /locks``: the record locks, when the app has a keeper.
+- ``POST /comments``: the comments, when the app has a board.
+- ``POST /support``: the support chat, when the app has a desk.
+- ``POST /ai``: the cancel of a streamed AI response, when the app has the responses.
+- ``POST /webhooks/<source>`` and ``POST /webhooks``: the webhook inbox and the retry of a
+  delivery, when the app has the webhooks.
 
 The app runs under each ASGI server (Uvicorn, Daphne, Hypercorn) and in each ASGI framework
 (Django, Starlette, FastAPI).
@@ -21,12 +27,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
 
+from ._http import JSON_API as JSON_API
+from ._http import ASGIApp, Receive, Scope, Send, error, header, json_api, not_found, read_body
+from ._module_routes import ModuleRoutes
+from ._shared import bearer
 from .server import Server, Session, call, user_id_of
-
-Scope = dict[str, Any]
-Receive = Callable[[], Awaitable[dict[str, Any]]]
-Send = Callable[[dict[str, Any]], Awaitable[None]]
-ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 #: The limits of the endpoints, next to the limits of the server.
 DEFAULT_LIMITS: dict[str, int] = {
@@ -44,7 +49,6 @@ STREAM_HEADERS = [
     (b"cache-control", b"no-cache"),
     (b"x-accel-buffering", b"no"),
 ]
-JSON_API = (b"content-type", b"application/vnd.api+json")
 FILTERS = ("unread", "all", "archived")
 #: The HTTP paths of the server. Another method on them does not go to the fallback app.
 ROUTES = ("/ws", "/sse", "/notifications", "/notifications/read-all")
@@ -224,8 +228,8 @@ class Hub:
                 await asyncio.sleep(SWEEP_EVERY)
                 try:
                     await self.server.sweep_awareness()
-                except Exception as error:
-                    await self.server._report(error)
+                except Exception as failure:
+                    await self.server._report(failure)
 
         self._sweeper = asyncio.ensure_future(sweep())
 
@@ -239,7 +243,16 @@ class DovetailASGI:
         # uvicorn module:app
 
     ``path`` is the path of the routes. ``fallback`` is the ASGI app for each other path, as the
-    ASGI app of Django. ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
+    ASGI app of Django. ``locks`` is the keeper of the record locks (``dovetail_sync.locks.Keeper``),
+    or a function that gives it: the app then serves ``POST /locks``. ``comments`` is the board of
+    the comments (``dovetail_sync.comments.Board``), or a function that gives it: the app then
+    serves ``POST /comments``. ``ai`` is the streamed AI responses (``dovetail_sync.ai.Responses``),
+    or a function that gives them: the app then serves ``POST /ai``. ``webhooks`` is the webhook
+    inbox and outbox (``dovetail_sync.webhooks.Webhooks``), or a function that gives it: the app
+    then serves ``POST /webhooks/<source>`` and ``POST /webhooks``. ``support`` is the desk of the
+    support chat (``dovetail_sync.support.Desk``), or a function that gives it: the app then
+    serves ``POST /support``.
+    ``socketio`` takes ``False`` (no Socket.IO endpoint), or options of
     ``socketio.AsyncServer``, as ``{"cors_allowed_origins": [...]}``.
     """
 
@@ -253,10 +266,20 @@ class DovetailASGI:
         limits: dict[str, int] | None = None,
         bus: Bus | None = None,
         socketio: bool | dict[str, Any] = True,
+        locks: Any = None,
+        comments: Any = None,
+        ai: Any = None,
+        webhooks: Any = None,
+        support: Any = None,
     ) -> None:
         self.server = server
         self.path = path.rstrip("/")
         self.fallback = fallback
+        self.locks = locks
+        self.comments = comments
+        self.ai = ai
+        self.webhooks = webhooks
+        self.support = support
         self.hub = Hub(server, limits, bus)
         self._http: dict[tuple[str | None, str], ASGIApp] = {
             ("GET", "/sse"): self._stream,
@@ -264,6 +287,7 @@ class DovetailASGI:
             ("GET", "/notifications"): self._notifications,
             ("POST", "/notifications/read-all"): self._read_all,
         }
+        self._modules = ModuleRoutes(self)
         self._socketio: ASGIApp | None = None
         if socketio is not False:
             from .socketio import socketio_app
@@ -284,7 +308,7 @@ class DovetailASGI:
         found = None
         if full == self.path or full.startswith(f"{self.path}/"):
             found = self._endpoint(kind, scope.get("method"), full[len(self.path) :].rstrip("/"))
-        return found or self.fallback or (_refuse_socket if kind == "websocket" else _not_found)
+        return found or self.fallback or (_refuse_socket if kind == "websocket" else not_found)
 
     def _endpoint(self, kind: str, method: str | None, route: str) -> ASGIApp | None:
         """The endpoint of a path under ``path``, or None."""
@@ -292,9 +316,11 @@ class DovetailASGI:
             return self._websocket
         if self._socketio and f"{route}/".startswith("/socket.io/"):
             return self._socketio
-        if kind != "http" or route not in ROUTES:
+        if kind != "http":
             return None
-        return self._http.get((method, route), _upgrade if route == "/ws" else _not_found)
+        if route in ROUTES:
+            return self._http.get((method, route), _upgrade if route == "/ws" else not_found)
+        return self._modules.endpoint(route)
 
     async def _lifespan(self, scope: Scope, receive: Receive, send: Send) -> None:
         if self.fallback:
@@ -344,7 +370,7 @@ class DovetailASGI:
 
     async def _stream(self, scope: Scope, receive: Receive, send: Send) -> None:
         if self.hub.full:
-            await _error(send, 503, "Too many connections")
+            await error(send, 503, "Too many connections")
             return
         id = str(uuid.uuid4())
         connection = self.hub.open()
@@ -369,37 +395,36 @@ class DovetailASGI:
 
     async def _post(self, scope: Scope, receive: Receive, send: Send) -> None:
         maximum = self.hub.limits["max_message_bytes"]
-        content = await _read_body(receive, maximum)
+        content = await read_body(receive, maximum)
         if content is None:
             return
         if len(content) > maximum:
-            await _error(send, 413, "Payload Too Large")
+            await error(send, 413, "Payload Too Large")
             return
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError:
             # The session answers a frame that is not valid with an ``invalid-message`` error.
             text = ""
-        status = await self.hub.post(_header(scope, b"dovetail-connection"), _digest(scope), text)
+        status = await self.hub.post(header(scope, b"dovetail-connection"), _digest(scope), text)
         if status == 202:
             await send({"type": "http.response.start", "status": 202, "headers": []})
             await send({"type": "http.response.body", "body": b""})
             return
-        await _error(send, status, "Not found" if status == 404 else "Forbidden")
+        await error(send, status, "Not found" if status == 404 else "Forbidden")
 
     async def _user(self, scope: Scope) -> Any:
-        header = _header(scope, b"authorization")
-        return await self.server.authenticate(header[7:] if header.startswith("Bearer ") else None)
+        return await self.server.authenticate(bearer(header(scope, b"authorization")))
 
     async def _notifications(self, scope: Scope, _receive: Receive, send: Send) -> None:
         user = await self._user(scope)
         if user is None:
-            await _error(send, 401, "Unauthorized")
+            await error(send, 401, "Unauthorized")
             return
         query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
         chosen = query.get("filter", "all")
         if chosen not in FILTERS:
-            await _error(send, 400, "Unknown filter")
+            await error(send, 400, "Unknown filter")
             return
         try:
             limit = int(query.get("limit", 20))
@@ -409,15 +434,15 @@ class DovetailASGI:
         user_id = user_id_of(user)
         page = await call(store.list, user_id, filter=chosen, before=query.get("before"), limit=limit)
         unread = await call(store.unread_count, user_id)
-        await _json(send, 200, {"data": page["data"], "meta": {"next": page["next"], "unread": unread}})
+        await json_api(send, 200, {"data": page["data"], "meta": {"next": page["next"], "unread": unread}})
 
     async def _read_all(self, scope: Scope, _receive: Receive, send: Send) -> None:
         user = await self._user(scope)
         if user is None:
-            await _error(send, 401, "Unauthorized")
+            await error(send, 401, "Unauthorized")
             return
         updated = await self.server.mark_all_read(user_id_of(user))
-        await _json(send, 200, {"meta": {"updated": updated}})
+        await json_api(send, 200, {"meta": {"updated": updated}})
 
 
 async def _write_socket(connection: Connection, send: Send) -> None:
@@ -466,43 +491,13 @@ async def _run_frames(connection: Connection, frames: asyncio.Queue[str | None])
         await session.receive(text)
 
 
-async def _read_body(receive: Receive, maximum: int) -> bytes | None:
-    """The body of a request. It stops after ``maximum`` bytes. None when the client stops first."""
-    content = bytearray()
-    while (event := await receive())["type"] == "http.request":
-        content += event.get("body", b"")
-        if len(content) > maximum or not event.get("more_body"):
-            return bytes(content)
-    return None
-
-
-def _header(scope: Scope, name: bytes) -> str:
-    for key, value in scope.get("headers", []):
-        if key.lower() == name:
-            return value.decode("latin-1")
-    return ""
-
-
 def _digest(scope: Scope) -> str:
     """The streams and the bus keep only the SHA-256 of an ``Authorization`` header."""
-    return hashlib.sha256(_header(scope, b"authorization").encode("latin-1")).hexdigest()
-
-
-async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
-    await send({"type": "http.response.start", "status": status, "headers": [JSON_API]})
-    await send({"type": "http.response.body", "body": json.dumps(body).encode("utf-8")})
-
-
-async def _error(send: Send, status: int, title: str) -> None:
-    await _json(send, status, {"errors": [{"status": str(status), "title": title}]})
-
-
-async def _not_found(_scope: Scope, _receive: Receive, send: Send) -> None:
-    await _error(send, 404, "Not found")
+    return hashlib.sha256(header(scope, b"authorization").encode("latin-1")).hexdigest()
 
 
 async def _upgrade(_scope: Scope, _receive: Receive, send: Send) -> None:
-    await _error(send, 426, "Upgrade Required")
+    await error(send, 426, "Upgrade Required")
 
 
 async def _refuse_socket(_scope: Scope, receive: Receive, send: Send) -> None:

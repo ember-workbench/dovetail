@@ -232,6 +232,173 @@ badge, `@status` and `@queued` on the sync status, and `@deadLetters`, `@onRetry
 (`ConnectionBadge`, `SyncStatus`, `DeadLetters`, `AvatarStack`, `Typing`, `LiveCursors`,
 `Presence`).
 
+## Audit trail
+
+The server records who did what to a record, and the members of the audit room
+(`audit:<type>:<id>`) see each event. An event is an `audit-event` resource in the store feed.
+The events of a record are a hash chain, and the value of a secret field is `[redacted]`.
+
+- Rails: `rails generate dovetail:audit`, then `audits_dovetail` in the model, and
+  `Dovetail::Rails::Current.actor = current_user` in a `before_action`.
+- Django: `"dovetail_django.audit.ActorMiddleware"` after the authentication middleware, then
+  `@audit.audits()` of `dovetail_django.audit` on the model.
+- Node: `auditTrail(server, { store })` of `@dovetail-ts/server`, then
+  `audit.record({ action: 'updated', actor, target, changes: { title: ['Plan', 'Plan B'] } })`.
+- Ember: `audit = this.dovetail.audit(this, room)`, then
+  `<Dovetail::AuditTrail @events={{this.audit.events}} @broken={{this.audit.broken}} />`.
+- `verify(target)` on the server checks the chain of a record.
+
+## Record locks and field presence
+
+For a record that one user edits at a time, the server keeps a lock, and the members of the
+lock room (`lock:<type>:<id>`) see who has it. A lock is a `record-lock` resource in the store
+feed. It lasts 30 seconds, and the client of the holder renews it.
+
+- Rails: `mount Dovetail::Rails.app => "/dovetail"` serves `POST /dovetail/locks`. Before a
+  write, call `Dovetail::Rails.lock!(record, current_user)`. It raises `Dovetail::Rails::Locked`.
+- Django: the ASGI app serves `POST /dovetail/locks`. Before a write, call
+  `locks.require(record, request.user)` of `dovetail_django.locks`. It raises `locks.Locked`.
+- Node: `const locks = recordLocks(server)` of `@dovetail-ts/server`, then mount
+  `request => locks.fetch(request)` at `/dovetail/locks`. Before a write, check
+  `await locks.heldBy(target, user)`.
+- Ember: `recordLocks: { url: '/dovetail/locks' }` in `configure()`, then
+  `lock = this.dovetail.recordLock(this, { type: 'note', id })` and
+  `<Dovetail::RecordLock @lock={{this.lock}} />`. Enable the form with `lock.isMine`.
+- The lock in the browser is a help for the user. The server must check the lock.
+- Field presence needs no server code: `{{presenceField this.presence "title"}}` on the input,
+  and `<Dovetail::FieldPresence @presence={{this.presence}} @field="title" />` next to its label.
+
+## Comments
+
+Each record of each type can have comments: threads with one level of replies, mentions, and
+resolved threads. A comment is a `comment` resource in the store feed, in the room
+`comments:<type>:<id>`. A mention and a reply make a notification.
+
+- Rails: `bin/rails generate dovetail:comments`, then `db:migrate`. `Dovetail::Rails.app` serves
+  `POST /dovetail/comments`. From code:
+  `Dovetail::Rails.comments.create(target: record, author: user, body: "...")`.
+- Django: `manage.py migrate`. The ASGI app serves `POST /dovetail/comments`. From code:
+  `comments.create(record, user, "...")` of `dovetail_django.comments`.
+- Node: `const comments = recordComments(server, { store })` of `@dovetail-ts/server`, then
+  mount `request => comments.fetch(request)` at `/dovetail/comments`.
+- Ember: `comments: { url: '/dovetail/comments' }` in `configure()`, then
+  `comments = this.dovetail.comments(this, { type: 'note', id })` and
+  `<Dovetail::Comments @comments={{this.comments}} @people={{this.people}} />`.
+- The `authorize` hook decides who reads (`join`) and who writes (`write`) the comment room.
+- Only the author changes and deletes a comment, or a user of the `canModerate` rule.
+
+## Streamed AI responses
+
+The server reads the stream of a model, and the members of a room see the text as it comes. A
+response is an `ai-response` resource in the store feed. The module calls no provider: the
+code of the app reads the stream and gives each piece of text to the response.
+
+- Node: `const ai = aiResponses(server)` of `@dovetail-ts/server`, then
+  `ai.stream({ rooms, model, requester: user }, async response => { response.append(text) })`.
+  Give `response.signal` to the call of the provider. Mount `request => ai.fetch(request)` at
+  `/dovetail/ai`.
+- Rails: `Dovetail::Rails.ai.stream(rooms:, model:, requester:) { |response| response << text }`.
+  `Dovetail::Rails.app` serves `POST /dovetail/ai`.
+- Django: `async with ai.astream(rooms=..., model=..., requester=user) as response:` and
+  `await response.append(text)`, of `dovetail_django.ai`. Sync code uses `ai.stream`.
+- Ember: `ai: { url: '/dovetail/ai' }` in `configure()`, then
+  `answers = this.dovetail.aiResponses(this, room)` and, for each of `answers.responses`,
+  `<Dovetail::AiResponse @response={{response}} @onCancel={{fn this.answers.cancel response.id}} />`.
+- The user that asked can stop a response, or a user of the `canCancel` rule. After a cancel,
+  `append` raises (Ruby, Python) or `response.signal` aborts (Node).
+- A message of a response in work has only the new text (`delta`). `mergeAiResponse` of
+  `@dovetail-ts/protocol` puts the text together, and `LiveAiResponses` uses it.
+- Show the text as text, never as HTML.
+
+## Webhook inbox and outbox
+
+The inbox takes the signed webhooks of other services, each one only once. The outbox sends
+the webhooks of the app, signed as Standard Webhooks, and tries again after a failure. A
+delivery is a `webhook-delivery` resource in the store feed, in the room `webhooks`. It never
+has the body or a secret.
+
+- Node: `const hooks = webhooks(server, { canManage })` of `@dovetail-ts/server`, then
+  `hooks.source('stripe', { verify: stripeWebhook(secret), handle })`,
+  `hooks.endpoint('crm', { url, secret })` and `await hooks.send('crm', { event, payload })`.
+  Mount `hooks.receive(source, request)` at `/dovetail/webhooks/:source` and `hooks.fetch` at
+  `/dovetail/webhooks`. Call `hooks.resume()` when the process starts.
+- Rails: `rails generate dovetail:webhooks`, then
+  `Dovetail::Rails.webhooks.source("stripe", verify: Dovetail::Webhooks::Signature.stripe(secret)) { |webhook| }`
+  and `Dovetail::Rails.webhooks.deliver("crm", event:, payload:)`. Each attempt is an
+  ActiveJob job. `Dovetail::Rails.app` serves the routes.
+- Django: `DOVETAIL["WEBHOOKS"]` with `SOURCES` and `ENDPOINTS`, then
+  `webhooks.send("crm", event=..., payload=...)` of `dovetail_django.webhooks`. Run the worker
+  `manage.py dovetail_webhooks`.
+- Ember: `webhooks: { url: '/dovetail/webhooks' }` in `configure()`, then
+  `webhooks = this.dovetail.webhooks(this)` and
+  `<Dovetail::WebhookLog @deliveries={{this.webhooks.deliveries}} @onRetry={{this.webhooks.retry}} />`.
+- The inbox endpoint must read the body as the sender sent it. Do not parse it before.
+- The outbox sends only to a public `https` URL by default. The rule reads the host name only.
+- No user can ask for a retry until the host gives the `canManage` rule.
+
+## Live dashboard tiles
+
+The server sets the numbers of a dashboard, and the users who look at it see each change. A
+tile is a `tile` resource in the store feed, in the room `dashboard:<name>`. The app pushes
+each value: the board does not read a database.
+
+- Node: `const board = tiles(server)` of `@dovetail-ts/server`, then
+  `await board.set('orders', { dashboard: 'sales', label: 'Orders today', value: 1204 })`,
+  `await board.increment('orders')` and `await board.set('latency', { value: 840, status: 'warn' })`.
+- Rails: `Dovetail::Rails.tiles.set("orders", dashboard: "sales", label: "Orders today", value: 1204)`
+  and `Dovetail::Rails.tiles.increment("orders")`. The tiles are in `Rails.cache`.
+- Django: `tiles.set("orders", dashboard="sales", label="Orders today", value=1204)` and
+  `tiles.increment("orders")` of `dovetail_django.tiles` (`aset`, `aincrement` in async code).
+- Ember: `board = this.dovetail.tiles(this, tileRoom('sales'))` and
+  `<Dovetail::TileGrid @tiles={{this.board.tiles}} />`. `@format` gives the text of a number.
+- A tile sends at most one message in each second, and the last value always goes out.
+- `previous` and `status` come from the app. The tile shows the change from `previous`.
+- With a shared cache, `increment` from two processes at one instant can lose a change. For an
+  exact counter, count in the database and call `set`.
+- Each number is also a point of the OpenTelemetry gauge `dovetail.tile.value`.
+
+## Support chat
+
+A customer writes to the support team from the app, and an agent answers from an inbox. A
+conversation is a `support-conversation` resource and a message is a `support-message` resource
+in the store feed. A customer is a user that the server authenticated.
+
+- Node: `const support = supportChat(server, { isAgent: user => user.staff })` of
+  `@dovetail-ts/server`, and `app.post('/dovetail/support', c => support.fetch(c.req.raw))`.
+- Rails: `rails generate dovetail:support`, `db:migrate`, and
+  `config.support_agent = ->(user) { user.staff? }` in the initializer. `Dovetail::Rails.support`
+  is the desk (`send_message` sends).
+- Django: `migrate`, and `DOVETAIL["SUPPORT"] = {"IS_AGENT": lambda user: user.is_staff}`.
+  `dovetail_django.support` has `start`, `send`, `close` (`astart`, `asend` in async code). Set
+  `NAME_OF`, because the Django `User` has no `name`.
+- Ember: `support: { url: '/dovetail/support' }` in `configure()`. A customer:
+  `chat = this.dovetail.support(this)` and `<Dovetail::SupportChat @chat={{this.chat}} />`. An
+  agent: `inbox = this.dovetail.supportInbox(this)` and
+  `<Dovetail::SupportInbox @inbox={{this.inbox}} />`.
+- The desk protects the rooms `support-inbox` and `support:<id>` with a room guard
+  (`server.guard(rule)`): only an agent joins them. The `authorize` hook does not have to know
+  them.
+- A customer has one open conversation. The first agent that answers gets it.
+- The desk sends no email: `onMessage` (`support_on_message`, `ON_MESSAGE`) gets each message.
+
+## Live job status
+
+For work that takes a long time (an export, an import, a scan), the server tracks a job, and
+the members of a room see its state and its progress. A job is a `job` resource in the store
+feed.
+
+- Node: `trackJobs(server)` of `@dovetail-ts/server`, then
+  `jobs.run({ name: 'export', rooms: userRoom(user.id) }, async job => { job.progress(5, 20) })`.
+- Rails: `include Dovetail::Rails::TracksJob` in an ActiveJob job, then
+  `tracks_dovetail rooms: ->(job) { "user:#{job.arguments.first}" }`. In `perform`, call
+  `dovetail_job.progress(done, total)`.
+- Django: `@jobs.tracked(rooms=lambda user_id: f"user:{user_id}")` of `dovetail_django.jobs` on
+  the function. In it, call `jobs.current().progress(done, total)`.
+- Ember: `jobs = this.dovetail.jobs(this, room)`, then `<Dovetail::JobList @jobs={{this.jobs.jobs}} />`.
+  `<Dovetail::JobProgress @job={{job}} />` shows one job.
+- Each member of the room reads the job. Use the per-user room for the work of one user, and put
+  no secret in the name, the message, the log or the result.
+
 ## Notifications
 
 The server sends each notification to the per-user room `user:<id>`. Make the inbox first, wrap

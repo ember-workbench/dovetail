@@ -50,10 +50,21 @@ class End<Out extends Message, In extends Message> implements Transport<Out, In>
     return this.opened()
   }
 
+  /**
+   * The messages that wait for the next task, in the order of `send`. One timer sends all of
+   * them. A timer for each message is not safe: a browser clamps a nested timer to 4 ms, so a
+   * later message could arrive first.
+   */
+  #outbox: string[] = []
+
   send(message: Out): void {
     if (!this.isOpen) throw new Error('The in-page transport is not open.')
-    const text = encodeMessage(message)
-    this.clock.setTimeout(() => this.peer?.receive(text), 0)
+    this.#outbox.push(encodeMessage(message))
+    if (this.#outbox.length === 1) this.clock.setTimeout(() => this.#flush(), 0)
+  }
+
+  #flush(): void {
+    for (const text of this.#outbox.splice(0)) this.peer?.receive(text)
   }
 
   receive(text: string): void {

@@ -47,7 +47,33 @@ export class Session<U extends User> {
     readonly signals: Rate,
   ) {}
 
+  /**
+   * The feed messages of each room whose snapshot the server reads now. They go out after the
+   * snapshot, so a change that comes during the read is not lost under the older snapshot.
+   */
+  held = new Map<string, ServerMessage[]>()
+
+  /** Starts to hold the feed messages of a room. False when the session holds them already. */
+  hold(room: string): boolean {
+    if (this.held.has(room)) return false
+    this.held.set(room, [])
+    return true
+  }
+
+  /** Ends the hold of a room. Gives the messages that wait. */
+  release(room: string): ServerMessage[] {
+    const waiting = this.held.get(room) ?? []
+    this.held.delete(room)
+    return waiting
+  }
+
   send(message: ServerMessage): void {
+    const waiting = message.type === 'feed' ? this.held.get(message.room) : undefined
+    if (waiting) waiting.push(message)
+    else this.sendNow(message)
+  }
+
+  sendNow(message: ServerMessage): void {
     if (this.transport.isOpen) this.transport.send(message)
   }
 }
