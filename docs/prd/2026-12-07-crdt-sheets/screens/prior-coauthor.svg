@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 200" font-family="system-ui, sans-serif" font-size="12">
+<rect width="360" height="200" fill="#f8fafc"/>
+<g fill="none" stroke="#cbd5e1"><rect x="20" y="40" width="320" height="140"/><path d="M20 68H340M20 96H340M20 124H340M20 152H340M60 40V180M160 40V180M260 40V180"/></g>
+<circle cx="296" cy="20" r="10" fill="#2563eb"/><circle cx="318" cy="20" r="10" fill="#db2777"/>
+<text x="20" y="24" fill="#334155">Workbook</text><text x="200" y="24" fill="#64748b">2 people edit</text>
+<rect x="160" y="96" width="100" height="28" fill="none" stroke="#db2777" stroke-width="2"/>
+<rect x="60" y="124" width="100" height="28" fill="none" stroke="#2563eb" stroke-width="2"/>
+<rect x="232" y="84" width="28" height="12" fill="#db2777"/><text x="236" y="94" fill="#fff" font-size="9">B</text>
+</svg>

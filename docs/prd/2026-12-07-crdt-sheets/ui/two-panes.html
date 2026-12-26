@@ -1,0 +1,533 @@
+<!doctype html>
+<head>
+  <!-- skillsaw:design -->
+  <meta name="skillsaw:design" content="Joinery (zinc) on the Dovetail demo" />
+  <title>Two users edit one sheet</title>
+  <style>
+    /*
+ * The Neutral base colour, ported from shadcn-ui/ui@8ab2771
+ * apps/v4/registry/themes.ts by scripts/port-styles.mjs. Do not edit it: change the script, or
+ * move upstream.json forward and run it again.
+ */
+
+    :root {
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.145 0 0);
+      --card: oklch(1 0 0);
+      --card-foreground: oklch(0.145 0 0);
+      --popover: oklch(1 0 0);
+      --popover-foreground: oklch(0.145 0 0);
+      --primary: oklch(0.205 0 0);
+      --primary-foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.97 0 0);
+      --secondary-foreground: oklch(0.205 0 0);
+      --muted: oklch(0.97 0 0);
+      --muted-foreground: oklch(0.556 0 0);
+      --accent: oklch(0.97 0 0);
+      --accent-foreground: oklch(0.205 0 0);
+      --destructive: oklch(0.577 0.245 27.325);
+      --border: oklch(0.922 0 0);
+      --input: oklch(0.922 0 0);
+      --ring: oklch(0.708 0 0);
+      --chart-1: oklch(0.87 0 0);
+      --chart-2: oklch(0.556 0 0);
+      --chart-3: oklch(0.439 0 0);
+      --chart-4: oklch(0.371 0 0);
+      --chart-5: oklch(0.269 0 0);
+      --radius: 0.625rem;
+      --sidebar: oklch(0.985 0 0);
+      --sidebar-foreground: oklch(0.145 0 0);
+      --sidebar-primary: oklch(0.205 0 0);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.97 0 0);
+      --sidebar-accent-foreground: oklch(0.205 0 0);
+      --sidebar-border: oklch(0.922 0 0);
+      --sidebar-ring: oklch(0.708 0 0);
+    }
+
+    .dark {
+      --background: oklch(0.145 0 0);
+      --foreground: oklch(0.985 0 0);
+      --card: oklch(0.205 0 0);
+      --card-foreground: oklch(0.985 0 0);
+      --popover: oklch(0.205 0 0);
+      --popover-foreground: oklch(0.985 0 0);
+      --primary: oklch(0.922 0 0);
+      --primary-foreground: oklch(0.205 0 0);
+      --secondary: oklch(0.269 0 0);
+      --secondary-foreground: oklch(0.985 0 0);
+      --muted: oklch(0.269 0 0);
+      --muted-foreground: oklch(0.708 0 0);
+      --accent: oklch(0.269 0 0);
+      --accent-foreground: oklch(0.985 0 0);
+      --destructive: oklch(0.704 0.191 22.216);
+      --border: oklch(1 0 0 / 10%);
+      --input: oklch(1 0 0 / 15%);
+      --ring: oklch(0.556 0 0);
+      --chart-1: oklch(0.87 0 0);
+      --chart-2: oklch(0.556 0 0);
+      --chart-3: oklch(0.439 0 0);
+      --chart-4: oklch(0.371 0 0);
+      --chart-5: oklch(0.269 0 0);
+      --sidebar: oklch(0.205 0 0);
+      --sidebar-foreground: oklch(0.985 0 0);
+      --sidebar-primary: oklch(0.488 0.243 264.376);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.269 0 0);
+      --sidebar-accent-foreground: oklch(0.985 0 0);
+      --sidebar-border: oklch(1 0 0 / 10%);
+      --sidebar-ring: oklch(0.556 0 0);
+    }
+
+    /*
+ * The Zinc base colour, ported from shadcn-ui/ui@8ab2771
+ * apps/v4/registry/themes.ts by scripts/port-styles.mjs. Do not edit it: change the script, or
+ * move upstream.json forward and run it again.
+ */
+
+    :root {
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.141 0.005 285.823);
+      --card: oklch(1 0 0);
+      --card-foreground: oklch(0.141 0.005 285.823);
+      --popover: oklch(1 0 0);
+      --popover-foreground: oklch(0.141 0.005 285.823);
+      --primary: oklch(0.21 0.006 285.885);
+      --primary-foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.967 0.001 286.375);
+      --secondary-foreground: oklch(0.21 0.006 285.885);
+      --muted: oklch(0.967 0.001 286.375);
+      --muted-foreground: oklch(0.552 0.016 285.938);
+      --accent: oklch(0.967 0.001 286.375);
+      --accent-foreground: oklch(0.21 0.006 285.885);
+      --destructive: oklch(0.577 0.245 27.325);
+      --border: oklch(0.92 0.004 286.32);
+      --input: oklch(0.92 0.004 286.32);
+      --ring: oklch(0.705 0.015 286.067);
+      --chart-1: oklch(0.871 0.006 286.286);
+      --chart-2: oklch(0.552 0.016 285.938);
+      --chart-3: oklch(0.442 0.017 285.786);
+      --chart-4: oklch(0.37 0.013 285.805);
+      --chart-5: oklch(0.274 0.006 286.033);
+      --radius: 0.625rem;
+      --sidebar: oklch(0.985 0 0);
+      --sidebar-foreground: oklch(0.141 0.005 285.823);
+      --sidebar-primary: oklch(0.21 0.006 285.885);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.967 0.001 286.375);
+      --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+      --sidebar-border: oklch(0.92 0.004 286.32);
+      --sidebar-ring: oklch(0.705 0.015 286.067);
+    }
+
+    .dark {
+      --background: oklch(0.141 0.005 285.823);
+      --foreground: oklch(0.985 0 0);
+      --card: oklch(0.21 0.006 285.885);
+      --card-foreground: oklch(0.985 0 0);
+      --popover: oklch(0.21 0.006 285.885);
+      --popover-foreground: oklch(0.985 0 0);
+      --primary: oklch(0.92 0.004 286.32);
+      --primary-foreground: oklch(0.21 0.006 285.885);
+      --secondary: oklch(0.274 0.006 286.033);
+      --secondary-foreground: oklch(0.985 0 0);
+      --muted: oklch(0.274 0.006 286.033);
+      --muted-foreground: oklch(0.705 0.015 286.067);
+      --accent: oklch(0.274 0.006 286.033);
+      --accent-foreground: oklch(0.985 0 0);
+      --destructive: oklch(0.704 0.191 22.216);
+      --border: oklch(1 0 0 / 10%);
+      --input: oklch(1 0 0 / 15%);
+      --ring: oklch(0.552 0.016 285.938);
+      --chart-1: oklch(0.871 0.006 286.286);
+      --chart-2: oklch(0.552 0.016 285.938);
+      --chart-3: oklch(0.442 0.017 285.786);
+      --chart-4: oklch(0.37 0.013 285.805);
+      --chart-5: oklch(0.274 0.006 286.033);
+      --sidebar: oklch(0.21 0.006 285.885);
+      --sidebar-foreground: oklch(0.985 0 0);
+      --sidebar-primary: oklch(0.488 0.243 264.376);
+      --sidebar-primary-foreground: oklch(0.985 0 0);
+      --sidebar-accent: oklch(0.274 0.006 286.033);
+      --sidebar-accent-foreground: oklch(0.985 0 0);
+      --sidebar-border: oklch(1 0 0 / 10%);
+      --sidebar-ring: oklch(0.552 0.016 285.938);
+    }
+
+    /* The layout of the live demo. The colors are the Joinery tokens, so the demo follows the
+   light and the dark theme (the `.dark` class on <html>). */
+    /* The demo route fills its frame on the marketing page, with no white edge in the dark theme. */
+    body:has(.demo) {
+      margin: 0;
+      background: var(--background);
+    }
+
+    .demo {
+      display: grid;
+      gap: 0.75rem;
+      padding: 0.75rem;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: Inter, system-ui, sans-serif;
+    }
+
+    .demo-hint {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+    }
+
+    .demo-panes {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    @media (min-width: 46rem) {
+      .demo-panes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .demo-pane {
+      display: grid;
+      align-content: start;
+      gap: 0.6rem;
+      min-width: 0;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 1.5);
+      background: var(--card);
+      color: var(--card-foreground);
+    }
+
+    .demo-pane-head,
+    .demo-pane-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .demo-pane-title {
+      margin: 0 auto 0 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .demo-switch {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-inline-end: auto;
+    }
+
+    .demo-board {
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    .demo-comment {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .demo-comments {
+      display: grid;
+      gap: 0.25rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.875rem;
+    }
+
+    .demo-comments li {
+      padding: 0.35rem 0.5rem;
+      border-radius: var(--radius);
+      background: var(--muted);
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <!-- /skillsaw:design -->
+</head>
+<meta charset="utf-8" />
+<body
+  style="
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: Inter, system-ui, sans-serif;
+  "
+>
+  <div class="demo">
+    <!-- skillsaw:content -->
+    <style>
+      .sk {
+        display: grid;
+        gap: 0.5rem;
+        font-size: 13px;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      .title {
+        font-weight: 600;
+        font-size: 14px;
+        margin-right: auto;
+      }
+      .avatars {
+        display: flex;
+      }
+      .av {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--primary-foreground);
+        border: 2px solid var(--card);
+        margin-left: -6px;
+        position: relative;
+      }
+      .av i {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        border: 2px solid var(--card);
+      }
+      .badge {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .badge.off {
+        border-color: var(--destructive);
+        color: var(--destructive);
+      }
+      .btn {
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--foreground);
+        border-radius: calc(var(--radius) - 2px);
+        padding: 2px 10px;
+        font: inherit;
+      }
+      .fx {
+        display: flex;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 4px);
+        overflow: hidden;
+      }
+      .fx b {
+        padding: 3px 8px;
+        border-right: 1px solid var(--border);
+        background: var(--muted);
+        font-weight: 600;
+        min-width: 3em;
+      }
+      .fx span {
+        padding: 3px 8px;
+        font-family: ui-monospace, monospace;
+      }
+      table.g {
+        border-collapse: collapse;
+        width: 100%;
+        table-layout: fixed;
+      }
+      .g th,
+      .g td {
+        border: 1px solid var(--border);
+        padding: 3px 6px;
+        height: 22px;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .g th {
+        background: var(--muted);
+        color: var(--muted-foreground);
+        font-weight: 500;
+        text-align: center;
+      }
+      .g th:first-child {
+        width: 2.2em;
+      }
+      .g td.n {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .g td.me {
+        outline: 2px solid var(--primary);
+        outline-offset: -2px;
+      }
+      .g td.ana {
+        outline: 2px solid #2563eb;
+        outline-offset: -2px;
+        position: relative;
+      }
+      .g td.ben {
+        outline: 2px solid #db2777;
+        outline-offset: -2px;
+      }
+      .flag {
+        position: absolute;
+        top: -1px;
+        right: -1px;
+        font-size: 10px;
+        color: #fff;
+        padding: 0 4px;
+        border-radius: 0 0 0 4px;
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        border-top: 1px solid var(--border);
+        padding-top: 4px;
+      }
+      .tab {
+        padding: 2px 10px;
+        border-radius: 4px 4px 0 0;
+        color: var(--muted-foreground);
+      }
+      .tab.on {
+        background: var(--muted);
+        color: var(--foreground);
+        font-weight: 600;
+      }
+      .note {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0;
+      }
+    </style>
+    <p class="demo-hint">
+      Ana and Ben edit the sheet "Q1 budget" at the same time. Ben is offline: his edits wait, then
+      merge when he is back.
+    </p>
+    <div class="demo-panes">
+      <section class="demo-pane sk" aria-label="Ana's pane">
+        <div class="bar">
+          <span class="title">Q1 budget</span>
+          <span class="avatars"
+            ><span class="av" style="background: #2563eb">A<i style="background: #16a34a"></i></span
+            ><span class="av" style="background: #db2777">B<i style="background: #9ca3af"></i></span
+          ></span>
+          <span class="badge">Online</span><button class="btn">Export</button>
+        </div>
+        <div class="fx"><b>C4</b><span>=SUM(C2:C3)</span></div>
+        <table class="g">
+          <thead>
+            <tr>
+              <th></th>
+              <th>A</th>
+              <th>B</th>
+              <th>C</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>1</th>
+              <td>Item</td>
+              <td>Owner</td>
+              <td>Cost (USD)</td>
+            </tr>
+            <tr>
+              <th>2</th>
+              <td>Hosting</td>
+              <td>Ana</td>
+              <td class="n">1,200</td>
+            </tr>
+            <tr>
+              <th>3</th>
+              <td>Design</td>
+              <td>Ben</td>
+              <td class="n ben">850</td>
+            </tr>
+            <tr>
+              <th>4</th>
+              <td>Total</td>
+              <td></td>
+              <td class="n me">2,050</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="tabs">
+          <span class="tab on">Budget</span><span class="tab">Notes</span><span class="tab">+</span>
+        </div>
+        <p class="note">
+          The pink outline on C3 is Ben's last cell. Ben is offline, so his dot is gray.
+        </p>
+      </section>
+      <section class="demo-pane sk" aria-label="Ben's pane">
+        <div class="bar">
+          <span class="title">Q1 budget</span>
+          <span class="avatars"
+            ><span class="av" style="background: #db2777">B<i style="background: #16a34a"></i></span
+          ></span>
+          <span class="badge off">Offline · 2 changes wait</span><button class="btn">Export</button>
+        </div>
+        <div class="fx"><b>C3</b><span>900</span></div>
+        <table class="g">
+          <thead>
+            <tr>
+              <th></th>
+              <th>A</th>
+              <th>B</th>
+              <th>C</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>1</th>
+              <td>Item</td>
+              <td>Owner</td>
+              <td>Cost (USD)</td>
+            </tr>
+            <tr>
+              <th>2</th>
+              <td>Hosting</td>
+              <td>Ana</td>
+              <td class="n">1,200</td>
+            </tr>
+            <tr>
+              <th>3</th>
+              <td>Design</td>
+              <td>Ben</td>
+              <td class="n me">900</td>
+            </tr>
+            <tr>
+              <th>4</th>
+              <td>Travel</td>
+              <td>Ben</td>
+              <td class="n">400</td>
+            </tr>
+            <tr>
+              <th>5</th>
+              <td>Total</td>
+              <td></td>
+              <td class="n">2,500</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="tabs">
+          <span class="tab on">Budget</span><span class="tab">Notes</span><span class="tab">+</span>
+        </div>
+        <p class="note">
+          Ben changed C3 and added the row "Travel". When he is online, the two changes merge, and
+          Ana's total changes to 2,500.
+        </p>
+      </section>
+    </div>
+
+    <!-- /skillsaw:content -->
+  </div>
+</body>
