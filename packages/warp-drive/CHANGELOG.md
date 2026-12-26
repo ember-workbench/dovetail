@@ -1,5 +1,13 @@
 # @dovetail-ts/warp-drive
 
+## 2.4.0
+
+### Patch Changes
+
+- Updated dependencies [5c4cc21]
+  - @dovetail-ts/core@2.4.0
+  - @dovetail-ts/protocol@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes
