@@ -11,7 +11,7 @@ Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 | `@dovetail-ts/integrations/switchyard` | `@switchyard-ts/core`                      |
 | `@dovetail-ts/integrations/millwork`   | `@millwork-ts/core`                        |
 | `@dovetail-ts/integrations/benchdog`   | `@benchdog-ts/client`, `@benchdog-ts/core` |
-| `@dovetail-ts/integrations/lattice`    | `@ember-lattice/*` (not on npm yet)        |
+| `@dovetail-ts/integrations/lattice`    | `@ember-lattice/*`                         |
 
 ## Switchyard
 
@@ -140,7 +140,7 @@ startScheduler({ store, environments: ['production'] })
 
 ## Lattice
 
-Lattice is not on npm yet. The entry types against local interfaces, and the Lattice classes fit
+Install Lattice from npm. The entry types against local interfaces, and the Lattice classes fit
 them (ADR 0010, ADR 0019).
 
 ### Live rows
