@@ -77,7 +77,10 @@ export function groupActivity(
   return groups
 }
 
-/** The text of a group: "ana edited 3 notes", "ana edited note n1" or "ana commented 2 times". */
+/**
+ * The text of a group: "ana edited 3 notes", "ana edited note n1" or "ana commented 2 times". It
+ * counts each target one time.
+ */
 export function describeGroup(
   group: ActivityGroup,
   actorName: (id: string) => string = id => id,
@@ -87,7 +90,9 @@ export function describeGroup(
   if (group.count === 1) return first ? `${who} ${first.type} ${first.id}` : who
   const types = new Set(group.events.map(e => e.target?.type))
   const type = types.size === 1 ? [...types][0] : undefined
-  return type ? `${who} ${group.count} ${type}s` : `${who} ${group.count} times`
+  if (!type) return `${who} ${group.count} times`
+  const ids = new Set(group.events.map(e => e.target?.id))
+  return ids.size === 1 ? `${who} ${type} ${first?.id}` : `${who} ${ids.size} ${type}s`
 }
 
 /** The activity events of notifications. */

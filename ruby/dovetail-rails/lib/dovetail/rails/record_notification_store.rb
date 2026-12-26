@@ -33,12 +33,16 @@ module Dovetail
       end
 
       def update(user_id, id, changes)
-        record = scope(user_id).find_by(uid: id) or return nil
-        change(record, changes)
+        NotificationRecord.transaction do
+          record = scope(user_id).lock.find_by(uid: id)
+          change(record, changes) if record
+        end
       end
 
       def mark_all_read(user_id, at)
-        filtered(scope(user_id), "unread").order(:id).map { |record| change(record, "readAt" => at) }
+        NotificationRecord.transaction do
+          filtered(scope(user_id).lock, "unread").order(:id).map { |record| change(record, "readAt" => at) }
+        end
       end
 
       def unread_count(user_id) = filtered(scope(user_id), "unread").count
@@ -57,6 +61,8 @@ module Dovetail
         end
       end
 
+      # The times are in one JSON column, so the caller locks the row before it reads it. Without the
+      # lock, one of two changes at the same time is lost.
       def change(record, changes)
         notification = resource(record)
         attributes = notification["attributes"].merge!(changes.slice("readAt", "seenAt", "archivedAt"))

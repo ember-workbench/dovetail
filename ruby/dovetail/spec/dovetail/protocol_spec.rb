@@ -88,6 +88,67 @@ RSpec.describe Dovetail::Protocol do
     expect(described_class.parse(write)).to be_ok
   end
 
+  # Each check with an accepted message, and with one wrong field: the message, the path, the text.
+  ref = { "type" => "note", "id" => "1" }
+  feed = ->(op) { { "type" => "feed", "room" => "a", "cursor" => "c1", "ops" => [op] } }
+  upsert = ->(document) { feed.call({ "op" => "upsert", "document" => document }) }
+  reject = { "type" => "reject", "ref" => "w1", "status" => 422, "errors" => [] }
+  relation = ->(value) { upsert.call({ "data" => ref.merge("relationships" => { "r" => value }) }) }
+  state = ->(value) { { "type" => "awareness", "room" => "a", "state" => { "x" => value } } }
+  accepted = [
+    { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
+    { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
+    { "type" => "ack", "ref" => "r", "reset" => false },
+    reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
+    { "type" => "error", "code" => "internal", "message" => "m" },
+    { "type" => "pong", "ref" => "p" },
+    upsert.call({ "data" => ref, "included" => [ref], "meta" => { "a" => [1, 1.5, true, false, nil, "s"] } }),
+    relation.call({ "data" => nil }), relation.call({ "data" => ref }), relation.call({ "data" => [ref] })
+  ]
+  refused = [
+    [{ "type" => "nope" }, "type", "type is not a known message type"],
+    [reject.merge("status" => 500), "status", "status must be a 4xx status"],
+    [reject.merge("status" => "422"), "status", "status must be an integer"],
+    [reject.merge("errors" => [{ "title" => 1 }]), "errors[0].title", "errors[0].title must be a string"],
+    [reject.merge("errors" => [{ "source" => { "pointer" => 1 } }]), "errors[0].source.pointer",
+     "errors[0].source.pointer must be a string"],
+    [reject.merge("errors" => [{ "source" => 1 }]), "errors[0].source", "errors[0].source must be an object"],
+    [reject.merge("errors" => [{ "meta" => 1 }]), "errors[0].meta", "errors[0].meta must be an object"],
+    [{ "type" => "error", "code" => "nope", "message" => "m" }, "code", "code is not a known code"],
+    [feed.call({ "op" => "move" }), "ops[0].op", "ops[0].op must be 'upsert' or 'delete'"],
+    [upsert.call({}), "ops[0].document.data", "ops[0].document.data is required"],
+    [upsert.call({ "data" => nil, "included" => 1 }), "ops[0].document.included", "ops[0].document.included must be an array"],
+    [upsert.call({ "data" => nil, "included" => [ref, {}] }), "ops[0].document.included[1].type",
+     "ops[0].document.included[1].type must be a string"],
+    [relation.call({ "data" => [ref, 1] }), "ops[0].document.data.relationships.r.data[1]",
+     "ops[0].document.data.relationships.r.data[1] must be an object"],
+    [relation.call({ "data" => ref, "links" => Float::NAN }), "ops[0].document.data.relationships.r.links",
+     "ops[0].document.data.relationships.r.links must be a finite number"],
+    [state.call(Float::INFINITY), "state.x", "state.x must be a finite number"],
+    [state.call([1, :symbol]), "state.x[1]", "state.x[1] must be a JSON value"],
+    [state.call({ "y" => Time.now }), "state.x.y", "state.x.y must be a JSON value"],
+    [{ "type" => "join", "id" => "", "room" => "a" }, "id", "id must not be empty"]
+  ]
+
+  it "accepts the other messages of a server" do
+    accepted.each { |message| expect(described_class.parse(message).error).to be_nil }
+  end
+
+  refused.each do |message, path, text|
+    it "refuses a wrong field: #{text}" do
+      expect(failure(message)).to eq(code: "invalid-message", path: path, message: text)
+    end
+  end
+
+  it "limits the ops of a feed, and the nesting of a value" do
+    ops = Array.new(3, { "op" => "delete", "ref" => ref })
+    expect(failure(feed.call(nil).merge("ops" => ops), limits: { max_ops: 2 })).to include(code: "too-large", path: "ops")
+    limits = { max_depth: 2 }
+    expect(described_class.parse(state.call([1]), limits: limits)).to be_ok
+    expect(failure(state.call([[1]]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
+    expect(failure(state.call([{}]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
+  end
+
   it "negotiates the highest common version" do
     expect(described_class.negotiate_version([1, 2], [1])).to eq(1)
     expect(described_class.negotiate_version([9], [1])).to be_nil
@@ -106,6 +167,14 @@ RSpec.describe Dovetail::Protocol do
     expect(failure(JSON.generate(update.merge("update" => "AA==")).sub("AA==", bad))[:code]).to eq("invalid-message")
     expect(failure({ "type" => "join", "id" => bad, "room" => "a" })[:path]).to eq("id")
     expect(failure({ "type" => "awareness", "room" => "a", "state" => { "x" => bad } })[:path]).to eq("state.x")
+  end
+
+  # `Date.parse` of JavaScript gives NaN for another time in the hour 24.
+  it "takes the hour 24 only as the end of a day" do
+    valid = ["2026-12-03T23:59:59Z", "2026-12-03T24:00:00Z", "2026-12-03T24:00:00.000+01:00"]
+    wrong = ["2026-12-03T24:30:00Z", "2026-12-03T24:00:01Z", "2026-12-03T24:00:00.5Z"]
+    expect(valid.map { |text| described_class.date_time?(text) }).to all(be(true))
+    expect(wrong.map { |text| described_class.date_time?(text) }).to all(be(false))
   end
 
   # The parity cases of @dovetail-ts/protocol (packages/protocol/tests/parity.json) (S12).

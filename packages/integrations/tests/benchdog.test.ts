@@ -155,6 +155,32 @@ describe('Benchdog notifications', () => {
     expect(onError).toHaveBeenCalledWith(new Error('down'))
   })
 
+  it('keeps the approval and the change when the list of users fails', async () => {
+    const onError = vi.fn()
+    const notify = vi.fn()
+    const fail = async () => {
+      throw new Error('no directory')
+    }
+    const approvals = notifyApprovals(new MemoryApprovalStore(), {
+      notify,
+      approvers: fail,
+      onError,
+    })
+    await approvals.create(approval('a1'))
+    expect(await approvals.list('production')).toHaveLength(1)
+    expect(onError).toHaveBeenCalledWith(new Error('no directory'))
+
+    const entry = { environment: 'production', flag: 'f', action: 'schedule.apply' }
+    const store = notifySchedules(
+      { write: async () => ({ ...entry, actor: { id: 'ana' } }) },
+      { notify, recipients: fail, onError },
+    )
+    const write = store.write as (...args: unknown[]) => Promise<unknown>
+    expect(await write('production', {}, {})).toMatchObject(entry)
+    expect(onError).toHaveBeenCalledTimes(2)
+    expect(notify).not.toHaveBeenCalled()
+  })
+
   it('tells the recipients when the scheduler applies a scheduled change', async () => {
     const sent: [string, BenchdogNotification][] = []
     const now = Date.parse('2026-12-03T12:00:00Z')

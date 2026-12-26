@@ -48,7 +48,50 @@ RSpec.describe Dovetail::Rails::RecordNotificationStore do
   end
 end
 
+RSpec.describe Dovetail::Rails::RecordNotificationStore, "with two changes at the same time" do
+  before { Dovetail::Rails::NotificationRecord.delete_all }
+
+  # The statements of the block, without the schema queries.
+  def statements
+    found = []
+    watch = lambda do |*, payload|
+      found << payload[:sql] unless payload[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(watch, "sql.active_record") { yield }
+    found.map { |sql| sql[/\A\w+/].downcase }
+  end
+
+  it "locks each row before it reads the times, so no time is lost" do
+    store = described_class.new
+    times = { "readAt" => nil, "seenAt" => nil, "archivedAt" => nil }
+    2.times { |i| store.add("u1", { "id" => "n#{i}", "attributes" => times }) }
+    locked = []
+    allow_any_instance_of(ActiveRecord::Relation).to receive(:lock).and_wrap_original do |original, *args|
+      locked << Dovetail::Rails::NotificationRecord.connection.open_transactions
+      original.call(*args)
+    end
+    expect(statements { store.update("u1", "n0", "readAt" => "2026-12-03T10:00:00Z") }).to eq(%w[begin select update commit])
+    expect(statements { store.mark_all_read("u1", "2026-12-03T10:00:00Z") }).to eq(%w[begin select update commit])
+    expect(locked).to eq([1, 1])
+  end
+end
+
 RSpec.describe Dovetail::Rails::CacheFeedLog do
+  it "uses the cache a fixed number of times for each append" do
+    cache = ActiveSupport::Cache::MemoryStore.new
+    log = described_class.new(cache, clock: -> { Time.at(0) })
+    log.append("r", [{}])
+    counts = [2, 50].map do |size|
+      calls = 0
+      ActiveSupport::Notifications.subscribed(->(*) { calls += 1 }, /cache_\w+\.active_support/) do
+        log.append("r", Array.new(size) { |i| { "n" => i } })
+      end
+      calls
+    end
+    expect(counts.first).to eq(counts.last)
+    expect(log.since("r", 51)).to eq(Array.new(2) { |i| [52 + i, { "n" => 48 + i }] })
+  end
+
   it "gives cursors in order and the ops after a cursor, also from a second log on the same cache" do
     cache = ActiveSupport::Cache::MemoryStore.new
     one = described_class.new(cache, clock: -> { Time.at(0) })

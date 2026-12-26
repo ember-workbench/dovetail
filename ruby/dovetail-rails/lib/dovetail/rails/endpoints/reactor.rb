@@ -42,29 +42,23 @@ module Dovetail
 
         # Tells the reactor that the connection has bytes to write.
         def flush(connection)
-          run do
-            monitor = connection.monitor
-            monitor.interests = :rw if monitor && !monitor.closed?
-          end
+          run { open_monitor(connection)&.interests = :rw }
         end
 
         # Stops the reads and the writes of the connection, and closes its socket.
         def detach(connection)
-          run do
-            monitor = connection.monitor
-            @selector.deregister(connection.io) if monitor && !monitor.closed?
-            connection.monitor = nil
-            begin
-              connection.io.close
-            rescue IOError, SystemCallError
-              nil
-            end
-          end
+          run { release(connection) }
         end
 
         # Calls the block each `seconds`, on the reactor thread.
         def every(seconds, &block)
           @lock.synchronize { @timers << [seconds, now + seconds, block] }
+          start
+        end
+
+        # Calls the block one time after `seconds`, on the reactor thread.
+        def after(seconds, &block)
+          @lock.synchronize { @timers << [nil, now + seconds, block] }
           start
         end
 
@@ -109,6 +103,23 @@ module Dovetail
           nil
         end
 
+        def open_monitor(connection)
+          monitor = connection.monitor
+          monitor if monitor && !monitor.closed?
+        end
+
+        def release(connection)
+          @selector.deregister(connection.io) if open_monitor(connection)
+          connection.monitor = nil
+          close(connection.io)
+        end
+
+        def close(io)
+          io.close
+        rescue IOError, SystemCallError
+          nil
+        end
+
         def serve(monitor)
           connection = monitor.value
           guard { connection.readable } if monitor.readable?
@@ -116,9 +127,17 @@ module Dovetail
         end
 
         def run_timers
-          at = now
-          due = @lock.synchronize { @timers.select { |timer| timer[1] <= at }.each { |timer| timer[1] = at + timer[0] } }
-          due.each { |timer| guard { timer[2].call } }
+          due_timers(now).each { |timer| guard { timer[2].call } }
+        end
+
+        # The timers that must run at the time `at`. A timer that repeats gets its next time.
+        def due_timers(at)
+          @lock.synchronize do
+            due = @timers.select { |timer| timer[1] <= at }
+            @timers -= due.reject(&:first)
+            due.select(&:first).each { |timer| timer[1] = at + timer[0] }
+            due
+          end
         end
 
         # One bad connection must not stop the thread of each connection.

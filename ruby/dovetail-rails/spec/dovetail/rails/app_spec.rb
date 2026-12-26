@@ -118,6 +118,30 @@ RSpec.describe Dovetail::Rails::App do
       expect(socket.next_close).to eq([1008, "no hello"])
     end
 
+    it "does not wait for a slow authenticate hook on the reactor, and keeps a hello that arrived in time" do
+      configure(hello_timeout_ms: 50) do |config|
+        config.on_warning = ->(_message) {}
+        config.authenticate = lambda do |token|
+          sleep 2.5 if token == "slow"
+          { "id" => token }
+        end
+      end
+      slow = socket
+      quick = socket
+      slow.send(HELLO.merge("token" => "slow"))
+      quick.send(HELLO.merge("token" => "quick"))
+      expect(quick.next_frame).to include("type" => "welcome")
+      # The check for silent sockets ran by now. The reactor must still read the other socket.
+      sleep 1.5
+      asked = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      quick.send("type" => "ping", "id" => "p1")
+      expect(quick.next_frame).to include("type" => "pong")
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - asked).to be < 0.5
+      expect(slow.next_frame).to include("type" => "welcome")
+      slow.send("type" => "ping", "id" => "p2")
+      expect(slow.next_frame).to include("type" => "pong")
+    end
+
     it "pings each socket, and ends a socket that does not answer" do
       configure(ping_ms: 100)
       alive = socket
@@ -143,6 +167,25 @@ RSpec.describe Dovetail::Rails::App do
                                                                "attributes" => { "title" => title } } })
       end
       eventually { Dovetail::Rails.hub.size.zero? }
+    end
+
+    it "closes the socket of a client that ends the connection but does not read" do
+      stub_const("Dovetail::Rails::Endpoints::Connection::LINGER", 0.3)
+      client = socket
+      client.send(HELLO)
+      client.next_frame
+      client.send("type" => "join", "id" => "j", "room" => "note:1")
+      client.next_frame
+      io = Dovetail::Rails.hub.instance_variable_get(:@connections).first.io
+      client.freeze_reads
+      # More than the buffers of the socket, and less than max_buffered_bytes.
+      70.times do |i|
+        Dovetail::Rails.server.publish("note:1", { "data" => { "type" => "note", "id" => i.to_s,
+                                                               "attributes" => { "title" => "t" * 100_000 } } })
+      end
+      client.close
+      eventually { Dovetail::Rails.hub.size.zero? }
+      eventually { io.closed? }
     end
 
     it "answers 426 to a request that is not a WebSocket upgrade" do
@@ -225,6 +268,14 @@ RSpec.describe Dovetail::Rails::App do
       expect(client.next_frame).to include("type" => "welcome")
       20.times { |i| client.post({ "type" => "ping", "id" => "p#{i}" }) }
       expect(Array.new(20) { client.next_frame["ref"] }).to eq(Array.new(20) { |i| "p#{i}" })
+    end
+
+    it "answers a POST with bytes that are not UTF-8 with an error on the stream" do
+      client = stream
+      expect(client.post(HELLO)).to eq(202)
+      client.next_frame
+      expect(client.post("{\"type\":\"ping\",\"id\":\"\xff\"}".b)).to eq(202)
+      expect(client.next_frame).to include("type" => "error", "code" => "invalid-message")
     end
 
     it "answers 202 for a stream that this process does not have: another process can have it" do

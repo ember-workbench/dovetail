@@ -325,6 +325,37 @@ describe('floods and idle connections (S6)', () => {
     expect(d.transport.isOpen).toBe(true)
   })
 
+  it('keeps a connection that sent hello in time, when authenticate is slow', async () => {
+    const clock = new FakeClock()
+    let answer = (_user: { id: string }) => {}
+    const { hub } = setup({
+      clock,
+      limits: { helloTimeoutMs: 5000 },
+      authenticate: () => new Promise(resolve => (answer = resolve)),
+    })
+    const c = await client(hub)
+    const closed = vi.fn()
+    c.transport.onClose(closed)
+    c.send({ type: 'hello', versions: [1], token: 'u1' })
+    await c.quiet()
+    clock.tick(5000)
+    answer({ id: 'u1' })
+    expect(await c.next()).toMatchObject({ type: 'welcome', user: { id: 'u1' } })
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('keeps the rate of a connection when the clock of the host goes back', async () => {
+    let now = 3_600_000
+    const { hub } = setup({
+      clock: { now: () => now, setTimeout, clearTimeout },
+      limits: { maxMessagesPerSecond: 5 },
+    })
+    const c = await joined(hub, 'n')
+    now = 0
+    c.send({ type: 'ping', id: 'p1' })
+    expect(await c.next()).toEqual({ type: 'pong', ref: 'p1' })
+  })
+
   it('closes a connection over maxConnections', async () => {
     const { hub, server } = setup({ limits: { maxConnections: 1 } })
     await client(hub)
@@ -379,6 +410,26 @@ describe('cursors and reset (R11)', () => {
     expect(await a.quiet()).toBe(true)
   })
 
+  it('starts the cursors of a new room after each cursor of this process, also when the clock stops', () => {
+    const { server } = setup()
+    publish(server, 3)
+    expect(server.publish('note:2', note('x').document)).toBe('c4')
+  })
+
+  it('sends the feed after since in messages of maxOps', async () => {
+    const { hub, server } = setup({ limits: { maxOps: 2 } })
+    publish(server, 5)
+    const a = await joined(hub, 'other')
+    a.send({ type: 'join', id: 'j1', room: 'note:1', since: 'c0' })
+    expect(await a.next()).toEqual({ type: 'ack', ref: 'j1', cursor: 'c5' })
+    const feeds = [await a.next(), await a.next(), await a.next()]
+    expect(feeds.map(m => m.type === 'feed' && [m.cursor, m.ops.length])).toEqual([
+      ['c2', 2],
+      ['c4', 2],
+      ['c5', 1],
+    ])
+  })
+
   it('starts the cursors of a room after each cursor of an earlier process', async () => {
     const before = setup({ clock: { now: () => 5, setTimeout, clearTimeout } })
     publish(before.server, 1)
@@ -419,6 +470,38 @@ describe('cursors and reset (R11)', () => {
     expect(server.rooms).toBe(1)
     clock.tick(1)
     expect(server.rooms).toBe(0)
+  })
+})
+
+describe('an onError hook that throws', () => {
+  it('does not stop the frames of the connection or the end of the session', async () => {
+    const rejections = vi.fn()
+    process.on('unhandledRejection', rejections)
+    const ended = vi.fn()
+    const { hub } = setup({
+      authorize: () => {
+        throw new Error('the database is down')
+      },
+      onSessionEnd: info => {
+        ended(info.rooms)
+        throw new Error('the database is down')
+      },
+      onError: () => {
+        throw new Error('the log is down')
+      },
+    })
+    const c = await client(hub)
+    c.send({ type: 'hello', versions: [1], token: 'u1' })
+    await c.next()
+    c.send({ type: 'join', id: 'j', room: 'n' })
+    expect(await c.next()).toMatchObject({ type: 'error', ref: 'j', code: 'internal' })
+    c.send({ type: 'ping', id: 'p' })
+    expect(await c.next()).toEqual({ type: 'pong', ref: 'p' })
+    c.transport.close()
+    await c.quiet()
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(rejections).not.toHaveBeenCalled()
+    process.off('unhandledRejection', rejections)
   })
 })
 
@@ -589,6 +672,17 @@ describe('docs', () => {
     expect(onError).toHaveBeenCalledWith(new Error('bad update'))
   })
 
+  it('refuses each doc sync for a room that is not joined', async () => {
+    const { hub, server } = setup()
+    await server.writeDoc('secret', 'body', new Uint8Array([1]))
+    const c = await joined(hub, 'note:1')
+    c.send({ type: 'doc-sync', room: 'secret', doc: 'body', step: 1, stateVector: '' })
+    expect(await c.next()).toMatchObject({ type: 'error', code: 'not-joined' })
+    c.send({ type: 'doc-sync', room: 'secret', doc: 'body', step: 2, update: 'AAEC' })
+    expect(await c.next()).toMatchObject({ type: 'error', code: 'not-joined' })
+    expect(await c.quiet()).toBe(true)
+  })
+
   it('refuses a doc update for a room that is not joined', async () => {
     const { hub } = setup()
     const a = await joined(hub, 'note:1')
@@ -623,6 +717,34 @@ describe('awareness identity (S9)', () => {
     expect(await a.next()).toMatchObject({ type: 'error', code: 'forbidden' })
     a.send({ type: 'awareness', room: 'note:1', state: { typing: true } })
     expect(await b.next()).toMatchObject({ state: { typing: true, by: 'u1' } })
+  })
+})
+
+describe('authorizeAwareness answers', () => {
+  it('relays no state of a connection that closed while the hook was in work', async () => {
+    let answer = (_state: { typing: boolean }) => {}
+    const { hub } = setup({
+      authorizeAwareness: () => new Promise(resolve => (answer = resolve)),
+    })
+    const a = await joined(hub, 'n')
+    const b = await joined(hub, 'n')
+    a.send({ type: 'awareness', room: 'n', state: { typing: true } })
+    expect(await a.quiet()).toBe(true)
+    a.transport.close()
+    await a.quiet()
+    answer({ typing: true })
+    expect(await b.quiet()).toBe(true)
+  })
+
+  it('refuses each answer that is not an object', async () => {
+    for (const answer of [undefined, true, 'state']) {
+      const { hub } = setup({ authorizeAwareness: () => answer as never })
+      const a = await joined(hub, 'n')
+      const b = await joined(hub, 'n')
+      a.send({ type: 'awareness', room: 'n', state: { typing: true } })
+      expect(await a.next()).toMatchObject({ type: 'error', code: 'forbidden' })
+      expect(await b.quiet()).toBe(true)
+    }
   })
 })
 
@@ -773,6 +895,20 @@ describe('notifications', () => {
     expect(await tab.next()).toMatchObject({
       document: { data: { attributes: { readAt: '2026-12-03T11:00:00.000Z', archivedAt } } },
     })
+  })
+
+  it('rejects each write to a per-user room that is not one notification with 422', async () => {
+    const { hub } = setup()
+    const tab = await joined(hub, 'user:u2', 'u2')
+    const n = { type: 'notification', id: 'n1' }
+    for (const data of [null, [], [n], { type: 'note', id: '1' }]) {
+      const op = { op: 'upsert' as const, document: { data } }
+      tab.send({ type: 'write', id: 'w1', room: 'user:u2', op })
+      expect(await tab.next()).toMatchObject({ type: 'reject', ref: 'w1', status: 422 })
+    }
+    const op = { op: 'delete' as const, ref: n }
+    tab.send({ type: 'write', id: 'w1', room: 'user:u2', op })
+    expect(await tab.next()).toMatchObject({ type: 'reject', ref: 'w1', status: 422 })
   })
 
   it('rejects a write to an unknown notification with 404', async () => {

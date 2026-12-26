@@ -45,6 +45,14 @@ module('Unit | linkHeadings', function () {
     assert.deepEqual(scrolled, ['more'])
   })
 
+  test('reads the hash as percent-encoded text, or as it is when it is not', function (assert) {
+    const element = document.createElement('article')
+    element.innerHTML = '<h2 id="über">Über</h2><h2 id="100%">All</h2>'
+    assert.true(linkHeadings(element, '#%C3%BCber'))
+    assert.true(linkHeadings(element, '#100%'))
+    assert.false(linkHeadings(element, '#50%'))
+  })
+
   test('ignores a hash that names nothing, and running twice adds one link', async function (assert) {
     const element = prose()
     assert.false(linkHeadings(element, '#nothing'), 'not there (yet)')

@@ -78,7 +78,8 @@ export function transitionLog(
       }
     }
     if (added.length === 0) return
-    entries = [...entries, ...added].slice(-limit)
+    // `slice(-0)` would keep each entry.
+    entries = limit > 0 ? [...entries, ...added].slice(-limit) : []
     for (const listener of [...listeners]) listener()
   })
   return {

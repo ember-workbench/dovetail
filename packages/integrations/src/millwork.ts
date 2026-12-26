@@ -12,6 +12,7 @@ import type {
   StoreOp,
 } from '@dovetail-ts/protocol'
 import type { AnyCodec, Tracked } from '@millwork-ts/core'
+import { resourcesOf } from './resources'
 
 /** The `codec` option of `storeSink` of `@dovetail-ts/warp-drive`. */
 export type DocumentCodec = (document: JsonApiDocument) => JsonApiDocument
@@ -57,8 +58,7 @@ export function millworkCodec(map: CodecMap): DocumentCodec {
 /** The records that an op changes. */
 function refsOf(op: StoreOp): ResourceIdentifier[] {
   if (op.op === 'delete') return [op.ref]
-  const data = op.document.data
-  return [...(Array.isArray(data) ? data : data ? [data] : []), ...(op.document.included ?? [])]
+  return [...resourcesOf(op.document), ...(op.document.included ?? [])]
 }
 
 /**

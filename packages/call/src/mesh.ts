@@ -10,6 +10,7 @@ import type {
   MediaTrackLike,
   PeerConnectionFactory,
   Roster,
+  RosterEntry,
   Signaling,
   StreamFactory,
   TrackKind,
@@ -78,18 +79,27 @@ export interface MeshTransportOptions {
 interface Entry {
   link: PeerLink
   session: string
+  /** The last session of the peer that the roster showed, or the first session. */
+  shown: string
   /** The timer of the removal of a peer that is not in the roster. */
   leaving: unknown
+  /** The last description for the peer and the candidates after it, to send them again. */
+  sent: JsonObject[]
 }
 
 const browserPeerConnection: PeerConnectionFactory = config => new RTCPeerConnection(config)
 const browserStream: StreamFactory = () => new MediaStream()
+
+/** The states that take the signals of the other peers. */
+const IN_CALL: readonly TransportState[] = ['joining', 'joined', 'full']
 
 /** A call transport with one peer connection to each other peer. */
 export class MeshTransport implements CallTransport {
   readonly maxPeers: number
   #state: TransportState = 'idle'
   #error: string | undefined
+  /** True when the signal path worked at the last update. */
+  #ready = false
   readonly #options: MeshTransportOptions
   readonly #clock: Timers
   readonly #links = new Map<string, Entry>()
@@ -175,6 +185,9 @@ export class MeshTransport implements CallTransport {
   #update(): void {
     if (this.#state === 'idle' || this.#state === 'left') return
     const { signaling, roster } = this.#options
+    // The signals can go again after a time when they did not arrive.
+    const back = signaling.ready && !this.#ready
+    this.#ready = signaling.ready
     if (signaling.unavailable !== undefined) {
       this.#state = 'unavailable'
       this.#error = signaling.unavailable
@@ -182,25 +195,61 @@ export class MeshTransport implements CallTransport {
       return
     }
     const entries = roster.entries
-    this.#state =
-      entries.length + 1 > this.maxPeers ? 'full' : signaling.ready ? 'joined' : 'joining'
-    this.#syncPresent(entries, signaling.ready)
+    const opened = this.#fill(entries.length + 1) || back
     this.#scheduleLeaves(new Set(entries.map(entry => entry.peer)))
+    this.#syncPresent(entries, signaling.ready, opened)
     this.#emit()
   }
 
-  /** Updates the links of the peers in the roster, and makes a link for a new peer. */
-  #syncPresent(entries: readonly { peer: string; session: string }[], ready: boolean): void {
+  /**
+   * Updates the links of the peers in the roster, and makes a link for a new peer. `opened` is
+   * true when the signals can go again after a time when they could not.
+   */
+  #syncPresent(entries: readonly RosterEntry[], ready: boolean, opened: boolean): void {
     for (const entry of entries) {
       const found = this.#links.get(entry.peer)
-      if (found) {
-        found.session = entry.session
-        this.#clock.clearTimeout(found.leaving)
-        found.leaving = undefined
-      } else if (ready) {
-        this.#add(entry.peer, entry.session)
-      }
+      if (found) this.#syncFound(found, entry.session, opened)
+      else if (ready) this.#addPresent(entry)
     }
+  }
+
+  /** Keeps the link of a peer in the roster, and sends the signals that it can have missed. */
+  #syncFound(found: Entry, session: string, opened: boolean): void {
+    const moved = found.shown !== session
+    found.session = found.shown = session
+    this.#clock.clearTimeout(found.leaving)
+    found.leaving = undefined
+    if (opened || moved) this.#sendAgain(found)
+  }
+
+  /** Makes the link of a new peer. In a full mesh, it takes the place of a peer that left. */
+  #addPresent({ peer, session }: RosterEntry): void {
+    if (this.#links.size + 1 >= this.maxPeers) {
+      const gone = [...this.#links].find(([, entry]) => entry.leaving !== undefined)
+      if (gone) this.#remove(gone[0])
+    }
+    this.#add(peer, session)
+  }
+
+  /**
+   * Sends the open offer again, with its candidates. With no open offer, only the candidates go
+   * again: the peer sends its own offer again when it did not get the answer.
+   */
+  #sendAgain({ link, session, sent }: Entry): void {
+    const offers = link.connection.signalingState === 'have-local-offer'
+    if (!offers && link.state === 'connected') return
+    for (const message of sent) if (offers || !message['description']) this.#post(session, message)
+  }
+
+  /**
+   * Sets the state for a call of `people`. True when the mesh is no longer full: a full mesh did
+   * not take each offer of this client.
+   */
+  #fill(people: number): boolean {
+    const wasFull = this.#state === 'full'
+    const path = this.ready ? 'joined' : 'joining'
+    this.#state = people > this.maxPeers ? 'full' : path
+    return wasFull && this.#state === 'joined'
   }
 
   /** Starts the leave timer of each link whose peer is not in the roster. */
@@ -216,14 +265,20 @@ export class MeshTransport implements CallTransport {
 
   /** A signal of another peer. It can come before the roster shows the peer. */
   #signal(from: string, data: JsonObject): void {
-    if (this.#state !== 'joining' && this.#state !== 'joined' && this.#state !== 'full') return
-    const { call, from: peer, to } = data
-    if (call !== this.#options.call || to !== this.#options.peer || typeof peer !== 'string') return
-    if (peer === '' || peer === this.#options.peer) return
+    if (!IN_CALL.includes(this.#state)) return
+    const peer = this.#sender(data)
+    if (peer === undefined) return
     let entry = this.#links.get(peer)
     if (entry) entry.session = from
     else entry = this.#add(peer, from)
     void entry?.link.receive(data)
+  }
+
+  /** The peer that sent a signal to this client in this call, or undefined for another signal. */
+  #sender({ call, from, to }: JsonObject): string | undefined {
+    const { call: own, peer } = this.#options
+    if (call !== own || to !== peer) return undefined
+    return typeof from === 'string' && from !== '' && from !== peer ? from : undefined
   }
 
   #add(peer: string, session: string): Entry | undefined {
@@ -241,18 +296,27 @@ export class MeshTransport implements CallTransport {
       onChange: () => this.#emit(),
       ...(this.#options.onError ? { onError: this.#options.onError } : {}),
     })
-    const entry: Entry = { link, session, leaving: undefined }
+    const entry: Entry = { link, session, shown: session, leaving: undefined, sent: [] }
     this.#links.set(peer, entry)
     for (const [kind, { track, stream }] of this.#local) entry.link.publish(kind, track, stream)
     return entry
   }
 
   #send(remote: string, message: JsonObject): void {
-    const { signaling, call, peer } = this.#options
+    const { call, peer } = this.#options
     const entry = this.#links.get(remote)
-    if (!entry || !signaling.ready) return
+    if (!entry) return
+    const signal = { ...message, call, from: peer, to: remote }
+    if (message['description']) entry.sent = []
+    entry.sent.push(signal)
+    this.#post(entry.session, signal)
+  }
+
+  #post(session: string, signal: JsonObject): void {
+    const { signaling } = this.#options
+    if (!signaling.ready) return
     try {
-      signaling.send(entry.session, { ...message, call, from: peer, to: remote })
+      signaling.send(session, signal)
     } catch (error) {
       ;(this.#options.onError ?? console.error)(error)
     }

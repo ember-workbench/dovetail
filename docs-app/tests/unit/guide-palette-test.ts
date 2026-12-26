@@ -52,4 +52,23 @@ module('Unit | guide palette', function () {
       '/concepts/flags.md#setup-2',
     ])
   })
+
+  test('a heading keeps the underscores of a name, as its anchor does', function (assert) {
+    const [, entry] = entriesOf(
+      'servers/rails.md',
+      '# Rails\n## `broadcasts_dovetail`\nSet `DOVETAIL_SECRET` in _each_ __process__.',
+    )
+    assert.deepEqual(entry, {
+      id: '/servers/rails.md#broadcasts_dovetail',
+      title: 'broadcasts_dovetail',
+      page: 'Rails',
+      text: 'Set DOVETAIL_SECRET in each process.',
+    })
+  })
+
+  test('the text before the first heading and a page with no heading give no entry', function (assert) {
+    assert.deepEqual(entriesOf('a.md', 'Only text.'), [])
+    const entries = entriesOf('a.md', 'Before.\n# A\nAfter.\n#### Small\n```')
+    assert.deepEqual(entries, [{ id: '/a.md', title: 'A', page: 'A', text: 'After. #### Small' }])
+  })
 })

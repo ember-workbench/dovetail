@@ -4,6 +4,7 @@ import type { StoreSink } from '@dovetail-ts/core'
 import type {
   JsonApiDocument,
   JsonObject,
+  JsonValue,
   Relationship,
   Resource,
   ResourceIdentifier,
@@ -48,21 +49,25 @@ function isResource(value: unknown): value is Resource {
   return typeof type === 'string' && typeof id === 'string'
 }
 
+const isObject = (value: JsonValue | undefined): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** One link, in the form that WarpDrive takes. `undefined` for a value that is not a link. */
+function toLink(link: JsonValue | undefined): Links['self'] | undefined {
+  if (typeof link === 'string') return link
+  if (!isObject(link)) return undefined
+  const { href, meta } = link
+  if (typeof href !== 'string') return undefined
+  return isObject(meta) ? { href, meta } : { href }
+}
+
 /** The `related` and `self` links, in the form that WarpDrive takes. Other links are dropped. */
 function toLinks(links: JsonObject | undefined): Links | undefined {
   if (!links) return undefined
   const result: Links = {}
   for (const name of ['related', 'self'] as const) {
-    const link = links[name]
-    if (typeof link === 'string') result[name] = link
-    else if (typeof link === 'object' && link !== null && !Array.isArray(link)) {
-      const { href, meta } = link
-      if (typeof href !== 'string') continue
-      result[name] =
-        typeof meta === 'object' && meta !== null && !Array.isArray(meta)
-          ? { href, meta }
-          : { href }
-    }
+    const link = toLink(links[name])
+    if (link !== undefined) result[name] = link
   }
   return result
 }

@@ -89,9 +89,13 @@ class CacheFeedLog:
         start = max(seq, base) + 1
         if upto - start + 1 > self._history:
             return None
-        if start > upto:
+        return self._entries(room, range(start, upto + 1))
+
+    def _entries(self, room: str, seqs: range) -> list[tuple[int, dict[str, Any]]] | None:
+        """The entries of ``seqs``, or None when one of them is not in the cache."""
+        if not seqs:
             return []
-        keys = {self.key(room, at): at for at in range(start, upto + 1)}
+        keys = {self.key(room, at): at for at in seqs}
         found = self._cache.get_many(list(keys))
         if len(found) < len(keys):
             return None
