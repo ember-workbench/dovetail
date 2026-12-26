@@ -4,7 +4,7 @@ The client core of Dovetail: the connection, the optimistic ledger, the offline 
 sync of CRDT documents and presence. It has no framework code. The Ember addon wraps the
 `state` and the events of each class to make them reactive.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Connection
 

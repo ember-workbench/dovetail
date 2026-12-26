@@ -3,7 +3,7 @@
 Dovetail for Ember: the `dovetail` service, the live objects of a room, and the Joinery-based
 presence and status components.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Configure the service
 

@@ -11,7 +11,7 @@ Real-time and offline sync for Ember. Dovetail is a tool of
 - Presence and status components (avatars, live cursors, typing, the connection badge) use
   [Joinery](https://ember-workbench.dev/ember-joinery/).
 - One notification stream feeds toasts, an inbox and activity feeds.
-- WebRTC calls of up to 4 people (`@dovetail-ts/call`, not released yet) send their signals on
+- WebRTC calls of up to 4 people (`@dovetail-ts/call`) send their signals on
   the Dovetail connection. Only the Node server carries signals now.
 - A Node server, a Rails gem, a Django package and a FastAPI package speak one wire protocol
   and pass one conformance suite.
@@ -108,7 +108,7 @@ import { Editor } from '@dovetail-ts/ember/editor'
 | `@dovetail-ts/ember`              | The `dovetail` service, the editor and the presence and status components.        |
 | `@dovetail-ts/notifications`      | The notification stream, the inbox, activity feeds and the toast bridge.          |
 | `@dovetail-ts/tiptap`             | Collaboration, cursors, per-user undo, history and comments for Tiptap 3.         |
-| `@dovetail-ts/call`               | WebRTC mesh calls of up to 4 people, with no UI. Not released yet.                |
+| `@dovetail-ts/call`               | WebRTC mesh calls of up to 4 people, with no UI.                                  |
 | `@dovetail-ts/crdt`               | The `DocEngine` and `DocStorage` interfaces.                                      |
 | `@dovetail-ts/crdt-yjs`           | The Yjs engine. This is the reference engine.                                     |
 | `@dovetail-ts/crdt-loro`          | The Loro engine.                                                                  |
@@ -121,7 +121,7 @@ import { Editor } from '@dovetail-ts/ember/editor'
 | `@dovetail-ts/liveblocks`         | The Liveblocks adapter: doc sync, presence and the store feed.                    |
 | `@dovetail-ts/partykit`           | The PartyKit and PartyServer adapter: doc sync, presence and the store feed.      |
 | `@dovetail-ts/supabase`           | The Supabase Realtime adapter: the store feed and presence.                       |
-| `@dovetail-ts/neon`               | Not on npm in 1.0. The Neon Realtime store feed comes in 1.1.                     |
+| `@dovetail-ts/neon`               | Not on npm yet. The Neon Realtime store feed.                                     |
 | `@dovetail-ts/server`             | The Node server: rooms, relay, presence, the store feed and the auth hooks.       |
 | `@dovetail-ts/conformance`        | The protocol conformance suite. It runs against any Dovetail server URL.          |
 | `@dovetail-ts/integrations`       | Switchyard, Millwork, Benchdog and Lattice bindings (subpath exports).            |

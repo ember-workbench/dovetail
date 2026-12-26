@@ -3,7 +3,7 @@
 The SSE transport. The server frames arrive on one event stream (read with `parseSse` and
 `readText` of `@ember-marquetry/sse`). Each client frame goes in its own POST, in order.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ```ts
 import { SseTransport } from '@dovetail-ts/transport-sse'

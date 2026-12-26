@@ -3,7 +3,7 @@
 The Node server: rooms, relay, presence, the store feed, notifications and the auth hooks. On
 Hono, ws and Socket.IO. It passes `@dovetail-ts/conformance` over WebSocket, SSE and Socket.IO.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ```ts
 import { createDovetailServer, listen } from '@dovetail-ts/server'

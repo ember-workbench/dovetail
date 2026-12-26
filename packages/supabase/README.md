@@ -2,7 +2,7 @@
 
 The Supabase Realtime adapter: the store feed and presence.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 | Kind        | Supported | How                                                    |
 | ----------- | --------- | ------------------------------------------------------ |

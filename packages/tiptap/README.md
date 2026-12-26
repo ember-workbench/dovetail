@@ -3,7 +3,7 @@
 Collaboration, remote carets, per-user undo, version history, comment threads and activity
 events for Tiptap 3. It works on a `DocEngine` of Dovetail that has a binding.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Add it to an editor
 

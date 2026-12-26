@@ -4,7 +4,7 @@ Bindings between Dovetail and the other Workbench libraries: Switchyard, Millwor
 Lattice. Each library has its own entry point. Each library is an optional peer dependency, so
 install only the libraries that you use.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 | Entry                                  | Library                                    |
 | -------------------------------------- | ------------------------------------------ |

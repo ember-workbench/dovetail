@@ -17,9 +17,9 @@ inbox, and `@dovetail-ts/tiptap` with an engine (`@dovetail-ts/crdt-yjs`,
 and `dovetail-django` (Django: WebSocket, SSE and Socket.IO), and `dovetail-fastapi` (FastAPI:
 the same server as a middleware, and a relay for an app on a WSGI server). The hosted
 adapters are `@dovetail-ts/hocuspocus`, `@dovetail-ts/liveblocks`, `@dovetail-ts/partykit`,
-and `@dovetail-ts/supabase`. A Neon adapter comes in 1.1; it is not on npm in 1.0.
+and `@dovetail-ts/supabase`. A Neon adapter is not on npm yet.
 
-Calls: `@dovetail-ts/call` (not released yet) makes a mesh call of up to 4 people with
+Calls: `@dovetail-ts/call` makes a mesh call of up to 4 people with
 `meshCall({ connection, presence, room })`. It has no UI. Only the Node server carries the
 `signal` frame (protocol version 2), and only when the host gives `signals` to
 `createDovetailServer`. The Rails gem, the Django server and the hosted adapters do not carry
