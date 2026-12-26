@@ -4,7 +4,7 @@ The call core of Dovetail (ADR 0033): WebRTC peer connections with the "perfect 
 pattern, a Switchyard statechart for one call, the tracks (audio, video and screen) and the mesh
 transport for up to 4 people. It has no UI, no media server and no default STUN or TURN server.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Start a call
 

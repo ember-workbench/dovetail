@@ -2,7 +2,7 @@
 
 The Automerge `DocEngine` of Dovetail, on `@automerge/automerge`.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Use it
 

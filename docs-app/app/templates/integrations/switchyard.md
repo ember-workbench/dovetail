@@ -9,7 +9,7 @@ time.
 | `@dovetail-ts/integrations/switchyard` | `@switchyard-ts/core`                      |
 | `@dovetail-ts/integrations/millwork`   | `@millwork-ts/core`                        |
 | `@dovetail-ts/integrations/benchdog`   | `@benchdog-ts/client`, `@benchdog-ts/core` |
-| `@dovetail-ts/integrations/lattice`    | `@ember-lattice/*` (not on npm yet)        |
+| `@dovetail-ts/integrations/lattice`    | `@ember-lattice/*`                         |
 
 ## The connection statechart
 

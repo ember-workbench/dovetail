@@ -2,7 +2,7 @@
 
 The Rails ActionCable transport. It talks to `Dovetail::Channel` of the `dovetail-rails` gem.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ```ts
 import { CableTransport } from '@dovetail-ts/transport-cable'

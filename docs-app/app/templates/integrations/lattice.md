@@ -3,7 +3,7 @@
 `@dovetail-ts/integrations/lattice` connects Dovetail to Lattice: live rows, rows on a shared map
 of a document, presence on cells, and a transport bridge for the Lattice collab layer.
 
-Lattice (`@ember-lattice/*`) is not on npm yet. The entry types against local interfaces, and the
+Install Lattice (`@ember-lattice/*`) from npm. The entry types against local interfaces, and the
 Lattice classes fit them.
 
 ## Live rows

@@ -2,7 +2,7 @@
 
 The WebSocket transport. It implements the `Transport` interface of `@dovetail-ts/protocol`.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ```ts
 import { WebSocketTransport } from '@dovetail-ts/transport-ws'

@@ -6,8 +6,8 @@ browser, or through your TURN server. The Dovetail server carries only the `sign
 start each connection: the offers, the answers and the ICE candidates. It does not store them,
 and it does not see the media.
 
-The package has no UI, no media server and no default STUN or TURN server. It is not released
-yet. Read ADR 0033 for the decisions.
+The package has no UI, no media server and no default STUN or TURN server. Read ADR 0033
+for the decisions.
 
 ## Turn on signals
 

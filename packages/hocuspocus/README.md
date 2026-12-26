@@ -2,7 +2,7 @@
 
 The Hocuspocus adapter: doc sync and presence for a Yjs document.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 | Kind        | Supported |
 | ----------- | --------- |

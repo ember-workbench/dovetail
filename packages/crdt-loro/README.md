@@ -2,7 +2,7 @@
 
 The Loro `DocEngine` of Dovetail, on `loro-crdt`.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Use it
 

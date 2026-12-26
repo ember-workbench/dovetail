@@ -131,10 +131,10 @@ const stopPresence = supabasePresence(supabase, handle.awareness, { channel: 'ro
 - The feed does not write. Write with the Supabase client, and the feed brings the change back.
 - Turn on the Realtime publication of each table. Row level security applies to the changes.
 
-## Neon waits for 1.1
+## Neon is not released yet
 
 Neon Realtime is in beta, and its transport protocol is not stable yet. So `@dovetail-ts/neon`
-is not on npm in 1.0: the package stays private in the repository. In 1.1, it will push the
+is not on npm: the package stays private in the repository. When it is released, it will push the
 changes of a Neon live query into a `StoreSink`, with the row mapper of the Supabase adapter.
 Until then, use Supabase, the Dovetail server or the Rails gem for a store feed.
 

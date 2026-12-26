@@ -4,7 +4,7 @@ A development panel for Dovetail. It shows the connection state and its transiti
 the write queue, the dead letters, the ledger errors, the presence peers and the sync state of
 each document. It uses Joinery components.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 ## Use the panel
 

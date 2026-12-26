@@ -2,7 +2,7 @@
 
 The Liveblocks adapter: doc sync, presence and the store feed.
 
-Part of [Dovetail](https://ember-workbench.dev/dovetail/). Not released yet.
+Part of [Dovetail](https://ember-workbench.dev/dovetail/).
 
 | Kind        | Supported | How                                                        |
 | ----------- | --------- | ---------------------------------------------------------- |

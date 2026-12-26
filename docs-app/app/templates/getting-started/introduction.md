@@ -28,7 +28,7 @@ Dovetail is the Ember Workbench tool for real-time and offline sync.
 | `@dovetail-ts/notifications` | The inbox model, the inbox components, toasts and activity feeds.        |
 | `@dovetail-ts/tiptap`        | Co-edit, carets, undo, versions and comment threads for Tiptap 3.        |
 | `@dovetail-ts/crdt-*`        | The CRDT engines: `crdt-yjs`, `crdt-loro` and `crdt-automerge`.          |
-| `@dovetail-ts/call`          | WebRTC calls of up to 4 people (a mesh), with no UI. Not released.       |
+| `@dovetail-ts/call`          | WebRTC calls of up to 4 people (a mesh), with no UI.                     |
 | `@dovetail-ts/transport-*`   | The transports: WebSocket, SSE and ActionCable.                          |
 | `@dovetail-ts/server`        | The Node server, on Hono and `ws`.                                       |
 | `dovetail-rails`             | The Rails gem: an ActionCable channel and model macros.                  |
@@ -48,4 +48,5 @@ Dovetail is the Ember Workbench tool for real-time and offline sync.
 
 ## Status
 
-Dovetail is not released yet. This guide shows the API of the 1.0 packages.
+Dovetail is released: version 2 of the npm packages is on npm, the Rails gem is on RubyGems, and
+the Python packages are on PyPI.
