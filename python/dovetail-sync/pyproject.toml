@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dovetail-sync"
-version = "2.0.1"
+version = "2.5.0"
 description = "The Python server of Dovetail: the protocol, rooms, the store feed, the doc relay, awareness and notifications, as an ASGI app with WebSocket, SSE and Socket.IO."
 readme = "README.md"
 license = "MIT"

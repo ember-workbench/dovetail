@@ -126,7 +126,7 @@ wheels = [
 
 [[package]]
 name = "dovetail-django"
-version = "2.0.1"
+version = "2.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "django", version = "5.2.20", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -169,7 +169,7 @@ dev = [
 
 [[package]]
 name = "dovetail-fastapi"
-version = "2.0.1"
+version = "2.5.0"
 source = { editable = "../dovetail-fastapi" }
 dependencies = [
     { name = "dovetail-sync", extra = ["socketio"] },
@@ -199,7 +199,7 @@ dev = [
 
 [[package]]
 name = "dovetail-sync"
-version = "2.0.1"
+version = "2.5.0"
 source = { editable = "../dovetail-sync" }
 
 [package.optional-dependencies]
