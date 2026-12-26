@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <script>
       if (location.hostname === 'joegaudet.com')
@@ -34,383 +34,692 @@
       content="Dovetail: real-time and offline sync for Ember. Two editors of one note, side by side."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#083344" />
-    <!-- The remembered light or dark choice, else the system setting, before the page draws. -->
-    <script>
-      try {
-        const saved = localStorage.getItem('dovetail-site-scheme')
-        const dark = saved
-          ? saved === 'dark'
-          : window.matchMedia('(prefers-color-scheme: dark)').matches
-        document.documentElement.classList.toggle('dark', dark)
-      } catch {
-        if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-          document.documentElement.classList.add('dark')
-        }
-      }
-    </script>
+    <meta name="theme-color" content="#1b1c1e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- The font loads after the first paint; the system font shows until then. -->
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..500&family=Mona+Sans:wght@400..700&display=swap"
       media="print"
       onload="this.media = 'all'"
     />
-    <!-- site.css first: it puts its layer below the layer of Joinery. -->
-    <link rel="stylesheet" href="site.css" />
-    <!-- The CSS of Joinery, as an app imports it (`pnpm site:css` copies it in). -->
-    <link rel="stylesheet" href="joinery/tokens.css" />
-    <link rel="stylesheet" href="joinery/joinery.css" />
+    <link rel="stylesheet" href="workbench-landing.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
     <link rel="stylesheet" href="workbench-footer.css" />
     <link rel="stylesheet" href="workbench-works-on.css" />
+    <!-- Last: it gives the "Works on" rack the look of this page. -->
+    <link rel="stylesheet" href="site.css" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <nav class="site-nav" aria-label="Site">
-      <div class="container">
-        <a href="./" class="brand"
-          ><img src="logo.svg" alt="" width="28" height="28" /><span>Dovetail</span></a
-        >
-        <ul>
-          <li class="wide-only roomy-only"><a href="#sync">Sync</a></li>
-          <li class="wide-only roomy-only"><a href="#co-edit">Co-edit</a></li>
-          <li class="wide-only roomy-only"><a href="#notifications">Notifications</a></li>
-          <li class="wide-only roomy-only"><a href="#calls">Calls</a></li>
-          <li class="wide-only"><a href="#install">Install</a></li>
-          <li><a href="guide/">Guide</a></li>
-          <li><a href="stories/">Stories</a></li>
-          <li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
-          <li>
-            <button
-              type="button"
-              class="jn-button group/button jn-button-variant-ghost jn-button-size-icon-sm mode-toggle"
-              data-slot="button"
-              data-variant="ghost"
-              data-size="icon-sm"
-              aria-label="Dark mode"
-              aria-pressed="false"
-              data-site-scheme-toggle
-            >
-              <svg
-                class="when-light"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-              <svg
-                class="when-dark"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="4" />
-                <path
-                  d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
-                />
-              </svg>
-            </button>
-          </li>
-        </ul>
-      </div>
-    </nav>
+    <!-- workbench-header: written by scripts/workbench-footer/footer.mjs; do not edit -->
+    <!-- prettier-ignore -->
+    <header class="wb-header">
+<div class="wb-bar">
+<a class="wb-home" href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="26" height="26"><span>Ember Workbench</span></a>
+<a class="wb-tool" href="./"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="26" height="26">Dovetail</a>
+<nav class="wb-nav" aria-label="Site">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
+</ul>
+</nav>
+<a class="wb-search" data-workbench-search="header" href="https://ember-workbench.dev/?q=" aria-label="Search this site and the Workbench"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
+<details class="wb-menu">
+<summary>Menu</summary>
+<nav aria-label="Site menu">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
+</ul>
+</nav>
+</details>
+</div>
+</header>
+    <!-- /workbench-header -->
 
-    <header class="hero-band">
-      <div class="container hero">
-        <div class="hero-copy dark">
-          <p class="eyebrow">
-            Real-time and offline sync for Ember
-            <span
-              class="jn-badge group/badge jn-badge-variant-outline"
-              data-slot="badge"
-              data-variant="outline"
-              >Preview</span
-            >
-          </p>
-          <h1>Every tab, every user, <span class="accent-text">in one joint.</span></h1>
-          <p class="hero-sub">
+    <div class="wb-page" style="--a: #0fa3bd; --at: #7bccdb">
+      <header class="px top" id="top">
+        <h1>Every tab, every user, in one joint</h1>
+        <div>
+          <p class="s2">
             Dovetail pushes server changes into the WarpDrive store, applies optimistic writes,
             queues writes when the client is offline, and gives live co-edit in Tiptap through
             CRDTs, with presence and notifications.
           </p>
-          <div class="hero-actions">
-            <a
-              href="guide/"
-              class="jn-button group/button jn-button-variant-default jn-button-size-lg"
-              data-slot="button"
-              data-variant="default"
-              data-size="lg"
-              >Read the guide</a
-            >
-            <a
-              href="stories/"
-              class="jn-button group/button jn-button-variant-outline jn-button-size-lg"
-              data-slot="button"
-              data-variant="outline"
-              data-size="lg"
-              >See the stories</a
-            >
-            <a
-              href="https://github.com/ember-workbench/dovetail"
-              class="jn-button group/button jn-button-variant-ghost jn-button-size-lg"
-              data-slot="button"
-              data-variant="ghost"
-              data-size="lg"
-              ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-                <path
-                  fill="currentColor"
-                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-                /></svg
-              >GitHub</a
-            >
+          <div class="acts">
+            <a class="b1" href="guide/">Read the guide</a
+            ><a class="b2" href="stories/">See the stories</a>
           </div>
-          <p class="install">
-            <span class="prompt" aria-hidden="true">$</span><code>pnpm add @dovetail-ts/ember</code>
-          </p>
-          <p class="install">
-            <span class="prompt" aria-hidden="true">$</span
-            ><code>npx @dovetail-ts/cli add editor</code>
-          </p>
-          <p class="install-note">
-            Install the package, or copy the source of a component into your app and own it.
-          </p>
         </div>
-        <div>
-          <h2 class="sr-only">The live demo</h2>
+      </header>
+      <div
+        class="stage"
+        role="img"
+        aria-label="An example app that uses Dovetail. Each tag names a part."
+      >
+        <div class="in14">
+          <div
+            class="fg"
+            style="
+              height: 500px;
+              --f0: #1b1c1e;
+              --f1: #232427;
+              --f2: #2a2b2f;
+              --f3: #34363b;
+              --fl: rgba(255, 255, 255, 0.09);
+              --fl2: rgba(255, 255, 255, 0.15);
+              --ft: #ededee;
+              --fs: #b5b7bc;
+              --fm: #a0a3a9;
+              --fi: #ededee;
+              --fit: #1b1c1e;
+              --dot: rgba(255, 255, 255, 0.13);
+              --ok: #7bcf9d;
+              --wa: #e6b962;
+              --no: #f49a8b;
+              --in: #8fb7f0;
+              --vi: #c2a8f2;
+              --hk: #cf9bee;
+              --hs: #7bcf9d;
+              --hf: #8fb7f0;
+              --hn: #e6b962;
+              --hc: #9da0a6;
+              --rd: #33363b;
+              --rd2: #454950;
+              --mapb: #26282b;
+              --wat: #1d2f3a;
+              --prk: #26392e;
+              --a: #0fa3bd;
+              --at: #7bccdb;
+            "
+          >
+            <div class="a f0" style="inset: 0"></div>
+            <div
+              class="a bx"
+              style="
+                left: 28px;
+                top: 34px;
+                width: 478px;
+                height: 432px;
+                overflow: hidden;
+                box-shadow:
+                  inset 0 0 0 1px var(--fl2),
+                  0 24px 60px -24px rgba(0, 0, 0, 0.5);
+              "
+            >
+              <div class="r sb lb" style="height: 52px; padding: 0 18px; gap: 14px">
+                <h4 style="font-size: 15px; letter-spacing: -0.012em; white-space: nowrap">
+                  Mina’s laptop
+                </h4>
+                <span class="r" style="gap: 8px"
+                  ><span class="r ok" style="gap: 7px; font-size: 13.5px"
+                    ><span class="d"></span>Online</span
+                  ></span
+                >
+              </div>
+              <div style="padding: 18px">
+                <div class="r sb">
+                  <h4 style="font-size: 19px">Oak dining table</h4>
+                  <span class="r"
+                    ><span
+                      style="
+                        flex: none;
+                        display: grid;
+                        place-items: center;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 50%;
+                        background: #a8553a;
+                        color: #fff;
+                        font-size: 10px;
+                        font-weight: 600;
+                        box-shadow: 0 0 0 2px var(--f1);
+                        margin-left: 0px;
+                      "
+                      >MO</span
+                    ><span
+                      style="
+                        flex: none;
+                        display: grid;
+                        place-items: center;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 50%;
+                        background: #2f7d6b;
+                        color: #fff;
+                        font-size: 10px;
+                        font-weight: 600;
+                        box-shadow: 0 0 0 2px var(--f1);
+                        margin-left: -3px;
+                      "
+                      >PN</span
+                    ><span
+                      style="
+                        flex: none;
+                        display: grid;
+                        place-items: center;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 50%;
+                        background: #5b62c9;
+                        color: #fff;
+                        font-size: 10px;
+                        font-weight: 600;
+                        box-shadow: 0 0 0 2px var(--f1);
+                        margin-left: -3px;
+                      "
+                      >JG</span
+                    ></span
+                  >
+                </div>
+                <p class="m" style="margin: 2px 0 14px">Order 1042, Harlow and Reyes</p>
+                <div class="g" style="grid-template-columns: 1fr 1fr; gap: 10px">
+                  <div class="cd" style="padding: 11px 13px">
+                    <span class="m" style="font-size: 13px">Status</span>
+                    <div style="padding-top: 3px">
+                      <span class="r" style="gap: 7px; font-size: 15px; white-space: nowrap"
+                        ><span class="d wa"></span>Cutting</span
+                      >
+                    </div>
+                  </div>
+                  <div class="cd" style="padding: 11px 13px">
+                    <span class="m" style="font-size: 13px">Total</span
+                    ><b class="q num" style="display: block; font-size: 17px">$4,850.00</b>
+                  </div>
+                </div>
+                <p class="s" style="margin: 18px 0 6px; font-size: 13px">Shop note</p>
+                <div
+                  class="in"
+                  style="
+                    height: auto;
+                    display: block;
+                    padding: 13px;
+                    line-height: 1.6;
+                    min-height: 128px;
+                  "
+                >
+                  Use the quartersawn boards for the top.
+                  <span
+                    style="
+                      display: inline-block;
+                      width: 2px;
+                      height: 17px;
+                      background: #2f7d6b;
+                      vertical-align: -3px;
+                      margin: 0 1px;
+                    "
+                  ></span
+                  >Leave 6 mm at each breadboard end so the wood can move.
+                  <span
+                    style="
+                      display: inline-block;
+                      width: 2px;
+                      height: 17px;
+                      background: #a8553a;
+                      vertical-align: -3px;
+                      margin: 0 1px;
+                    "
+                  ></span
+                  >Send a photo before the finish.
+                </div>
+              </div>
+              <div
+                class="a r sb lt"
+                style="
+                  left: 0;
+                  right: 0;
+                  bottom: 0;
+                  height: 46px;
+                  padding: 0 18px;
+                  font-size: 13.5px;
+                "
+              >
+                <span class="r" style="gap: 8px"
+                  ><svg
+                    class="ok"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                    style="flex: none"
+                  >
+                    <path d="M3 8.6 6.4 12 13 4.6"></path></svg
+                  >Saved</span
+                ><span class="m">Priya is typing</span>
+              </div>
+              <span class="a" style="left: 330px; top: 316px"
+                ><svg
+                  width="18"
+                  height="20"
+                  viewBox="0 0 18 20"
+                  aria-hidden="true"
+                  style="display: block"
+                >
+                  <path
+                    d="M2 2l5 15 3-6 6-2Z"
+                    fill="#2f7d6b"
+                    stroke="#fff"
+                    stroke-width="1.4"
+                    stroke-linejoin="round"
+                  /></svg
+                ><span
+                  style="
+                    display: inline-block;
+                    margin: -2px 0 0 14px;
+                    background: #2f7d6b;
+                    color: #fff;
+                    border-radius: 6px;
+                    padding: 1px 7px;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                  "
+                  >Priya</span
+                ></span
+              >
+            </div>
+            <div
+              class="a bx"
+              style="
+                left: 534px;
+                top: 34px;
+                width: 478px;
+                height: 432px;
+                overflow: hidden;
+                box-shadow:
+                  inset 0 0 0 1px var(--fl2),
+                  0 24px 60px -24px rgba(0, 0, 0, 0.5);
+              "
+            >
+              <div class="r sb lb" style="height: 52px; padding: 0 18px; gap: 14px">
+                <h4 style="font-size: 15px; letter-spacing: -0.012em; white-space: nowrap">
+                  Priya’s phone
+                </h4>
+                <span class="r" style="gap: 8px"
+                  ><span class="r wa" style="gap: 7px; font-size: 13.5px"
+                    ><span class="d"></span>Offline, 2 queued</span
+                  ></span
+                >
+              </div>
+              <div style="padding: 18px">
+                <div class="r sb">
+                  <h4 style="font-size: 19px">Oak dining table</h4>
+                  <span class="r"
+                    ><span
+                      style="
+                        flex: none;
+                        display: grid;
+                        place-items: center;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 50%;
+                        background: #a8553a;
+                        color: #fff;
+                        font-size: 10px;
+                        font-weight: 600;
+                        box-shadow: 0 0 0 2px var(--f1);
+                        margin-left: 0px;
+                      "
+                      >MO</span
+                    ><span
+                      style="
+                        flex: none;
+                        display: grid;
+                        place-items: center;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 50%;
+                        background: #2f7d6b;
+                        color: #fff;
+                        font-size: 10px;
+                        font-weight: 600;
+                        box-shadow: 0 0 0 2px var(--f1);
+                        margin-left: -3px;
+                      "
+                      >PN</span
+                    ></span
+                  >
+                </div>
+                <p class="m" style="margin: 2px 0 14px">Order 1042, Harlow and Reyes</p>
+                <div class="g" style="grid-template-columns: 1fr 1fr; gap: 10px">
+                  <div class="cd" style="padding: 11px 13px">
+                    <span class="m" style="font-size: 13px">Status</span>
+                    <div style="padding-top: 3px">
+                      <span class="r" style="gap: 7px; font-size: 15px; white-space: nowrap"
+                        ><span class="d wa"></span>Cutting</span
+                      >
+                    </div>
+                  </div>
+                  <div class="cd" style="padding: 11px 13px">
+                    <span class="m" style="font-size: 13px">Total</span
+                    ><b class="q num" style="display: block; font-size: 17px">$4,990.00</b>
+                  </div>
+                </div>
+                <p class="s" style="margin: 18px 0 6px; font-size: 13px">Shop note</p>
+                <div
+                  class="in"
+                  style="
+                    height: auto;
+                    display: block;
+                    padding: 13px;
+                    line-height: 1.6;
+                    min-height: 128px;
+                  "
+                >
+                  Use the quartersawn boards for the top.
+                  <span
+                    style="
+                      display: inline-block;
+                      width: 2px;
+                      height: 17px;
+                      background: #2f7d6b;
+                      vertical-align: -3px;
+                      margin: 0 1px;
+                    "
+                  ></span
+                  >Leave 6 mm at each breadboard end so the wood can move.
+                  <span
+                    style="
+                      display: inline-block;
+                      width: 2px;
+                      height: 17px;
+                      background: #a8553a;
+                      vertical-align: -3px;
+                      margin: 0 1px;
+                    "
+                  ></span
+                  >Send a photo before the finish.
+                </div>
+              </div>
+              <div
+                class="a r sb lt"
+                style="
+                  left: 0;
+                  right: 0;
+                  bottom: 0;
+                  height: 46px;
+                  padding: 0 18px;
+                  font-size: 13.5px;
+                "
+              >
+                <span class="wa">2 changes wait</span
+                ><span class="m">They go out when you are online</span>
+              </div>
+              <span class="a" style="left: 210px; top: 316px"
+                ><svg
+                  width="18"
+                  height="20"
+                  viewBox="0 0 18 20"
+                  aria-hidden="true"
+                  style="display: block"
+                >
+                  <path
+                    d="M2 2l5 15 3-6 6-2Z"
+                    fill="#a8553a"
+                    stroke="#fff"
+                    stroke-width="1.4"
+                    stroke-linejoin="round"
+                  /></svg
+                ><span
+                  style="
+                    display: inline-block;
+                    margin: -2px 0 0 14px;
+                    background: #a8553a;
+                    color: #fff;
+                    border-radius: 6px;
+                    padding: 1px 7px;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                  "
+                  >Mina</span
+                ></span
+              >
+            </div>
+          </div>
+          <span class="tg tl_" style="top: 278px; height: 24px"><code>&lt;Editor&gt;</code></span
+          ><span class="wire" style="left: 192px; top: 290px; width: 54px"></span
+          ><span class="pin" style="left: 242px; top: 286px"></span
+          ><span class="tg tl_" style="top: 350px; height: 24px"
+            ><code>&lt;LiveCursors&gt;</code></span
+          ><span class="wire" style="left: 192px; top: 362px; width: 352px"></span
+          ><span class="pin" style="left: 540px; top: 358px"></span
+          ><span class="tg tl_" style="top: 431px; height: 24px"
+            ><code>&lt;SyncStatus&gt;</code></span
+          ><span class="wire" style="left: 192px; top: 443px; width: 36px"></span
+          ><span class="pin" style="left: 224px; top: 439px"></span
+          ><span class="tg tr_" style="top: 48px; height: 24px"
+            ><code>&lt;ConnectionBadge&gt;</code></span
+          ><span class="wire" style="left: 1212px; top: 60px; width: 36px"></span
+          ><span class="pin" style="left: 1208px; top: 56px"></span
+          ><span class="tg tr_" style="top: 92px; height: 24px"
+            ><code>&lt;AvatarStack&gt;</code></span
+          ><span class="wire" style="left: 1202px; top: 104px; width: 46px"></span
+          ><span class="pin" style="left: 1198px; top: 100px"></span
+          ><span class="tg tr_" style="top: 166px; height: 24px">optimistic write</span
+          ><span class="wire" style="left: 1196px; top: 178px; width: 52px"></span
+          ><span class="pin" style="left: 1192px; top: 174px"></span
+          ><span class="tg tr_" style="top: 431px; height: 24px">offline queue</span
+          ><span class="wire" style="left: 1212px; top: 443px; width: 36px"></span
+          ><span class="pin" style="left: 1208px; top: 439px"></span>
+        </div>
+      </div>
+
+      <main id="main">
+        <section class="px scn" id="demo">
+          <h2>
+            The live demo<a class="section-link" href="#demo" aria-label="Link to “The live demo”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            This is not a video. Two clients run in this page on an in-page server, with no network.
+          </p>
           <div class="demo-frame">
             <iframe
               src="demo/#/demo"
               title="The live demo: Ana and Ben edit one note"
-              loading="eager"
+              loading="lazy"
               data-site-demo
             ></iframe>
           </div>
-          <p class="demo-caption">
-            This is not a video. Two clients run in this page on an in-page server, with no network.
+        </section>
+        <section class="px scn" id="sync">
+          <h2>
+            Server changes go into the store<a
+              class="section-link"
+              href="#sync"
+              aria-label="Link to “Server changes go into the store”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            The server pushes JSON:API documents and delete operations on the store feed of each
+            room. Dovetail upserts them in the WarpDrive store, so each record in each tab shows the
+            server state, with no fetch.
           </p>
-        </div>
-      </div>
-    </header>
-
-    <main id="main" class="container">
-      <section id="sync">
-        <p class="eyebrow">The store</p>
-        <h2>
-          Server changes go into the store<a
-            class="section-link"
-            href="#sync"
-            aria-label="Link to “Server changes go into the store”"
-            >#</a
-          >
-        </h2>
-        <p>
-          The server pushes JSON:API documents and delete operations on the store feed of each room.
-          Dovetail upserts them in the WarpDrive store, so each record in each tab shows the server
-          state, with no fetch.
-        </p>
-        <div class="features three">
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Store sync</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>storeSink(store)</code> of <code>@dovetail-ts/warp-drive</code> applies each
-                feed op. A join with a cursor gets only the ops that it did not see.
+          <div class="win">
+            <div class="pn p3">
+              <div>
+                <h3>Store sync</h3>
+                <p>
+                  <code>storeSink(store)</code> of <code>@dovetail-ts/warp-drive</code> applies each
+                  feed op. A join with a cursor gets only the ops that it did not see.
+                </p>
+              </div>
+              <div>
+                <h3>Optimistic writes</h3>
+                <p>
+                  A local change shows at once. The server answer rebases it. A reject rolls it back
+                  and shows an error.
+                </p>
+              </div>
+              <div>
+                <h3>Offline queue</h3>
+                <p>
+                  Offline, writes go to a queue in IndexedDB. One leader tab (Web Locks) sends them
+                  when the device is online. Network errors retry with backoff, and a 4xx reject
+                  goes to a dead-letter list that the user can retry or discard.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="px scn" id="co-edit">
+          <h2>
+            Live co-edit in Tiptap<a
+              class="section-link"
+              href="#co-edit"
+              aria-label="Link to “Live co-edit in Tiptap”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            <code>&lt;Dovetail::Editor&gt;</code> co-edits a document of a room through a CRDT, with
+            remote carets, per-user undo, version history and anchored comments. The engine is
+            pluggable: one <code>DocEngine</code> interface, three engines.
+          </p>
+          <div class="tbl">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Feature</th>
+                  <th scope="col">Yjs</th>
+                  <th scope="col">Loro</th>
+                  <th scope="col">Automerge</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Tiptap binding</th>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                </tr>
+                <tr>
+                  <th scope="row">Remote carets</th>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                </tr>
+                <tr>
+                  <th scope="row">Per-user undo</th>
+                  <td>Yes</td>
+                  <td>Yes (local changes)</td>
+                  <td>No</td>
+                </tr>
+                <tr>
+                  <th scope="row">Version history</th>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>Yes (engine API)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Comment anchors</th>
+                  <td>Yes</td>
+                  <td>Yes</td>
+                  <td>Yes (engine API)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Yjs is the reference engine. Automerge has no Tiptap binding, because
+            <code>@automerge/prosemirror</code> makes its own schema. The matrix is in the README of
+            each engine package.
+          </p>
+          <p>
+            To own the source of the editor, copy it into your app:
+            <code>npx @dovetail-ts/cli add editor</code>.
+          </p>
+        </section>
+        <section class="px scn" id="presence">
+          <div class="lft">
+            <div>
+              <h2>
+                See who is here<a
+                  class="section-link"
+                  href="#presence"
+                  aria-label="Link to “See who is here”"
+                  >#</a
+                >
+              </h2>
+              <p class="sub">
+                The presence components take a presence source and use the Joinery tokens. Each one
+                has a harness in <code>@dovetail-ts/test-support</code> and Jig stories.
               </p>
             </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                Optimistic writes
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                A local change shows at once. The server answer rebases it. A reject rolls it back
-                and shows an error.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Offline queue</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Offline, writes go to a queue in IndexedDB. One leader tab (Web Locks) sends them
-                when the device is online. Network errors retry with backoff, and a 4xx reject goes
-                to a dead-letter list that the user can retry or discard.
-              </p>
-            </div>
-          </article>
-        </div>
-      </section>
-      <section id="co-edit">
-        <p class="eyebrow">Co-edit</p>
-        <h2>
-          Live co-edit in Tiptap<a
-            class="section-link"
-            href="#co-edit"
-            aria-label="Link to “Live co-edit in Tiptap”"
-            >#</a
-          >
-        </h2>
-        <p>
-          <code>&lt;Dovetail::Editor&gt;</code> co-edits a document of a room through a CRDT, with
-          remote carets, per-user undo, version history and anchored comments. The engine is
-          pluggable: one <code>DocEngine</code> interface, three engines.
-        </p>
-        <div class="jn-table-container" data-slot="table-container">
-          <table class="jn-table" data-slot="table">
-            <thead class="jn-table-header" data-slot="table-header">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-head" data-slot="table-head" scope="col">Feature</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Yjs</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Loro</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Automerge</th>
-              </tr>
-            </thead>
-            <tbody class="jn-table-body" data-slot="table-body">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Tiptap binding</th>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">No</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Remote carets</th>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">No</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Per-user undo</th>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes (local changes)</td>
-                <td class="jn-table-cell" data-slot="table-cell">No</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Version history</th>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes (engine API)</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Comment anchors</th>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes</td>
-                <td class="jn-table-cell" data-slot="table-cell">Yes (engine API)</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p>
-          Yjs is the reference engine. Automerge has no Tiptap binding, because
-          <code>@automerge/prosemirror</code> makes its own schema. The matrix is in the README of
-          each engine package.
-        </p>
-      </section>
-      <section id="presence">
-        <p class="eyebrow">Presence</p>
-        <h2>
-          See who is here<a
-            class="section-link"
-            href="#presence"
-            aria-label="Link to “See who is here”"
-            >#</a
-          >
-        </h2>
-        <p>
-          The presence components take a presence source and use the Joinery tokens. Each one has a
-          harness in <code>@dovetail-ts/test-support</code> and Jig stories.
-        </p>
-        <div class="features three">
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>AvatarStack</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                An avatar for each user, with an online or away dot, and an overflow count.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>LiveCursors</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                The pointers of the peers over any block, with names. A pointer is a fraction of the
-                box, so boxes of other sizes show it at the same place.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>Typing</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                “Ana is typing”. A live region that a screen reader reads at each change.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>ConnectionBadge</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>Online</code>, <code>Reconnecting</code> or <code>Offline · 3 queued</code>.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>SyncStatus</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>Saved</code>, <code>Syncing 3 changes</code> or
-                <code>Offline: 3 changes wait</code>.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                <code>DeadLetters</code>
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                The writes that the server refused, each with Retry and Discard.
-              </p>
-            </div>
-          </article>
-        </div>
-        <p>
-          As with shadcn/ui, you can own the code.
-          <code>npx @dovetail-ts/cli add connection-badge</code> copies the source of the badge into
-          your app, so that you can change it. It also copies the files that the badge uses: the
-          <code>dovetail</code> service, the status text and the built-in strings. The copy still
-          uses <code>@dovetail-ts/core</code> and the Joinery tokens, and
-          <code>ConnectionBadgeHarness</code> still tests it.
-        </p>
-        <div class="pair">
-          <div>
-            <p class="label-above">Copy it in</p>
-            <pre
-              data-lang="shellsession"
-            ><code><span class="line"><span style="color:#F0F3F6">$ npx @dovetail-ts/cli add connection-badge</span></span>
+            <ul class="ls">
+              <li>
+                <h3>
+                  <code>AvatarStack</code>
+                </h3>
+                <p>An avatar for each user, with an online or away dot, and an overflow count.</p>
+              </li>
+              <li>
+                <h3>
+                  <code>LiveCursors</code>
+                </h3>
+                <p>
+                  The pointers of the peers over any block, with names. A pointer is a fraction of
+                  the box, so boxes of other sizes show it at the same place.
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <code>Typing</code>
+                </h3>
+                <p>“Ana is typing”. A live region that a screen reader reads at each change.</p>
+              </li>
+              <li>
+                <h3>
+                  <code>ConnectionBadge</code>
+                </h3>
+                <p>
+                  <code>Online</code>, <code>Reconnecting</code> or <code>Offline · 3 queued</code>.
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <code>SyncStatus</code>
+                </h3>
+                <p>
+                  <code>Saved</code>, <code>Syncing 3 changes</code> or
+                  <code>Offline: 3 changes wait</code>.
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <code>DeadLetters</code>
+                </h3>
+                <p>The writes that the server refused, each with Retry and Discard.</p>
+              </li>
+            </ul>
+          </div>
+          <p>
+            As with shadcn/ui, you can own the code.
+            <code>npx @dovetail-ts/cli add connection-badge</code> copies the source of the badge
+            into your app, so that you can change it. It also copies the files that the badge uses:
+            the <code>dovetail</code> service, the status text and the built-in strings. The copy
+            still uses <code>@dovetail-ts/core</code> and the Joinery tokens, and
+            <code>ConnectionBadgeHarness</code> still tests it.
+          </p>
+          <div class="pair">
+            <div>
+              <p class="label-above">Copy it in</p>
+              <pre
+                data-lang="shellsession"
+              ><code><span class="line"><span style="color:#F0F3F6">$ npx @dovetail-ts/cli add connection-badge</span></span>
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/components/dovetail/connection-badge.gts</span></span>
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/services/dovetail.ts</span></span>
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/status.ts</span></span>
@@ -419,170 +728,146 @@
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/messages.ts</span></span>
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/live.ts</span></span>
 <span class="line"><span style="color:#91CBFF">Created app/dovetail/ember/-private/status-dot.gts</span></span></code></pre>
-          </div>
-          <div>
-            <p class="label-above">Your copy, tested by the same harness</p>
-            <pre
-              data-lang="glimmer-ts"
-            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> ConnectionBadge </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> 'my-app/dovetail/ember/components/dovetail/connection-badge.gts'</span></span>
+            </div>
+            <div>
+              <p class="label-above">Your copy, tested by the same harness</p>
+              <pre
+                data-lang="glimmer-ts"
+              ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> ConnectionBadge </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> 'my-app/dovetail/ember/components/dovetail/connection-badge.gts'</span></span>
 <span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { ConnectionBadgeHarness } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/test-support'</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#FF9492">await</span><span style="color:#DBB7FF"> render</span><span style="color:#F0F3F6">(&#x3C;</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">>&#x3C;</span><span style="color:#FFB757">ConnectionBadge</span><span style="color:#F0F3F6"> />&#x3C;/</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">>)</span></span>
 <span class="line"><span style="color:#FF9492">const</span><span style="color:#91CBFF"> badge</span><span style="color:#FF9492"> =</span><span style="color:#FF9492"> new</span><span style="color:#DBB7FF"> ConnectionBadgeHarness</span><span style="color:#F0F3F6">(</span><span style="color:#DBB7FF">ember</span><span style="color:#F0F3F6">())</span></span>
 <span class="line"><span style="color:#FF9492">await</span><span style="color:#F0F3F6"> badge.state.should.</span><span style="color:#DBB7FF">equal</span><span style="color:#F0F3F6">(</span><span style="color:#ADDCFF">'online'</span><span style="color:#F0F3F6">)</span></span></code></pre>
+            </div>
           </div>
-        </div>
-      </section>
-      <section id="notifications">
-        <p class="eyebrow">Notifications</p>
-        <h2>
-          One stream, three surfaces<a
-            class="section-link"
-            href="#notifications"
-            aria-label="Link to “One stream, three surfaces”"
-            >#</a
-          >
-        </h2>
-        <p>
-          A notification is a JSON:API resource on the per-user room of the store feed. One stream
-          feeds toasts, an inbox and activity feeds. Read state is optimistic, so it works offline
-          too.
-        </p>
-        <div class="features three">
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Toasts</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>&lt;Dovetail::ToastBridge&gt;</code> shows new notifications and sync events
-                (offline, back online, a refused write) in the Joinery <code>Toaster</code>.
+        </section>
+        <section class="px scn" id="notifications">
+          <h2>
+            One stream, three surfaces<a
+              class="section-link"
+              href="#notifications"
+              aria-label="Link to “One stream, three surfaces”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            A notification is a JSON:API resource on the per-user room of the store feed. One stream
+            feeds toasts, an inbox and activity feeds. Read state is optimistic, so it works offline
+            too.
+          </p>
+          <div class="win">
+            <div class="pn p3">
+              <div>
+                <h3>Toasts</h3>
+                <p>
+                  <code>&lt;Dovetail::ToastBridge&gt;</code> shows new notifications and sync events
+                  (offline, back online, a refused write) in the Joinery <code>Toaster</code>.
+                </p>
+              </div>
+              <div>
+                <h3>Inbox</h3>
+                <p>
+                  <code>&lt;Dovetail::InboxButton&gt;</code> with the unread count, and
+                  <code>&lt;Dovetail::Inbox&gt;</code> with Unread and All tabs, mark as read,
+                  archive and pages of older items.
+                </p>
+              </div>
+              <div>
+                <h3>Activity feeds</h3>
+                <p>
+                  <code>&lt;Dovetail::ActivityFeed&gt;</code> groups similar events of one actor:
+                  “Ana edited 3 notes”.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="px scn" id="calls">
+          <div class="lft">
+            <div>
+              <h2>
+                Calls in a room<a
+                  class="section-link"
+                  href="#calls"
+                  aria-label="Link to “Calls in a room”"
+                  >#</a
+                >
+              </h2>
+              <p class="sub">
+                WebRTC calls use the connection that your app already has. The media goes from
+                browser to browser, or through your TURN server. The Dovetail server does not see
+                the media.
               </p>
             </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Inbox</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>&lt;Dovetail::InboxButton&gt;</code> with the unread count, and
-                <code>&lt;Dovetail::Inbox&gt;</code> with Unread and All tabs, mark as read, archive
-                and pages of older items.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Activity feeds</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>&lt;Dovetail::ActivityFeed&gt;</code> groups similar events of one actor: “Ana
-                edited 3 notes”.
-              </p>
-            </div>
-          </article>
-        </div>
-      </section>
-      <section id="calls">
-        <p class="eyebrow">Calls</p>
-        <h2>
-          Calls in a room<a
-            class="section-link"
-            href="#calls"
-            aria-label="Link to “Calls in a room”"
-            >#</a
-          >
-        </h2>
-        <p>
-          WebRTC calls use the connection that your app already has. The media goes from browser to
-          browser, or through your TURN server. The Dovetail server does not see the media.
-        </p>
-        <div class="features three">
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                Signals on your connection
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                The offers, answers and ICE candidates go on the Dovetail connection, as the
-                <code>signal</code> frame of protocol version 2. The server checks each signal, and
-                does not store it.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                Mesh calls for up to 4
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>meshCall</code> of <code>@dovetail-ts/call</code> connects each person to each
-                other person. Audio, video and a screen, with mute. A fifth person sets
-                <code>full</code>.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">TURN credentials</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                <code>turnCredentials</code> makes time-limited credentials for your own TURN
-                server, in the format of coturn. The <code>iceServers</code> hook sends them to each
-                client.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                No default STUN or TURN
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Dovetail names no public STUN or TURN host. With no ICE server, a call uses host
-                candidates only. That is enough on one network.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                Presence on data channels
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Opt in with <code>channelPresence: true</code> for a lower delay. Each state still
-                goes to the server, and the server stays the authority of the user id.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">
-                More than one server
-              </h3>
-              <p class="jn-card-description" data-slot="card-description">
-                With a bus, a signal to a session on another Node server goes on the bus. The server
-                of the sender makes all the checks.
-              </p>
-            </div>
-          </article>
-        </div>
-        <p>
-          Only the Node server carries signals now. The Rails gem, the Django server and the hosted
-          adapters speak protocol version 1. On them, a call stops with
-          <code>CALLS_UNAVAILABLE</code>. <code>@dovetail-ts/call</code> has no UI, and it is not
-          released yet. Read <a href="guide/features/calls.md">Calls</a> in the guide.
-        </p>
-      </section>
-      <section id="servers">
-        <p class="eyebrow">Works on</p>
-        <h2>
-          Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks,
-          PartyKit, Supabase and Neon<a
-            class="section-link"
-            href="#servers"
-            aria-label="Link to “Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks, PartyKit, Supabase and Neon”"
-            >#</a
-          >
-        </h2>
-        <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
-        <!-- prettier-ignore -->
-        <div class="wo" data-works-on="dovetail" style="--wo-accent:light-dark(#155e75,#22d3ee)">
+            <ul class="ls">
+              <li>
+                <h3>Signals on your connection</h3>
+                <p>
+                  The offers, answers and ICE candidates go on the Dovetail connection, as the
+                  <code>signal</code> frame of protocol version 2. The server checks each signal,
+                  and does not store it.
+                </p>
+              </li>
+              <li>
+                <h3>Mesh calls for up to 4</h3>
+                <p>
+                  <code>meshCall</code> of <code>@dovetail-ts/call</code> connects each person to
+                  each other person. Audio, video and a screen, with mute. A fifth person sets
+                  <code>full</code>.
+                </p>
+              </li>
+              <li>
+                <h3>TURN credentials</h3>
+                <p>
+                  <code>turnCredentials</code> makes time-limited credentials for your own TURN
+                  server, in the format of coturn. The <code>iceServers</code> hook sends them to
+                  each client.
+                </p>
+              </li>
+              <li>
+                <h3>No default STUN or TURN</h3>
+                <p>
+                  Dovetail names no public STUN or TURN host. With no ICE server, a call uses host
+                  candidates only. That is enough on one network.
+                </p>
+              </li>
+              <li>
+                <h3>Presence on data channels</h3>
+                <p>
+                  Opt in with <code>channelPresence: true</code> for a lower delay. Each state still
+                  goes to the server, and the server stays the authority of the user id.
+                </p>
+              </li>
+              <li>
+                <h3>More than one server</h3>
+                <p>
+                  With a bus, a signal to a session on another Node server goes on the bus. The
+                  server of the sender makes all the checks.
+                </p>
+              </li>
+            </ul>
+          </div>
+          <p>
+            Only the Node server carries signals now. The Rails gem, the Django server and the
+            hosted adapters speak protocol version 1. On them, a call stops with
+            <code>CALLS_UNAVAILABLE</code>. <code>@dovetail-ts/call</code> has no UI, and it is not
+            released yet. Read <a href="guide/features/calls.md">Calls</a> in the guide.
+          </p>
+        </section>
+        <section class="px scn" id="servers">
+          <h2>
+            Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks,
+            PartyKit, Supabase and Neon<a
+              class="section-link"
+              href="#servers"
+              aria-label="Link to “Servers for Node, Rails, Django and FastAPI, and adapters for Hocuspocus, Liveblocks, PartyKit, Supabase and Neon”"
+              >#</a
+            >
+          </h2>
+          <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
+          <!-- prettier-ignore -->
+          <div class="wo" data-works-on="dovetail" style="--wo-accent:light-dark(#155e75,#22d3ee)">
 <nav class="wo-rack" aria-label="The hosts of Dovetail">
 <div class="wo-shelf">
 <p class="wo-shelf-label"><span>Servers</span><span>2</span></p>
@@ -681,126 +966,109 @@
 </section>
 </div>
 </div>
-        <!-- /workbench-works-on -->
-        <p>
-          The servers speak one wire protocol and pass one conformance suite. Each one has the same
-          auth hooks: <code>getToken()</code> on the client, and <code>authenticate</code> and
-          <code>authorize(user, room, action)</code> on the server.
-        </p>
-        <div class="jn-table-container" data-slot="table-container">
-          <table class="jn-table site-table" data-slot="table">
-            <thead class="jn-table-header" data-slot="table-header">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-head" data-slot="table-head" scope="col">Server</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Package</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Transports</th>
-              </tr>
-            </thead>
-            <tbody class="jn-table-body" data-slot="table-body">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Node</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>@dovetail-ts/server</code> on npm
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">WebSocket, SSE and Socket.IO</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Rails</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>dovetail</code> and <code>dovetail-rails</code> gems
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">ActionCable, WebSocket and SSE</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Django</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>dovetail-sync</code> and <code>dovetail-django</code> on PyPI
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">WebSocket, SSE and Socket.IO</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">FastAPI</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>dovetail-sync</code> and <code>dovetail-fastapi</code> on PyPI
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  WebSocket, SSE and Socket.IO. Also a relay for an app on a WSGI server.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="label-above">Hosted adapters</p>
-        <div class="jn-table-container" data-slot="table-container">
-          <table class="jn-table site-table" data-slot="table">
-            <thead class="jn-table-header" data-slot="table-header">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-head" data-slot="table-head" scope="col">Provider</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Package</th>
-                <th class="jn-table-head" data-slot="table-head" scope="col">Supported</th>
-              </tr>
-            </thead>
-            <tbody class="jn-table-body" data-slot="table-body">
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Hocuspocus</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>@dovetail-ts/hocuspocus</code>
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">Doc sync and presence</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Liveblocks</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>@dovetail-ts/liveblocks</code>
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  Doc sync, presence and the store feed
-                </td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">
-                  PartyKit and PartyServer
-                </th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>@dovetail-ts/partykit</code>
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  Doc sync, presence and the store feed
-                </td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Supabase Realtime</th>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  <code>@dovetail-ts/supabase</code>
-                </td>
-                <td class="jn-table-cell" data-slot="table-cell">The store feed and presence</td>
-              </tr>
-              <tr class="jn-table-row" data-slot="table-row">
-                <th class="jn-table-cell" data-slot="table-cell" scope="row">Neon Realtime</th>
-                <td class="jn-table-cell" data-slot="table-cell"><code>@dovetail-ts/neon</code></td>
-                <td class="jn-table-cell" data-slot="table-cell">
-                  The store feed, in Dovetail 1.1
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section id="install">
-        <p class="eyebrow">Get started</p>
-        <h2>Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a></h2>
-        <p>The second command is only for notifications and co-edit.</p>
-        <pre
-          data-lang="bash"
-        ><code><span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @dovetail-ts/core</span><span style="color:#ADDCFF"> @dovetail-ts/ember</span><span style="color:#ADDCFF"> @dovetail-ts/warp-drive</span><span style="color:#ADDCFF"> @dovetail-ts/transport-ws</span></span>
+          <!-- /workbench-works-on -->
+          <p>
+            The servers speak one wire protocol and pass one conformance suite. Each one has the
+            same auth hooks: <code>getToken()</code> on the client, and
+            <code>authenticate</code> and <code>authorize(user, room, action)</code> on the server.
+          </p>
+          <div class="tbl">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Server</th>
+                  <th scope="col">Package</th>
+                  <th scope="col">Transports</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Node</th>
+                  <td><code>@dovetail-ts/server</code> on npm</td>
+                  <td>WebSocket, SSE and Socket.IO</td>
+                </tr>
+                <tr>
+                  <th scope="row">Rails</th>
+                  <td><code>dovetail</code> and <code>dovetail-rails</code> gems</td>
+                  <td>ActionCable, WebSocket and SSE</td>
+                </tr>
+                <tr>
+                  <th scope="row">Django</th>
+                  <td><code>dovetail-sync</code> and <code>dovetail-django</code> on PyPI</td>
+                  <td>WebSocket, SSE and Socket.IO</td>
+                </tr>
+                <tr>
+                  <th scope="row">FastAPI</th>
+                  <td><code>dovetail-sync</code> and <code>dovetail-fastapi</code> on PyPI</td>
+                  <td>WebSocket, SSE and Socket.IO. Also a relay for an app on a WSGI server.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="label-above">Hosted adapters</p>
+          <div class="tbl">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Provider</th>
+                  <th scope="col">Package</th>
+                  <th scope="col">Supported</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Hocuspocus</th>
+                  <td>
+                    <code>@dovetail-ts/hocuspocus</code>
+                  </td>
+                  <td>Doc sync and presence</td>
+                </tr>
+                <tr>
+                  <th scope="row">Liveblocks</th>
+                  <td>
+                    <code>@dovetail-ts/liveblocks</code>
+                  </td>
+                  <td>Doc sync, presence and the store feed</td>
+                </tr>
+                <tr>
+                  <th scope="row">PartyKit and PartyServer</th>
+                  <td>
+                    <code>@dovetail-ts/partykit</code>
+                  </td>
+                  <td>Doc sync, presence and the store feed</td>
+                </tr>
+                <tr>
+                  <th scope="row">Supabase Realtime</th>
+                  <td>
+                    <code>@dovetail-ts/supabase</code>
+                  </td>
+                  <td>The store feed and presence</td>
+                </tr>
+                <tr>
+                  <th scope="row">Neon Realtime</th>
+                  <td><code>@dovetail-ts/neon</code></td>
+                  <td>The store feed, in Dovetail 1.1</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="px scn" id="install">
+          <h2>
+            Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a>
+          </h2>
+          <p class="sub">The second command is only for notifications and co-edit.</p>
+          <pre
+            data-lang="bash"
+          ><code><span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @dovetail-ts/core</span><span style="color:#ADDCFF"> @dovetail-ts/ember</span><span style="color:#ADDCFF"> @dovetail-ts/warp-drive</span><span style="color:#ADDCFF"> @dovetail-ts/transport-ws</span></span>
 <span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @dovetail-ts/notifications</span><span style="color:#ADDCFF"> @dovetail-ts/tiptap</span><span style="color:#ADDCFF"> @dovetail-ts/crdt-yjs</span></span>
 <span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @ember-joinery/ember</span></span></code></pre>
-        <div class="pair">
-          <div>
-            <p class="label-above">Configure the service</p>
-            <pre
-              data-lang="typescript"
-            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { WebSocketTransport } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/transport-ws'</span></span>
+          <div class="pair">
+            <div>
+              <p class="label-above">Configure the service</p>
+              <pre
+                data-lang="typescript"
+              ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { WebSocketTransport } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/transport-ws'</span></span>
 <span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { storeSink } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/warp-drive'</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#FF9492">await</span><span style="color:#91CBFF"> this</span><span style="color:#F0F3F6">.dovetail.</span><span style="color:#DBB7FF">configure</span><span style="color:#F0F3F6">({</span></span>
@@ -809,12 +1077,12 @@
 <span class="line"><span style="color:#F0F3F6">  user: { id: </span><span style="color:#ADDCFF">'u1'</span><span style="color:#F0F3F6">, name: </span><span style="color:#ADDCFF">'Ana Lima'</span><span style="color:#F0F3F6">, color: </span><span style="color:#ADDCFF">'#1d4ed8'</span><span style="color:#F0F3F6"> },</span></span>
 <span class="line"><span style="color:#F0F3F6">  sink: </span><span style="color:#DBB7FF">storeSink</span><span style="color:#F0F3F6">(</span><span style="color:#91CBFF">this</span><span style="color:#F0F3F6">.store),</span></span>
 <span class="line"><span style="color:#F0F3F6">})</span></span></code></pre>
-          </div>
-          <div>
-            <p class="label-above">Show a room</p>
-            <pre
-              data-lang="glimmer-ts"
-            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { Editor } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/ember/editor'</span></span>
+            </div>
+            <div>
+              <p class="label-above">Show a room</p>
+              <pre
+                data-lang="glimmer-ts"
+              ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { Editor } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/ember/editor'</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#F0F3F6">&#x3C;</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">></span></span>
 <span class="line"><span style="color:#F0F3F6">  &#x3C;</span><span style="color:#FFB757">Editor</span><span style="color:#F0F3F6;font-style:italic"> @</span><span style="color:#91CBFF">room</span><span style="color:#F0F3F6">=</span><span style="color:#ADDCFF">'note:1'</span><span style="color:#F0F3F6;font-style:italic"> @</span><span style="color:#91CBFF">label</span><span style="color:#F0F3F6">=</span><span style="color:#ADDCFF">'Note'</span><span style="color:#FF9492"> as</span><span style="color:#91CBFF"> |editor|</span><span style="color:#F0F3F6">></span></span>
@@ -823,17 +1091,17 @@
 <span class="line"><span style="color:#F0F3F6">  &#x3C;</span><span style="color:#FFB757">Dovetail::ConnectionBadge</span><span style="color:#F0F3F6"> /></span></span>
 <span class="line"><span style="color:#F0F3F6">  &#x3C;</span><span style="color:#FFB757">Dovetail::SyncStatus</span><span style="color:#F0F3F6"> /></span></span>
 <span class="line"><span style="color:#F0F3F6">&#x3C;/</span><span style="color:#72F088">template</span><span style="color:#F0F3F6">></span></span></code></pre>
+            </div>
           </div>
-        </div>
-        <div class="pair">
-          <div>
-            <p class="label-above">A Node server</p>
-            <pre
-              data-lang="bash"
-            ><code><span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @dovetail-ts/server</span></span></code></pre>
-            <pre
-              data-lang="typescript"
-            ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { createDovetailServer, listen } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/server'</span></span>
+          <div class="pair">
+            <div>
+              <p class="label-above">A Node server</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pnpm</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> @dovetail-ts/server</span></span></code></pre>
+              <pre
+                data-lang="typescript"
+              ><code><span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { createDovetailServer, listen } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> '@dovetail-ts/server'</span></span>
 <span class="line"><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> { authenticate } </span><span style="color:#FF9492">from</span><span style="color:#ADDCFF"> './auth'</span><span style="color:#BDC4CC"> // Null for a blank token. Read “Auth hooks”.</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#FF9492">const</span><span style="color:#91CBFF"> server</span><span style="color:#FF9492"> =</span><span style="color:#DBB7FF"> createDovetailServer</span><span style="color:#F0F3F6">({</span></span>
@@ -842,44 +1110,44 @@
 <span class="line"><span style="color:#DBB7FF">  authorize</span><span style="color:#F0F3F6">: </span><span style="color:#FF9492">async</span><span style="color:#F0F3F6"> (</span><span style="color:#FFB757">user</span><span style="color:#F0F3F6">, </span><span style="color:#FFB757">room</span><span style="color:#F0F3F6">, </span><span style="color:#FFB757">action</span><span style="color:#F0F3F6">) </span><span style="color:#FF9492">=></span><span style="color:#F0F3F6"> (</span><span style="color:#FF9492">await</span><span style="color:#DBB7FF"> canAccess</span><span style="color:#F0F3F6">(user, room, action)) </span><span style="color:#FF9492">===</span><span style="color:#91CBFF"> true</span><span style="color:#F0F3F6">,</span></span>
 <span class="line"><span style="color:#F0F3F6">})</span></span>
 <span class="line"><span style="color:#FF9492">await</span><span style="color:#DBB7FF"> listen</span><span style="color:#F0F3F6">(server, { port: </span><span style="color:#91CBFF">3000</span><span style="color:#F0F3F6">, path: </span><span style="color:#ADDCFF">'/dovetail'</span><span style="color:#F0F3F6"> })</span></span></code></pre>
-          </div>
-          <div>
-            <p class="label-above">A Rails app</p>
-            <pre
-              data-lang="bash"
-            ><code><span class="line"><span style="color:#FFB757">bundle</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> dovetail-rails</span></span>
+            </div>
+            <div>
+              <p class="label-above">A Rails app</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">bundle</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> dovetail-rails</span></span>
 <span class="line"><span style="color:#FFB757">bin/rails</span><span style="color:#ADDCFF"> generate</span><span style="color:#ADDCFF"> dovetail:install</span></span></code></pre>
-            <pre
-              data-lang="ruby"
-            ><code><span class="line"><span style="color:#FF9492">class</span><span style="color:#FFB757"> Note</span><span style="color:#F0F3F6"> &#x3C; </span><span style="color:#91CBFF">ApplicationRecord</span></span>
+              <pre
+                data-lang="ruby"
+              ><code><span class="line"><span style="color:#FF9492">class</span><span style="color:#FFB757"> Note</span><span style="color:#F0F3F6"> &#x3C; </span><span style="color:#91CBFF">ApplicationRecord</span></span>
 <span class="line"><span style="color:#F0F3F6">  broadcasts_dovetail </span><span style="color:#91CBFF">to:</span><span style="color:#91CBFF"> -></span><span style="color:#F0F3F6">(note) { </span><span style="color:#ADDCFF">"note:</span><span style="color:#FF9492">#{</span><span style="color:#ADDCFF">note.</span><span style="color:#DBB7FF">id</span><span style="color:#FF9492">}</span><span style="color:#ADDCFF">"</span><span style="color:#F0F3F6"> },</span></span>
 <span class="line"><span style="color:#91CBFF">                      attributes:</span><span style="color:#91CBFF"> %i[title body updated_at]</span></span>
 <span class="line"><span style="color:#FF9492">end</span></span></code></pre>
+            </div>
           </div>
-        </div>
-        <div class="pair">
-          <div>
-            <p class="label-above">A Django project</p>
-            <pre
-              data-lang="bash"
-            ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-django</span></span>
+          <div class="pair">
+            <div>
+              <p class="label-above">A Django project</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-django</span></span>
 <span class="line"><span style="color:#FFB757">python</span><span style="color:#ADDCFF"> manage.py</span><span style="color:#ADDCFF"> migrate</span></span></code></pre>
-            <pre
-              data-lang="python"
-            ><code><span class="line"><span style="color:#BDC4CC"># asgi.py</span></span>
+              <pre
+                data-lang="python"
+              ><code><span class="line"><span style="color:#BDC4CC"># asgi.py</span></span>
 <span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> django.core.asgi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> get_asgi_application</span></span>
 <span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_django.asgi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> application </span><span style="color:#FF9492">as</span><span style="color:#F0F3F6"> dovetail</span></span>
 <span class="line"></span>
 <span class="line"><span style="color:#F0F3F6">application </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> dovetail(get_asgi_application())</span></span></code></pre>
-          </div>
-          <div>
-            <p class="label-above">A FastAPI app</p>
-            <pre
-              data-lang="bash"
-            ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-fastapi</span></span></code></pre>
-            <pre
-              data-lang="python"
-            ><code><span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_fastapi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> DovetailMiddleware</span></span>
+            </div>
+            <div>
+              <p class="label-above">A FastAPI app</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> dovetail-fastapi</span></span></code></pre>
+              <pre
+                data-lang="python"
+              ><code><span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_fastapi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> DovetailMiddleware</span></span>
 <span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> dovetail_sync.server </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> Server</span></span>
 <span class="line"><span style="color:#FF9492">from</span><span style="color:#F0F3F6"> fastapi </span><span style="color:#FF9492">import</span><span style="color:#F0F3F6"> FastAPI</span></span>
 <span class="line"></span>
@@ -889,28 +1157,28 @@
 <span class="line"></span>
 <span class="line"><span style="color:#F0F3F6">app </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> FastAPI()</span></span>
 <span class="line"><span style="color:#F0F3F6">app.add_middleware(DovetailMiddleware, </span><span style="color:#FFB757">server</span><span style="color:#FF9492">=</span><span style="color:#F0F3F6">server)</span></span></code></pre>
+            </div>
           </div>
-        </div>
-        <p>
-          A Django project on a WSGI server, as Gunicorn, cannot hold a connection. Run the FastAPI
-          relay next to it. The relay holds each connection, and it asks the project for each
-          decision.
-        </p>
-        <div class="pair">
-          <div>
-            <p class="label-above">A relay next to a WSGI app</p>
-            <pre
-              data-lang="bash"
-            ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> 'dovetail-fastapi[relay]'</span></span>
+          <p>
+            A Django project on a WSGI server, as Gunicorn, cannot hold a connection. Run the
+            FastAPI relay next to it. The relay holds each connection, and it asks the project for
+            each decision.
+          </p>
+          <div class="pair">
+            <div>
+              <p class="label-above">A relay next to a WSGI app</p>
+              <pre
+                data-lang="bash"
+              ><code><span class="line"><span style="color:#FFB757">pip</span><span style="color:#ADDCFF"> install</span><span style="color:#ADDCFF"> 'dovetail-fastapi[relay]'</span></span>
 <span class="line"><span style="color:#FF9492">export</span><span style="color:#F0F3F6"> DOVETAIL_UPSTREAM</span><span style="color:#FF9492">=</span><span style="color:#F0F3F6">http://app.internal:8000/dovetail-hooks</span></span>
 <span class="line"><span style="color:#FF9492">export</span><span style="color:#F0F3F6"> DOVETAIL_SECRET</span><span style="color:#FF9492">=&#x3C;</span><span style="color:#F0F3F6">a long random value</span><span style="color:#FF9492">></span></span>
 <span class="line"><span style="color:#FFB757">uvicorn</span><span style="color:#91CBFF"> --factory</span><span style="color:#ADDCFF"> dovetail_fastapi.relay:from_env</span></span></code></pre>
-          </div>
-          <div>
-            <p class="label-above">The Django project, with <code>dovetail-django</code></p>
-            <pre
-              data-lang="python"
-            ><code><span class="line"><span style="color:#BDC4CC"># settings.py</span></span>
+            </div>
+            <div>
+              <p class="label-above">The Django project, with <code>dovetail-django</code></p>
+              <pre
+                data-lang="python"
+              ><code><span class="line"><span style="color:#BDC4CC"># settings.py</span></span>
 <span class="line"><span style="color:#91CBFF">DOVETAIL</span><span style="color:#FF9492"> =</span><span style="color:#F0F3F6"> {</span></span>
 <span class="line"><span style="color:#ADDCFF">    "AUTHORIZE"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"notes.live.authorize"</span><span style="color:#F0F3F6">,</span></span>
 <span class="line"><span style="color:#ADDCFF">    "RELAY"</span><span style="color:#F0F3F6">: {</span><span style="color:#ADDCFF">"URL"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"http://relay.internal:8000"</span><span style="color:#F0F3F6">, </span><span style="color:#ADDCFF">"SECRET"</span><span style="color:#F0F3F6">: </span><span style="color:#91CBFF">SECRET</span><span style="color:#F0F3F6">},</span></span>
@@ -921,30 +1189,30 @@
 <span class="line"></span>
 <span class="line"><span style="color:#BDC4CC"># The client gives this token in getToken().</span></span>
 <span class="line"><span style="color:#F0F3F6">token </span><span style="color:#FF9492">=</span><span style="color:#F0F3F6"> dovetail_django.relay.token_for(request.user)</span></span></code></pre>
+            </div>
           </div>
-        </div>
-        <h3>Or copy the source in</h3>
-        <p>
-          To change the markup or the behavior of a component, copy it into your app with the
-          <code>dovetail</code> command of <code>@dovetail-ts/cli</code>. It works as the
-          <code>add</code> command of shadcn/ui, with the same options. It copies the components of
-          the Ember add-ons and the WebSocket, SSE and ActionCable transports. A copy uses
-          <code>@dovetail-ts/core</code>, the protocol and Joinery from npm, and the CLI installs
-          them. To update a copy, run <code>add</code> again. The CLI shows the changes, and updates
-          each copy that you did not change. It does not overwrite a change of yours without a
-          question.
-        </p>
-        <div class="pair">
-          <pre
-            data-lang="bash"
-          ><code><span class="line"><span style="color:#BDC4CC"># Copy it in.</span></span>
+          <h3>Or copy the source in</h3>
+          <p>
+            To change the markup or the behavior of a component, copy it into your app with the
+            <code>dovetail</code> command of <code>@dovetail-ts/cli</code>. It works as the
+            <code>add</code> command of shadcn/ui, with the same options. It copies the components
+            of the Ember add-ons and the WebSocket, SSE and ActionCable transports. A copy uses
+            <code>@dovetail-ts/core</code>, the protocol and Joinery from npm, and the CLI installs
+            them. To update a copy, run <code>add</code> again. The CLI shows the changes, and
+            updates each copy that you did not change. It does not overwrite a change of yours
+            without a question.
+          </p>
+          <div class="pair">
+            <pre
+              data-lang="bash"
+            ><code><span class="line"><span style="color:#BDC4CC"># Copy it in.</span></span>
 <span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span></span>
 <span class="line"><span style="color:#BDC4CC"># Later: see the changes, then use the new version.</span></span>
 <span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span><span style="color:#91CBFF"> --diff</span></span>
 <span class="line"><span style="color:#FFB757">npx</span><span style="color:#ADDCFF"> @dovetail-ts/cli</span><span style="color:#ADDCFF"> add</span><span style="color:#ADDCFF"> connection-badge</span><span style="color:#91CBFF"> --overwrite</span></span></code></pre>
-          <pre
-            data-lang="jsonc"
-          ><code><span class="line"><span style="color:#BDC4CC">// dovetail.json: the folder of the copies,</span></span>
+            <pre
+              data-lang="jsonc"
+            ><code><span class="line"><span style="color:#BDC4CC">// dovetail.json: the folder of the copies,</span></span>
 <span class="line"><span style="color:#BDC4CC">// and a hash of each file that add wrote</span></span>
 <span class="line"><span style="color:#F0F3F6">{</span></span>
 <span class="line"><span style="color:#72F088">  "path"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"app/dovetail"</span><span style="color:#F0F3F6">,</span></span>
@@ -953,56 +1221,110 @@
 <span class="line"><span style="color:#72F088">    "ember/status.ts"</span><span style="color:#F0F3F6">: </span><span style="color:#ADDCFF">"7ffc…"</span></span>
 <span class="line"><span style="color:#F0F3F6">  }</span></span>
 <span class="line"><span style="color:#F0F3F6">}</span></span></code></pre>
-        </div>
-        <p>
-          The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the parts,
-          the options and the steps of an update.
-        </p>
-        <p>
-          Start with the <a href="guide/getting-started/introduction.md">introduction</a> of the
-          <a href="guide/">guide</a>. See each component in the <a href="stories/">stories</a>.
-          Before production, read the <a href="guide/servers/security.md">security page</a>.
-        </p>
-      </section>
-      <section id="workbench">
-        <p class="eyebrow">Ember Workbench</p>
-        <h2>
-          Built on the bench<a
-            class="section-link"
-            href="#workbench"
-            aria-label="Link to “Built on the bench”"
-            >#</a
-          >
-        </h2>
-        <p>
-          Dovetail is a tool of
-          <a href="https://ember-workbench.dev/">Ember Workbench</a>. Its components use
-          <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>, its tests use
-          <a href="https://ember-workbench.dev/harnessed/">Harnessed</a>, and its stories use
-          <a href="https://ember-workbench.dev/jig/">Jig</a>. It has integrations for
-          <a href="https://ember-workbench.dev/switchyard/">switchyard</a>,
-          <a href="https://ember-workbench.dev/millwork/">Millwork</a>,
-          <a href="https://ember-workbench.dev/benchdog/">Benchdog</a> and
-          <a href="https://ember-workbench.dev/ember-lattice/">Lattice</a>.
-        </p>
-      </section>
-    </main>
+          </div>
+          <p>
+            The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the
+            parts, the options and the steps of an update.
+          </p>
+          <p>
+            Start with the <a href="guide/getting-started/introduction.md">introduction</a> of the
+            <a href="guide/">guide</a>. See each component in the <a href="stories/">stories</a>.
+            Before production, read the <a href="guide/servers/security.md">security page</a>.
+          </p>
+        </section>
+        <section class="px scn" id="workbench">
+          <h2>
+            Built on the bench<a
+              class="section-link"
+              href="#workbench"
+              aria-label="Link to “Built on the bench”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            Dovetail is a tool of
+            <a href="https://ember-workbench.dev/">Ember Workbench</a>. Its components use
+            <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>, its tests use
+            <a href="https://ember-workbench.dev/harnessed/">Harnessed</a>, and its stories use
+            <a href="https://ember-workbench.dev/jig/">Jig</a>. It has integrations for
+            <a href="https://ember-workbench.dev/switchyard/">switchyard</a>,
+            <a href="https://ember-workbench.dev/millwork/">Millwork</a>,
+            <a href="https://ember-workbench.dev/benchdog/">Benchdog</a> and
+            <a href="https://ember-workbench.dev/ember-lattice/">Lattice</a>.
+          </p>
+          <h3>Works well with</h3>
+          <div class="win">
+            <ul class="pn p4 rel">
+              <li>
+                <a href="https://ember-workbench.dev/inlay/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/inlay.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                    loading="lazy"
+                  /><span
+                    ><strong>Inlay</strong><span>Co-edited documents and meetings</span></span
+                  ></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/ledger/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/ledger.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                    loading="lazy"
+                  /><span
+                    ><strong>Ledger</strong><span>Event sourcing, with an Ember client</span></span
+                  ></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/spline/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/spline.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                    loading="lazy"
+                  /><span><strong>Spline</strong><span>Flowcharts and node editors</span></span></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/foreman/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/foreman.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                    loading="lazy"
+                  /><span
+                    ><strong>Foreman</strong><span>An agent harness for your app</span></span
+                  ></a
+                >
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <!-- workbench-footer: written by scripts/workbench-footer/footer.mjs; do not edit -->
     <!-- prettier-ignore -->
     <footer class="wb-footer">
 <div class="wb-inner">
 <div class="wb-row">
-<p class="wb-brand"><a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="24" height="24">Dovetail</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
+<a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="30" height="30">Dovetail</a>
 <ul class="wb-links">
 <li><a href="guide/">Guide</a></li>
 <li><a href="stories/">Stories</a></li>
 <li><a href="https://github.com/ember-workbench/dovetail">GitHub</a></li>
 <li><a href="llms.txt">llms.txt</a></li>
 </ul>
+<a class="wb-search" data-workbench-search="footer" href="https://ember-workbench.dev/?q=" aria-label="Search all the tools"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
 </div>
-<div class="wb-family">
-<a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
 <div class="wb-kinds">
 <div class="wb-kind"><span>Libraries</span>
 <ul class="wb-tools" data-kind="library">
@@ -1010,16 +1332,20 @@
 <li><a href="https://ember-workbench.dev/formwright/"><img src="https://ember-workbench.dev/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
 <li><a href="https://ember-workbench.dev/lattice/"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
 <li><a href="https://ember-workbench.dev/switchyard/"><img src="https://ember-workbench.dev/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
-<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/dovetail/" aria-current="page"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="16" height="16">Dovetail</a></li>
+<li><a href="https://ember-workbench.dev/ledger/"><img src="https://ember-workbench.dev/images/logos/ledger.svg" alt="" width="16" height="16">Ledger</a></li>
+<li><a href="https://ember-workbench.dev/inlay/"><img src="https://ember-workbench.dev/images/logos/inlay.svg" alt="" width="16" height="16">Inlay</a></li>
 <li><a href="https://ember-workbench.dev/real-enums/"><img src="https://ember-workbench.dev/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
 <li><a href="https://ember-workbench.dev/millwork/"><img src="https://ember-workbench.dev/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
+<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/veneer/"><img src="https://ember-workbench.dev/images/logos/veneer.svg" alt="" width="16" height="16">Veneer</a></li>
 <li><a href="https://ember-workbench.dev/marquetry/"><img src="https://ember-workbench.dev/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
 <li><a href="https://ember-workbench.dev/meridian/"><img src="https://ember-workbench.dev/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
 <li><a href="https://ember-workbench.dev/spline/"><img src="https://ember-workbench.dev/images/logos/spline.svg" alt="" width="16" height="16">Spline</a></li>
 <li><a href="https://ember-workbench.dev/scribe/"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="16" height="16">Scribe</a></li>
 <li><a href="https://ember-workbench.dev/harnessed/"><img src="https://ember-workbench.dev/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
+<li><a href="https://ember-workbench.dev/foreman/"><img src="https://ember-workbench.dev/images/logos/foreman.svg" alt="" width="16" height="16">Foreman</a></li>
+<li><a href="https://ember-workbench.dev/biscuit/"><img src="https://ember-workbench.dev/images/logos/biscuit.svg" alt="" width="16" height="16">Biscuit</a></li>
 </ul>
 </div>
 <div class="wb-kind"><span>Apps</span>
@@ -1032,10 +1358,19 @@
 <div class="wb-kind"><span>Tooling</span>
 <ul class="wb-tools" data-kind="tooling">
 <li><a href="https://ember-workbench.dev/jig/"><img src="https://ember-workbench.dev/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
+<li><a href="https://ember-workbench.dev/till/"><img src="https://ember-workbench.dev/images/logos/till.svg" alt="" width="16" height="16">Till</a></li>
+<li><a href="https://ember-workbench.dev/railyard/"><img src="https://ember-workbench.dev/images/logos/railyard.svg" alt="" width="16" height="16">Railyard</a></li>
 <li><a href="https://ember-workbench.dev/skillsaw/"><img src="https://ember-workbench.dev/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
 </ul>
 </div>
 </div>
+<div class="wb-end">
+<p class="wb-brand">MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></p>
+<p class="wb-family"><a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a></p>
+<ul class="wb-links">
+<li><a href="https://ember-workbench.dev/status/">Status</a></li>
+<li><a href="https://ember-workbench.dev/knowledge-base/">Knowledge base</a></li>
+</ul>
 </div>
 </div>
 </footer>

@@ -1,36 +1,13 @@
-// The light and dark toggle puts `.dark` on <html>, keeps the choice, and gives the same class
-// to the live demo in its frame (the same origin), so the demo follows the theme of the page.
-const SCHEME_KEY = 'dovetail-site-scheme'
-const root = document.documentElement
-const demo = document.querySelector('[data-site-demo]')
-
-function showDemoScheme(dark) {
-  try {
-    demo?.contentDocument?.documentElement.classList.toggle('dark', dark)
-  } catch {
-    // The frame is of another origin: it keeps the scheme of the system.
-  }
-}
-
-function showScheme(dark) {
-  root.classList.toggle('dark', dark)
-  for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-    toggle.setAttribute('aria-pressed', String(dark))
-  }
-  showDemoScheme(dark)
-}
-
-showScheme(root.classList.contains('dark'))
-demo?.addEventListener('load', () => showDemoScheme(root.classList.contains('dark')))
-
-for (const toggle of document.querySelectorAll('[data-site-scheme-toggle]')) {
-  toggle.addEventListener('click', () => {
-    const dark = !root.classList.contains('dark')
+// The page is dark, so each live demo in its frame (the same origin) gets the dark theme too.
+for (const frame of document.querySelectorAll('iframe[data-site-demo]')) {
+  const dark = () => {
     try {
-      localStorage.setItem(SCHEME_KEY, dark ? 'dark' : 'light')
+      frame.contentDocument?.documentElement?.classList.add('dark')
+      frame.contentDocument?.documentElement?.classList.remove('light')
     } catch {
-      // Storage is off: the choice lasts until the page closes.
+      // The frame is of another origin: it keeps the scheme of the system.
     }
-    showScheme(dark)
-  })
+  }
+  dark()
+  frame.addEventListener('load', dark)
 }
