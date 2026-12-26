@@ -145,10 +145,12 @@ class MemoryNotificationStore:
         ``next`` is the ``before`` of the older page.
         """
         limit = min(max(int(limit), 1), 100)
-        items = [n for n in reversed(self._users.get(user_id, [])) if FILTERS[filter](n)]
+        items = self._users.get(user_id, [])[::-1]
         if before is not None:
-            at = next((index for index, n in enumerate(items) if n["id"] == before), None)
-            items = items[at + 1 :] if at is not None else []
+            # The notification of the cursor can be out of the filter now, as after a mark read.
+            at = next((index for index, n in enumerate(items) if n["id"] == before), len(items))
+            items = items[at + 1 :]
+        items = [n for n in items if FILTERS[filter](n)]
         data = [copy.deepcopy(n) for n in items[:limit]]
         return {"data": data, "next": data[-1]["id"] if len(items) > limit else None}
 

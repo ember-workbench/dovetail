@@ -2,11 +2,12 @@
 
 import http.server
 import json
+import socket
 import threading
 
 import pytest
 
-from dovetail_sync.relay import RelayClient, RelayError, sign_token, verify_token
+from dovetail_sync.relay import RelayClient, RelayError, _encode, _signature, sign_token, verify_token
 
 
 def test_a_signed_token_gives_its_user():
@@ -34,6 +35,15 @@ def test_a_token_ends_after_its_time():
 @pytest.mark.parametrize("token", ["", ".", "a.b", "é.é", "e30.e30", "a.b.c", "x" * 5000])
 def test_text_that_is_not_a_token_is_not_valid(token):
     assert verify_token(token, "s3cret") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["not json", "[1]", "{}", '{"exp":"9"}', '{"user":{"id":"7"}}', '{"exp":99999999999,"user":"7"}', "\xff"],
+)
+def test_a_signed_payload_that_is_not_the_claims_of_a_user_is_not_valid(text):
+    payload = _encode(text.encode("latin-1"))
+    assert verify_token(f"{payload}.{_signature(payload, 's3cret')}", "s3cret") is None
 
 
 def test_a_user_needs_an_id():
@@ -101,6 +111,24 @@ def test_the_client_raises_when_the_relay_refuses(relay):
     relay.status = 401
     with pytest.raises(RelayError):
         RelayClient(f"http://127.0.0.1:{relay.server_port}", "bad").publish("note:1", {"data": None})
+
+
+def test_the_client_raises_when_the_answer_is_cut_or_is_not_http():
+    for answer in (b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{", b"not http\r\n\r\n"):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+
+            def serve(server=server, answer=answer):
+                connection, _ = server.accept()
+                with connection:
+                    connection.recv(65536)
+                    connection.sendall(answer)
+
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            with pytest.raises(RelayError):
+                port = server.getsockname()[1]
+                RelayClient(f"http://127.0.0.1:{port}", "s3cret", timeout=2).publish("n", {"data": None})
+            thread.join(2)
 
 
 def test_the_client_raises_when_the_relay_is_down():
