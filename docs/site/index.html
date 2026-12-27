@@ -867,10 +867,12 @@
           <div class="wo" data-works-on="dovetail" style="--wo-accent:light-dark(#155e75,#22d3ee)">
 <nav class="wo-rack" aria-label="The hosts of Dovetail">
 <div class="wo-shelf">
-<p class="wo-shelf-label"><span>Servers</span><span>2</span></p>
+<p class="wo-shelf-label"><span>Servers</span><span>4</span></p>
 <ul class="wo-gems">
 <li><a class="wo-gem" href="#servers-rails" data-host="rails" aria-current="true"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Rails</span></a></li>
 <li><a class="wo-gem" href="#servers-node" data-host="node"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Node</span></a></li>
+<li><a class="wo-gem" href="#servers-django" data-host="django"><img src="https://ember-workbench.dev/images/hosts/django.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Django</span></a></li>
+<li><a class="wo-gem" href="#servers-fastapi" data-host="fastapi"><img src="https://ember-workbench.dev/images/hosts/fastapi.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">FastAPI</span></a></li>
 </ul>
 </div>
 <div class="wo-shelf">
@@ -899,7 +901,7 @@
 <section class="wo-panel" id="servers-node" data-host="node" data-palette-section="Works on › Node" aria-labelledby="servers-node-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/node.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-node-title">Node</h3>
 <p>The Dovetail server for Node, on Hono and ws, with rooms, presence, the store feed, notifications and the auth hooks.</p></div>
-<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<span class="wo-status is-ok">On npm · 2.4.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/server</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/server" hidden>Copy</button></div>
 <ul class="wo-links">
 <li><a href="https://www.npmjs.com/package/@dovetail-ts/server"><code>@dovetail-ts/server</code> on npm</a></li>
@@ -907,10 +909,32 @@
 <li><a href="https://github.com/ember-workbench/dovetail/tree/main/packages/server">Source</a></li>
 </ul>
 </section>
+<section class="wo-panel" id="servers-django" data-host="django" data-palette-section="Works on › Django" aria-labelledby="servers-django-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/django.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-django-title">Django <span class="wo-lang">Python</span></h3>
+<p>The Dovetail server for Django: the WebSocket, SSE and Socket.IO endpoints, settings for the hooks, model decorators and stores on the ORM.</p></div>
+<span class="wo-status is-ok">On PyPI · 2.0.1</span></div>
+<div class="wo-install"><code>pip install dovetail-django</code><button type="button" class="wo-copy" data-copy="pip install dovetail-django" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://pypi.org/project/dovetail-django/"><code>dovetail-django</code> on PyPI</a></li>
+<li><a href="guide/servers/django.md">Guide: Django</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/python/dovetail-django">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-fastapi" data-host="fastapi" data-palette-section="Works on › FastAPI" aria-labelledby="servers-fastapi-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/fastapi.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-fastapi-title">FastAPI <span class="wo-lang">Python</span></h3>
+<p>The Dovetail server for FastAPI and Starlette: one middleware with the WebSocket, SSE and Socket.IO endpoints, and the hooks.</p></div>
+<span class="wo-status is-ok">On PyPI · 2.0.1</span></div>
+<div class="wo-install"><code>pip install dovetail-fastapi</code><button type="button" class="wo-copy" data-copy="pip install dovetail-fastapi" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://pypi.org/project/dovetail-fastapi/"><code>dovetail-fastapi</code> on PyPI</a></li>
+<li><a href="guide/servers/fastapi.md">Guide: FastAPI</a></li>
+<li><a href="https://github.com/ember-workbench/dovetail/tree/main/python/dovetail-fastapi">Source</a></li>
+</ul>
+</section>
 <section class="wo-panel" id="servers-hocuspocus" data-host="hocuspocus" data-palette-section="Works on › Hocuspocus" aria-labelledby="servers-hocuspocus-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/hocuspocus.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-hocuspocus-title">Hocuspocus</h3>
 <p>Syncs a Yjs document and its presence through a Hocuspocus server.</p></div>
-<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<span class="wo-status is-ok">On npm · 2.4.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/hocuspocus</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/hocuspocus" hidden>Copy</button></div>
 <ul class="wo-links">
 <li><a href="https://www.npmjs.com/package/@dovetail-ts/hocuspocus"><code>@dovetail-ts/hocuspocus</code> on npm</a></li>
@@ -921,7 +945,7 @@
 <section class="wo-panel" id="servers-liveblocks" data-host="liveblocks" data-palette-section="Works on › Liveblocks" aria-labelledby="servers-liveblocks-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/liveblocks.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-liveblocks-title">Liveblocks</h3>
 <p>Gives doc sync, presence and the store feed through a Liveblocks room.</p></div>
-<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<span class="wo-status is-ok">On npm · 2.4.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/liveblocks</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/liveblocks" hidden>Copy</button></div>
 <ul class="wo-links">
 <li><a href="https://www.npmjs.com/package/@dovetail-ts/liveblocks"><code>@dovetail-ts/liveblocks</code> on npm</a></li>
@@ -932,7 +956,7 @@
 <section class="wo-panel" id="servers-partykit" data-host="partykit" data-palette-section="Works on › PartyKit" aria-labelledby="servers-partykit-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/partykit.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-partykit-title">PartyKit</h3>
 <p>Gives doc sync, presence and the store feed through a PartyKit or PartyServer party.</p></div>
-<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<span class="wo-status is-ok">On npm · 2.4.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/partykit</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/partykit" hidden>Copy</button></div>
 <ul class="wo-links">
 <li><a href="https://www.npmjs.com/package/@dovetail-ts/partykit"><code>@dovetail-ts/partykit</code> on npm</a></li>
@@ -943,7 +967,7 @@
 <section class="wo-panel" id="servers-supabase" data-host="supabase" data-palette-section="Works on › Supabase" aria-labelledby="servers-supabase-title">
 <div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/supabase.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-supabase-title">Supabase</h3>
 <p>Feeds the Postgres changes of Supabase Realtime into the store, and gives presence.</p></div>
-<span class="wo-status is-ok">On npm · 2.1.0</span></div>
+<span class="wo-status is-ok">On npm · 2.4.0</span></div>
 <div class="wo-install"><code>pnpm add @dovetail-ts/supabase</code><button type="button" class="wo-copy" data-copy="pnpm add @dovetail-ts/supabase" hidden>Copy</button></div>
 <ul class="wo-links">
 <li><a href="https://www.npmjs.com/package/@dovetail-ts/supabase"><code>@dovetail-ts/supabase</code> on npm</a></li>
