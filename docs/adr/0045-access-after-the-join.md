@@ -1,6 +1,6 @@
 # 0045: The end of the read access, and the refused doc updates
 
-Status: proposed (2026-12-29). It adds to ADR 0007 (the auth hooks), ADR 0015 (the doc session)
+Status: accepted (2026-12-29). It adds to ADR 0007 (the auth hooks), ADR 0015 (the doc session)
 and ADR 0027 (the bus).
 
 ## Context
