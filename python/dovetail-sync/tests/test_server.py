@@ -504,12 +504,13 @@ class TestDocs:
 
     async def test_refuses_a_doc_update_and_a_step_2_that_authorize_does_not_allow_as_a_write(self):
         s = Server(authorize=lambda user, room, action: action == "join")
+        refusal = {"code": "forbidden", "room": "n", "doc": "d"}
         a, wa, _ = await connect(s, room="n")
         b, wb, _ = await connect(s, room="n")
         await send(a, {"type": "doc-update", "room": "n", "doc": "d", "update": "AAEC"})
-        assert wa.next()["code"] == "forbidden"
+        assert refusal.items() <= wa.next().items()
         await send(a, {"type": "doc-sync", "room": "n", "doc": "d", "step": 2, "update": "AAEC"})
-        assert wa.next()["code"] == "forbidden"
+        assert refusal.items() <= wa.next().items()
         assert wb.frames == []
         await send(b, {"type": "doc-sync", "room": "n", "doc": "d", "step": 1, "stateVector": ""})
         assert wb.next()["update"] == ""

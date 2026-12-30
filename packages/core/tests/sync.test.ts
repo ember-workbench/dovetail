@@ -130,6 +130,26 @@ describe('SyncClient', () => {
     expect(connection.rooms).toEqual(['note:1'])
   })
 
+  it('dead-letters a write to a room that the server removed it from', async () => {
+    const { server, clock, client } = await setup()
+    client.subscribe('note:1')
+    await settle(clock)
+    server.options.onJoin = () => ({ error: 'forbidden' })
+    // The first write is on its way at the removal, so the server answers `not-joined`.
+    server.options.onWrite = () => ({ error: 'not-joined' })
+    server.push({ type: 'error', code: 'forbidden', room: 'note:1', message: 'No.' })
+    const first = await client.write('note:1', edit('1', 'A'))
+    await settle(clock, 1000)
+    const second = await client.write('note:1', edit('2', 'B'))
+    await settle(clock)
+    expect(client.state.deadLetters.map(d => [d.id, d.status])).toEqual([
+      [first, 403],
+      [second, 403],
+    ])
+    expect(client.state.queued).toBe(0)
+    expect(server.sent('write').length).toBeLessThan(2)
+  })
+
   it('dead-letters each write to a forbidden room, and sends the writes of other rooms', async () => {
     const { server, clock, client } = await setup({
       onJoin: (room): JoinAnswer => (room === 'secret' ? { error: 'forbidden' } : {}),

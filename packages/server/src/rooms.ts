@@ -2,6 +2,7 @@
 // bus to the other servers of the app (ADR 0027).
 import { SIGNAL_VERSION, parseMessage } from '@dovetail-ts/protocol'
 import type { JsonObject, ServerMessage, SignalMessage, StoreOp } from '@dovetail-ts/protocol'
+import type { Target } from './access'
 import type { BusMessage, ServerBus } from './bus'
 import type { ServerClock, ServerLimits, User } from './options'
 import { Room } from './room'
@@ -17,6 +18,8 @@ export interface RoomsOptions {
   /** True when the server relays signals. */
   signals: boolean
   bus: ServerBus | undefined
+  /** Checks the join right of the sessions again, for another server of the bus. */
+  reauthorize(target: Target): void
   /** Gets each exception of the bus. */
   report(error: unknown): void
 }
@@ -204,6 +207,8 @@ export class Rooms<U extends User> {
         return
       case 'signal':
         return this.#signalFromBus(message)
+      case 'reauthorize':
+        return this.#options.reauthorize(message)
       default:
         throw new Error('dovetail: the bus gave a message of an unknown type')
     }

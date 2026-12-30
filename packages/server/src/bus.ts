@@ -42,6 +42,11 @@ export type BusMessage =
       user?: { id: string }
       data: JsonObject
     }
+  /**
+   * Asks each server to check the join right of its sessions again (ADR 0045), in `room`, of the
+   * user `user`, or of that user in that room.
+   */
+  | { type: 'reauthorize'; server: string; room?: string; user?: string }
 
 /**
  * Carries the changes of the rooms between the servers of one app, for example with Redis

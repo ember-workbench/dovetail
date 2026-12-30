@@ -376,7 +376,14 @@ export function conformanceCases(): ConformanceCase[] {
             update: 'AAEC',
           },
         },
-        { expect: { type: 'error', code: 'forbidden' } },
+        {
+          expect: {
+            type: 'error',
+            code: 'forbidden',
+            room: 'conformance:read-only',
+            doc: 'doc-update-read-only',
+          },
+        },
         {
           send: {
             type: 'doc-sync',
@@ -386,7 +393,14 @@ export function conformanceCases(): ConformanceCase[] {
             update: 'AAED',
           },
         },
-        { expect: { type: 'error', code: 'forbidden' } },
+        {
+          expect: {
+            type: 'error',
+            code: 'forbidden',
+            room: 'conformance:read-only',
+            doc: 'doc-update-read-only',
+          },
+        },
         {
           send: {
             type: 'doc-sync',

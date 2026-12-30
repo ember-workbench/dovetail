@@ -20,6 +20,9 @@ export interface User {
 /** The actions that the host `authorize` hook decides (ADR 0007). */
 export type RoomAction = 'join' | 'write'
 
+/** The sessions that `reauthorize` checks: in a room, of a user (its id), or of a user in a room. */
+export type AccessTarget = { room: string; user?: string } | { room?: string; user: string }
+
 /** The answer of `handleWrite`: an ack (with the server document), or a reject with a 4xx status. */
 export type WriteResult =
   { ok: true; document?: JsonApiDocument } | { ok: false; status: number; errors: JsonApiError[] }
@@ -99,7 +102,8 @@ export interface DovetailServerOptions<U extends User = User> {
   allowAnonymous?: boolean
   /**
    * Decides each join and each write. Only `true` allows. Without it, each one is allowed, and
-   * the server warns at the start when it has `authenticate`.
+   * the server warns at the start when it has `authenticate`. The join right stays until the
+   * session leaves the room: call `reauthorize` when you take it away (ADR 0045).
    */
   authorize?(user: U | null, room: string, action: RoomAction): boolean | Promise<boolean>
   /**

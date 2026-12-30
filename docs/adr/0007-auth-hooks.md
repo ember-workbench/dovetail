@@ -1,6 +1,6 @@
 # 0007: Auth through host hooks
 
-Status: accepted (2026-12-03)
+Status: accepted (2026-12-03). ADR 0045 adds a check of the read access after the join.
 
 ## Decision
 

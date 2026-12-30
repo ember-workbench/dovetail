@@ -6,16 +6,18 @@ import type { ClientMessage, ServerTransport } from '@dovetail-ts/protocol'
 import { Connection, DocSession } from '../src/index.ts'
 import { FakeClock, FakeHub, NetworkSwitch } from '../../test-support/src/index.ts'
 import { createDovetailServer } from '../../server/src/server.ts'
+import type { DovetailServerOptions } from '../../server/src/server.ts'
+import { MemoryDocPersistence } from '../../server/src/stores.ts'
 import { yjsEngine } from '../../crdt-yjs/src/index.ts'
 import { loroEngine } from '../../crdt-loro/src/index.ts'
 import { settle } from './helpers.ts'
 
 /** A real server core on a FakeHub, and a function that opens a client with a DocSession. */
-function world(engine: DocEngine) {
+function world(engine: DocEngine, options: DovetailServerOptions = {}) {
   const clock = new FakeClock()
   const network = new NetworkSwitch()
   const hub = new FakeHub({ clock, network })
-  const server = createDovetailServer({ clock })
+  const server = createDovetailServer({ clock, ...options })
   const peers: ServerTransport[] = []
   const sent: ClientMessage[] = []
   hub.onConnection(peer => {
@@ -440,5 +442,391 @@ describe.each([
     const a = await w.client(new MemoryDocStorage(), false, undefined, undefined, cache)
     await settle(w.clock)
     expect(a.session.synced).toBe(true)
+  })
+
+  describe('when the server refuses an update', () => {
+    /** A server with a write right and a join right that the test can take away. */
+    const guarded = (more: DovetailServerOptions = {}) => {
+      const rights = { join: true, write: true }
+      return {
+        rights,
+        ...world(engine, { authorize: (_u, _r, action) => rights[action], ...more }),
+      }
+    }
+
+    it('keeps the update, is not synced, and tells the app once', async () => {
+      const w = guarded()
+      const a = await w.client()
+      await settle(w.clock)
+      const refusals: (string | undefined)[] = []
+      a.session.onRefusalChange(refusal => refusals.push(refusal?.code))
+      w.rights.write = false
+      a.map.set('title', 'Refused')
+      await settle(w.clock)
+      a.map.set('body', 'Refused too')
+      await settle(w.clock)
+      expect(a.session.synced).toBe(false)
+      expect(a.session.refusal?.code).toBe('forbidden')
+      expect(refusals).toEqual(['forbidden'])
+      expect(await a.storage.load('note:1', 'body')).toHaveLength(2)
+    })
+
+    it('sends the refused update again after the server accepts a later one', async () => {
+      const w = guarded()
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      const refusals: (string | undefined)[] = []
+      a.session.onRefusalChange(refusal => refusals.push(refusal?.code))
+      w.rights.write = false
+      a.map.set('title', 'Refused')
+      await settle(w.clock)
+      w.rights.write = true
+      a.map.set('body', 'Accepted')
+      await settle(w.clock)
+      expect(b.map.entries().sort()).toEqual([
+        ['body', 'Accepted'],
+        ['title', 'Refused'],
+      ])
+      expect(a.session.synced).toBe(true)
+      expect(refusals).toEqual(['forbidden', undefined])
+      expect(await a.storage.load('note:1', 'body')).toEqual([])
+    })
+
+    it('sends the refused update again at the next join', async () => {
+      const w = guarded()
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      w.rights.write = false
+      a.map.set('title', 'Refused')
+      await settle(w.clock)
+      w.rights.write = true
+      w.peers[0]!.close(1006, 'drop')
+      await settle(w.clock, 1000)
+      expect(b.map.get('title')).toBe('Refused')
+      expect(a.session.synced).toBe(true)
+      expect(a.session.refusal).toBeUndefined()
+    })
+
+    it('keeps the updates that it did not send, when a ping has no answer in time', async () => {
+      let stall: Promise<boolean> | undefined
+      let go = (_allowed: boolean) => {}
+      const w = world(engine, {
+        authorize: (_u, _r, action) => (action === 'write' && stall) || true,
+      })
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      for (const key of ['a', 'b', 'c']) {
+        a.map.set(key, 1)
+        await settle(w.clock)
+      }
+      stall = new Promise(resolve => (go = resolve))
+      w.network.set('online')
+      await settle(w.clock, 1000)
+      // The ack timeout is 15 s, and the heartbeat of 30 s does not close the connection yet.
+      await settle(w.clock, 16_000)
+      expect(a.session.synced).toBe(false)
+      stall = undefined
+      go(true)
+      await settle(w.clock)
+      a.map.set('d', 1)
+      await settle(w.clock, 5000)
+      expect(
+        b.map
+          .entries()
+          .map(([key]) => key)
+          .sort(),
+      ).toEqual(['a', 'b', 'c', 'd'])
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('stops the round of an earlier join, so it does not clear the updates', async () => {
+      const w = world(engine)
+      const storage = new MemoryDocStorage()
+      const a = await w.client(storage)
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      for (const key of ['a', 'b', 'c']) {
+        a.map.set(key, 1)
+        await settle(w.clock)
+      }
+      // Each pong waits for the test, so a second join can come during the first round.
+      const pongs: (() => void)[] = []
+      const ping = a.connection.ping.bind(a.connection)
+      a.connection.ping = async () => {
+        await ping()
+        await new Promise<void>(resolve => pongs.push(resolve))
+      }
+      w.network.set('online')
+      await settle(w.clock, 1000)
+      const peer = [...w.peers].reverse().find(p => p.isOpen)!
+      peer.send({ type: 'error', code: 'internal', room: 'note:1', message: 'Internal error.' })
+      await settle(w.clock)
+      pongs.shift()?.()
+      await settle(w.clock, 1000)
+      expect(w.sent.filter(m => m.type === 'join')).toHaveLength(3)
+      pongs.shift()?.()
+      await settle(w.clock)
+      expect(a.session.synced).toBe(false)
+      expect(await storage.load('note:1', 'body')).toHaveLength(3)
+    })
+
+    it('sends a long list of updates below the frame limit of the server', async () => {
+      const w = world(engine)
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      for (let i = 0; i < 250; i++) a.map.set(`k${i}`, i)
+      await settle(w.clock)
+      w.network.set('online')
+      const connections = w.peers.length
+      for (let i = 0; i < 5; i++) await settle(w.clock, 1000)
+      expect(b.map.entries()).toHaveLength(250)
+      expect(a.session.synced).toBe(true)
+      expect(w.peers).toHaveLength(connections + 2)
+    })
+
+    it('sends one stored update at a join, and no other when the server refuses it', async () => {
+      const w = guarded()
+      const a = await w.client()
+      await settle(w.clock)
+      w.rights.write = false
+      for (let i = 0; i < 3; i++) {
+        a.map.set('title', `Refused ${i}`)
+        await settle(w.clock)
+      }
+      w.sent.length = 0
+      w.peers[0]!.close(1006, 'drop')
+      await settle(w.clock, 1000)
+      expect(w.sent.filter(m => m.type === 'doc-update')).toHaveLength(1)
+      expect(await a.storage.load('note:1', 'body')).toHaveLength(3)
+    })
+
+    it('drops an update that is not valid, and tells the app', async () => {
+      const w = guarded({ validateUpdate: () => false })
+      const cache = new MemoryDocCache()
+      const a = await w.client(new MemoryDocStorage(), false, undefined, undefined, cache)
+      await settle(w.clock)
+      const before = await cache.load('note:1', 'body')
+      a.map.set('title', 'Bad')
+      await settle(w.clock)
+      expect(a.session.refusal?.code).toBe('invalid-message')
+      expect(a.session.synced).toBe(false)
+      // A retry cannot help, so a reload of the page shows the document of the server.
+      expect(await a.storage.load('note:1', 'body')).toEqual([])
+      await a.session.destroy()
+      expect(await cache.load('note:1', 'body')).toEqual(before)
+    })
+
+    it('is not synced again after an update that is not valid', async () => {
+      let valid = true
+      const w = world(engine, { validateUpdate: () => valid })
+      const cache = new MemoryDocCache()
+      const a = await w.client(new MemoryDocStorage(), false, undefined, undefined, cache)
+      await settle(w.clock)
+      const before = await cache.load('note:1', 'body')
+      valid = false
+      a.map.set('title', 'Bad')
+      await settle(w.clock)
+      valid = true
+      a.map.set('body', 'Good')
+      await settle(w.clock)
+      w.peers[0]!.close(1006, 'drop')
+      await settle(w.clock, 1000)
+      // The document of the page has an update that the server never gets.
+      expect(a.session.synced).toBe(false)
+      expect(a.session.refusal?.code).toBe('invalid-message')
+      expect(await a.storage.load('note:1', 'body')).toEqual([])
+      expect(await cache.load('note:1', 'body')).toEqual(before)
+    })
+
+    it('asks for the document again when the server could not load it', async () => {
+      const docs = new MemoryDocPersistence()
+      const load = docs.load.bind(docs)
+      let broken = false
+      docs.load = (room, doc) => {
+        if (broken) throw new Error('the database is down')
+        return load(room, doc)
+      }
+      const w = world(engine, { docs })
+      const b = await w.client()
+      await settle(w.clock)
+      b.map.set('title', 'Plan')
+      await settle(w.clock)
+      broken = true
+      const a = await w.client()
+      await settle(w.clock)
+      expect(a.session.refusal?.code).toBe('internal')
+      broken = false
+      a.map.set('body', 'Text')
+      await settle(w.clock)
+      expect(a.map.get('title')).toBe('Plan')
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('keeps an update that the server did not check out of the cache', async () => {
+      const w = world(engine, { validateUpdate: () => false })
+      const cache = new MemoryDocCache()
+      const storage = new MemoryDocStorage()
+      const a = await w.client(storage, false, undefined, undefined, cache)
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      a.map.set('title', 'Bad')
+      await settle(w.clock)
+      await a.session.destroy()
+      w.network.set('online')
+      const b = await w.client(storage, false, undefined, undefined, cache)
+      expect(b.map.get('title')).toBe('Bad')
+      await settle(w.clock)
+      expect(b.session.refusal?.code).toBe('invalid-message')
+      await b.session.destroy()
+      const c = await w.client(storage, false, undefined, undefined, cache)
+      await settle(w.clock)
+      expect(c.map.get('title')).toBeUndefined()
+      expect(c.session.synced).toBe(true)
+    })
+
+    it('sends the updates of many documents below the frame limit of the server', async () => {
+      const w = world(engine)
+      const a = await w.client()
+      await settle(w.clock)
+      const sessions = await Promise.all(
+        ['b', 'c'].map(async doc => {
+          const session = new DocSession({
+            connection: a.connection,
+            room: 'note:1',
+            doc,
+            handle: engine.create(),
+            storage: new MemoryDocStorage(),
+            clock: w.clock,
+          })
+          await session.start()
+          return session
+        }),
+      )
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      const all = [a.session, ...sessions]
+      for (const session of all)
+        for (let i = 0; i < 120; i++) session.handle.map('fields').set(`k${i}`, i)
+      await settle(w.clock)
+      const connections = w.peers.length
+      w.network.set('online')
+      for (let i = 0; i < 8; i++) await settle(w.clock, 1000)
+      expect(all.map(session => session.synced)).toEqual([true, true, true])
+      expect(w.peers).toHaveLength(connections + 1)
+    })
+
+    it('does not go over the frame limit while the server refuses one update', async () => {
+      // An `internal` error for the second update only, at each send of it.
+      let count = 0
+      let second = ''
+      const docs = new MemoryDocPersistence()
+      const w = world(engine, {
+        docs: {
+          load: (room, doc) => docs.load(room, doc),
+          append: (room, doc, update) => {
+            if (++count === 2) second = update
+            if (update === second) throw new Error('the row is locked')
+            return docs.append(room, doc, update)
+          },
+        },
+      })
+      const a = await w.client()
+      await settle(w.clock)
+      for (let i = 0; i < 100; i++) {
+        a.map.set(`k${i}`, i)
+        await settle(w.clock, 200)
+      }
+      expect(a.session.synced).toBe(false)
+      expect(w.peers).toHaveLength(1)
+      expect(w.sent.filter(m => m.type === 'doc-update').length).toBeLessThan(2500)
+    })
+
+    it('sends the waiting updates with no new edit, when the server answers again', async () => {
+      let stall: Promise<boolean> | undefined
+      let go = (_allowed: boolean) => {}
+      const w = world(engine, {
+        authorize: (_u, _r, action) => (action === 'write' && stall) || true,
+      })
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      for (const key of ['a', 'b', 'c']) a.map.set(key, 1)
+      await settle(w.clock)
+      stall = new Promise(resolve => (go = resolve))
+      w.network.set('online')
+      await settle(w.clock, 1000)
+      await settle(w.clock, 16_000)
+      stall = undefined
+      go(true)
+      await settle(w.clock, 5000)
+      expect(b.map.entries()).toHaveLength(3)
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('ignores the refusal of another document of the room', async () => {
+      const w = guarded()
+      const a = await w.client()
+      await settle(w.clock)
+      const error = { type: 'error', code: 'forbidden', message: 'No.' } as const
+      w.peers[0]!.send({ ...error, room: 'note:1', doc: 'other' })
+      w.peers[0]!.send({ ...error, room: 'note:2', doc: 'body' })
+      w.peers[0]!.send(error)
+      a.map.set('title', 'Plan')
+      await settle(w.clock)
+      expect(a.session.refusal).toBeUndefined()
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('stops when the server removes it from the room, and starts again at the next join', async () => {
+      const w = guarded()
+      const a = await w.client()
+      const b = await w.client()
+      await settle(w.clock)
+      b.session.handle.awareness.setLocalStateField('user', { id: 'u2' })
+      await settle(w.clock)
+      const peer = b.connection.session ?? ''
+      expect(a.session.handle.awareness.getStates().has(peer)).toBe(true)
+      w.rights.join = false
+      await w.server.reauthorize({ room: 'note:1' })
+      await settle(w.clock)
+      expect(a.session.synced).toBe(false)
+      expect(a.session.refusal?.code).toBe('forbidden')
+      expect(a.session.handle.awareness.getStates().has(peer)).toBe(false)
+      w.sent.length = 0
+      a.map.set('title', 'Offline')
+      a.session.handle.awareness.setLocalStateField('user', { id: 'u1' })
+      await settle(w.clock, 15_000)
+      expect(w.sent.filter(m => m.type !== 'ping')).toEqual([])
+      w.rights.join = true
+      await Promise.all([a.connection.join('note:1'), b.connection.join('note:1'), settle(w.clock)])
+      await settle(w.clock)
+      expect(b.map.get('title')).toBe('Offline')
+      expect(a.session.synced).toBe(true)
+      expect(a.session.refusal).toBeUndefined()
+    })
+
+    it('tells the app that the server refused the join', async () => {
+      const w = guarded()
+      w.rights.join = false
+      const a = await w.client()
+      await settle(w.clock)
+      expect(a.session.refusal?.code).toBe('forbidden')
+      const late = await w.client(new MemoryDocStorage(), true)
+      await settle(w.clock)
+      expect(late.session.refusal?.code).toBe('forbidden')
+    })
   })
 })

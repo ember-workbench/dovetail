@@ -153,18 +153,19 @@ const server = createDovetailServer({
 
 ## Push changes from your code
 
-| Method                    | What it does                                                                                                         |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `accept(transport)`       | Serves one connection: a `ServerTransport` (a `TextSocket`, or the server end of a `FakeHub`).                       |
-| `publish(room, document)` | Sends a JSON:API document to the store feed of a room. Gives the cursor.                                             |
-| `remove(room, ref)`       | Sends the delete of one record. Gives the cursor.                                                                    |
-| `notify(userId, payload)` | Makes, stores and sends a notification. `payload`: `verb`, `actor`, `target`, and an optional `id` and `attributes`. |
-| `markRead(userId, id)`    | Sets `readAt`, and feeds the change to the per-user room.                                                            |
-| `archive(userId, id)`     | Sets `archivedAt`, and feeds the change.                                                                             |
-| `markAllRead(userId)`     | Marks each unread notification as read. Gives the count.                                                             |
-| `authenticate(token)`     | The user of a token, with the hook. Null on a refusal or an error.                                                   |
-| `notifications`           | The `NotificationStore`.                                                                                             |
-| `close()`                 | Closes each connection.                                                                                              |
+| Method                        | What it does                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accept(transport)`           | Serves one connection: a `ServerTransport` (a `TextSocket`, or the server end of a `FakeHub`).                                                                                                            |
+| `publish(room, document)`     | Sends a JSON:API document to the store feed of a room. Gives the cursor.                                                                                                                                  |
+| `remove(room, ref)`           | Sends the delete of one record. Gives the cursor.                                                                                                                                                         |
+| `notify(userId, payload)`     | Makes, stores and sends a notification. `payload`: `verb`, `actor`, `target`, and an optional `id` and `attributes`.                                                                                      |
+| `markRead(userId, id)`        | Sets `readAt`, and feeds the change to the per-user room.                                                                                                                                                 |
+| `archive(userId, id)`         | Sets `archivedAt`, and feeds the change.                                                                                                                                                                  |
+| `markAllRead(userId)`         | Marks each unread notification as read. Gives the count.                                                                                                                                                  |
+| `authenticate(token)`         | The user of a token, with the hook. Null on a refusal or an error.                                                                                                                                        |
+| `reauthorize({ room, user })` | Asks again for the `join` right of the sessions in a room, of a user, or of a user in a room, and removes the sessions with no right. Call it when you take a right away. Gives the count of this server. |
+| `notifications`               | The `NotificationStore`.                                                                                                                                                                                  |
+| `close()`                     | Closes each connection.                                                                                                                                                                                   |
 
 ```ts
 server.publish('note:1', { data: { type: 'note', id: '1', attributes: { title: 'Plan' } } })
@@ -275,6 +276,9 @@ The rules of the bus:
 - A server adds the feed ops of another server only to a room that it has.
 - A server removes the awareness state of a client of another server after `awarenessTimeout`
   with no update. Thus a server that stops does not leave its states.
+- `reauthorize` sends a `reauthorize` message, and each server checks its own sessions. It rejects
+  when `publish` fails. An older server sends the message to `onError` and does no check, so update
+  all the servers first.
 - `close()` stops the listener of the bus.
 
 What changes with a bus:
