@@ -776,6 +776,118 @@ describe.each([
       expect(a.session.synced).toBe(true)
     })
 
+    it.each([
+      ['the storage has the updates', false],
+      ['the storage does not work', true],
+    ])('sends each update one time to a slow server, when %s', async (_case, broken) => {
+      const clocks: FakeClock[] = []
+      const docs = new MemoryDocPersistence()
+      let appends = 0
+      const w = world(engine, {
+        docs: {
+          load: (room, doc) => docs.load(room, doc),
+          append: async (room, doc, update) => {
+            appends++
+            await new Promise<void>(resolve => clocks[0]!.setTimeout(resolve, 100))
+            return docs.append(room, doc, update)
+          },
+        },
+      })
+      clocks.push(w.clock)
+      const storage = new MemoryDocStorage()
+      const load = storage.load.bind(storage)
+      const a = await w.client(storage)
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      const fail = () => Promise.reject(new Error('the database is closed'))
+      if (broken) storage.append = storage.load = fail
+      for (let i = 0; i < 180; i++) a.map.set(`k${i}`, i)
+      await settle(w.clock)
+      w.network.set('online')
+      await settle(w.clock, 1000)
+      for (let i = 0; i < 400; i++) {
+        w.clock.tick(100)
+        for (let j = 0; j < 3; j++) await new Promise<void>(resolve => setImmediate(resolve))
+      }
+      storage.load = load
+      await settle(w.clock, 5000)
+      expect(appends).toBe(180)
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('sends the edits that the storage could not keep, when it cannot load', async () => {
+      const w = world(engine)
+      const storage = new MemoryDocStorage()
+      const load = storage.load.bind(storage)
+      const a = await w.client(storage)
+      const b = await w.client()
+      await settle(w.clock)
+      w.network.set('offline')
+      await settle(w.clock)
+      const broken = () => Promise.reject(new Error('the database is closed'))
+      storage.append = broken
+      storage.load = broken
+      a.map.set('a', 1)
+      a.map.set('b', 2)
+      await settle(w.clock)
+      w.sent.length = 0
+      w.network.set('online')
+      await settle(w.clock, 1000)
+      for (let i = 0; i < 6; i++) await settle(w.clock, 5000)
+      expect(b.map.entries()).toHaveLength(2)
+      expect(w.sent.filter(m => m.type === 'doc-update')).toHaveLength(2)
+      // The storage can have an edit of an earlier page, which the server does not have.
+      expect(a.session.synced).toBe(false)
+      storage.load = load
+      await settle(w.clock, 5000)
+      expect(a.session.synced).toBe(true)
+    })
+
+    it('keeps an edit of a listener out of the cache until the server has it', async () => {
+      let valid = true
+      const w = world(engine, { validateUpdate: () => valid })
+      const cache = new MemoryDocCache()
+      const storage = new MemoryDocStorage()
+      const edit = (session: DocSession) =>
+        session.onSyncChange(synced => {
+          if (!synced || !valid) return
+          valid = false
+          session.handle.map('fields').set('title', 'Bad')
+        })
+      const a = await w.client(storage, false, edit, undefined, cache)
+      await settle(w.clock)
+      expect(a.session.refusal?.code).toBe('invalid-message')
+      await a.session.destroy()
+      const b = await w.client(storage, false, undefined, undefined, cache)
+      await settle(w.clock)
+      expect(b.map.get('title')).toBeUndefined()
+      expect(b.session.synced).toBe(true)
+    })
+
+    it('is not synced when a listener of the refusal makes an edit', async () => {
+      const w = guarded()
+      const a = await w.client()
+      await settle(w.clock)
+      w.rights.write = false
+      a.map.set('title', 'Refused')
+      await settle(w.clock)
+      const atSync: number[] = []
+      a.session.onRefusalChange(refusal => {
+        if (!refusal) a.map.set('body', 'Listener')
+      })
+      a.session.onSyncChange(synced => {
+        if (synced) atSync.push(w.sent.filter(m => m.type === 'ping').length)
+      })
+      w.rights.write = true
+      w.sent.length = 0
+      a.map.set('note', 'Accepted')
+      await settle(w.clock)
+      // The second ping confirms the edit of the listener.
+      expect(atSync).toEqual([w.sent.filter(m => m.type === 'ping').length])
+      expect(a.session.synced).toBe(true)
+    })
+
     it('ignores the refusal of another document of the room', async () => {
       const w = guarded()
       const a = await w.client()

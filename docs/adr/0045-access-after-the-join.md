@@ -71,7 +71,10 @@ The Node, Ruby and Python servers send `room` and `doc`, and a conformance case 
 - Each join has a number. A round of an earlier join stops, and no round clears the storage before
   each stored update of the current join went out.
 - When a ping gets no answer in time and the connection stays open, the session tries again after 5
-  seconds. It sends step 1 again when the server did not answer it.
+  seconds. It sends step 1 again when the server did not answer it. It does not send the stored
+  updates again when all of them went out.
+- When the storage of the device cannot load, the session sends the updates that are in memory, and
+  tries the storage again after 5 seconds. Until then it is not `synced`.
 - The session saves a snapshot in the `DocCache` only when it is synced, which changes ADR 0030. A
   snapshot with an update that the server does not have would show it after a reload as if the
   server has it.

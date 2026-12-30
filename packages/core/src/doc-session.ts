@@ -76,7 +76,7 @@ export class DocSession {
   #lost = false
   /** True when the server refused something since the start of the round, and can take it later. */
   #refused = false
-  /** True when each stored update went out after the last join, and the server refused none. */
+  /** True when each stored update went out after the last join, and no refusal came after it. */
   #flushed = false
   /** True when the server answered the step 1 of the current join. */
   #answered = false
@@ -89,6 +89,8 @@ export class DocSession {
   #appended = 0
   /** The local updates that the storage could not keep. They go again after the next join. */
   #unsaved: Uint8Array[] = []
+  /** The count of `#unsaved` updates that went out after the last join, with no refusal after it. */
+  #unsavedSent = 0
   #destroyed = false
   #confirming = false
   #again = false
@@ -226,6 +228,7 @@ export class DocSession {
     this.#stop()
     this.#live = true
     this.#flushed = false
+    this.#unsavedSent = 0
     this.#answered = false
     void this.#confirm()
   }
@@ -251,8 +254,31 @@ export class DocSession {
   async #flush(join: number): Promise<void> {
     // An append that waits can still fail.
     await this.#chain
-    const stored = await this.#store(() => this.#storage.load(this.room, this.doc))
-    const [first, ...others] = [...this.#unsaved, ...stored]
+    let failure: { error: unknown } | undefined
+    const stored = await this.#store(() => this.#storage.load(this.room, this.doc)).catch(
+      (error: unknown): Uint8Array[] => {
+        failure = { error }
+        return []
+      },
+    )
+    const unsaved = this.#unsaved.length
+    await this.#sendAll([...this.#unsaved.slice(this.#unsavedSent), ...stored], join)
+    if (join !== this.#join || this.#refused) return
+    this.#unsavedSent = unsaved
+    if (!failure) {
+      this.#flushed = true
+      return
+    }
+    // The storage can have more updates, so the session loads it again later. The server has the
+    // updates that are only in memory now, so they do not go out again.
+    await this.connection.ping()
+    if (join !== this.#join || this.#refused) return
+    this.#unsaved.splice(0, unsaved)
+    this.#unsavedSent = 0
+    throw failure.error
+  }
+
+  async #sendAll([first, ...others]: Uint8Array[], join: number): Promise<void> {
     if (!first || join !== this.#join) return
     this.#send(first)
     if (others.length > 0) await this.connection.ping()
@@ -288,6 +314,7 @@ export class DocSession {
     } else {
       this.#refused = true
       this.#flushed = false
+      this.#unsavedSent = 0
     }
     this.#setSynced(false)
   }
@@ -348,22 +375,20 @@ export class DocSession {
     const count = this.#appended
     const done = () => join === this.#join && !this.#refused
     this.#refused = false
-    if (!this.#flushed) {
-      if (!this.#answered) this.#ask()
-      await this.#flush(join)
-    }
+    if (!this.#answered) this.#ask()
+    if (!this.#flushed) await this.#flush(join)
     if (!done()) return
     await this.connection.ping()
     if (!done()) return
-    this.#flushed = true
     if (count !== this.#appended) return
     await this.#store(() => this.#storage.clear(this.room, this.doc))
     if (!done() || count !== this.#appended) return
     this.#unsaved = []
     if (this.#lost) return
-    this.#setRefusal(undefined)
-    this.#setSynced(true)
+    // The listeners can make an edit, and the server does not have it yet.
     this.#saveSnapshot()
+    this.#setRefusal(undefined)
+    if (count === this.#appended) this.#setSynced(true)
   }
 
   #send(update: Uint8Array): void {
@@ -389,7 +414,12 @@ export class DocSession {
     // After an update that the server never takes, the document is not the one of the server.
     if (!cache || !this.#loaded || this.#lost) return
     // The cache is not the source of truth, so a failed save is not an error.
-    this.#store(() => cache.save(this.room, this.doc, this.handle.snapshot())).catch(() => {})
+    try {
+      const snapshot = this.handle.snapshot()
+      this.#store(() => cache.save(this.room, this.doc, snapshot)).catch(() => {})
+    } catch {
+      // The engine could not make the snapshot.
+    }
   }
 
   #store<T>(run: () => Promise<T>): Promise<T> {
