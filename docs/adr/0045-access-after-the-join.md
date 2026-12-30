@@ -65,11 +65,16 @@ The Node, Ruby and Python servers send `room` and `doc`, and a conformance case 
   the page then has a change that the server never gets, so this session keeps the `refusal` and is
   not `synced` again. A new session (a reload) shows the document of the server.
 - The session sends the first stored update alone and waits for a `pong`. When the server refuses
-  it, the others wait. The others go in groups. All the sessions of a connection together send 100 stored updates in one second at most. A longer list went over `maxMessagesPerSecond` (200) before, and the server closed the connection at each join.
+  it, the others wait. The others go in groups. All the sessions of a connection together send 100
+  stored updates in one second at most. A longer list went over `maxMessagesPerSecond` (200)
+  before, and the server closed the connection at each join.
 - Each join has a number. A round of an earlier join stops, and no round clears the storage before
   each stored update of the current join went out.
-- When a ping gets no answer in time and the connection stays open, the session tries again after 5 seconds. It sends step 1 again when the server did not answer it.
-- The session saves a snapshot in the `DocCache` only when it is synced, which changes ADR 0030. A snapshot with an update that the server does not have would show it after a reload as if the server has it.
+- When a ping gets no answer in time and the connection stays open, the session tries again after 5
+  seconds. It sends step 1 again when the server did not answer it.
+- The session saves a snapshot in the `DocCache` only when it is synced, which changes ADR 0030. A
+  snapshot with an update that the server does not have would show it after a reload as if the
+  server has it.
 
 ## Alternatives
 
