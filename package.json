@@ -44,7 +44,7 @@
     "@rollup/plugin-babel": "^7.2.0",
     "@types/node": "^26.6.3",
     "decorator-transforms": "^2.4.0",
-    "esbuild": "^0.27.7",
+    "esbuild": "^0.28.1",
     "eslint": "^10.12.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-ember": "^13.6.1",
