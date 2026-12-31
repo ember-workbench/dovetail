@@ -743,20 +743,26 @@ describe('Connection timeouts and heartbeat', () => {
   })
 
   it('does not let the timer of a first send fail a resend with the same id', async () => {
-    let answer: 'none' | 'ack' = 'none'
-    const { clock, connection } = setup(
-      { onWrite: () => (answer === 'none' ? 'none' : { ack: true }) },
-      { ackTimeout: 5000 },
-    )
+    const { server, clock, connection } = setup({ onWrite: () => 'none' }, { ackTimeout: 5000 })
     connection.connect()
     await settle(clock)
     const first = connection.write('w1', 'note:1', op).catch((error: unknown) => error)
-    await settle(clock, 5000)
+    await settle(clock, 3000)
+    // The drop fails the first send. Its timer would end 2 seconds from now.
+    server.peer.close(1011, 'restart')
+    await settle(clock, 100)
     expect(await first).toBeInstanceOf(NetworkError)
-    answer = 'ack'
-    const second = connection.write('w1', 'note:1', op)
+    expect(connection.state).toBe(ConnectionState.Open)
+    const answers: unknown[] = []
+    void connection.write('w1', 'note:1', op).then(
+      answer => answers.push(answer),
+      (error: unknown) => answers.push(error),
+    )
+    await settle(clock, 2500)
+    expect(answers).toEqual([])
+    server.push({ type: 'ack', ref: 'w1' })
     await settle(clock)
-    await expect(second).resolves.toEqual({ status: 'ack', ack: { type: 'ack', ref: 'w1' } })
+    expect(answers).toEqual([{ status: 'ack', ack: { type: 'ack', ref: 'w1' } }])
   })
 
   it('resolves ping when the pong comes', async () => {
@@ -796,7 +802,9 @@ describe('Connection timeouts and heartbeat', () => {
     const { server, clock, connection } = setup({}, { heartbeatInterval: 10_000 })
     connection.connect()
     await settle(clock)
+    expect(clock.pending).toBe(1)
     connection.close()
+    expect(clock.pending).toBe(0)
     await settle(clock, 30_000)
     expect(server.sent('ping')).toHaveLength(0)
   })
