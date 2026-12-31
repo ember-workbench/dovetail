@@ -17,8 +17,9 @@
 A source sends its webhooks to ``POST /dovetail/webhooks/<source>`` (the ASGI app of
 ``dovetail_django.asgi`` serves it). The deliveries are in the table ``dovetail_webhooks``
 (``manage.py migrate``), so each process has the same deliveries. ``manage.py dovetail_webhooks``
-is the worker of the outbox: it makes the attempts that are due. A delivery is a
-``webhook-delivery`` resource in the store feed, so the members of a room see each one live.
+is the worker of the outbox: it makes the attempts that are due. More than one worker can run:
+one of them makes each attempt. A delivery is a ``webhook-delivery`` resource in the store feed,
+so the members of a room see each one live.
 
 The functions of this module are for sync code (a view, a Celery task, a command). Each has a
 twin for async code: ``asend``, ``aretry``, ``aget`` and ``arun_due``.
@@ -121,14 +122,21 @@ class _Rows:
         return [row.payload for row in rows.order_by("-pk")[:limit]][::-1]
 
     def due(self, now: float) -> builtins.list[str]:
+        return builtins.list(self._due(now).order_by("pk").values_list("uid", flat=True))
+
+    def claim(self, id: str, now: float, until: float) -> bool:
+        # One UPDATE with the condition in it: the database lets only one worker change the row.
+        # The resource in the row does not change, so the members of a room do not see a claim.
+        return self._due(now).filter(uid=id).update(next_attempt_at=_time(until)) == 1
+
+    @staticmethod
+    def _due(now: float) -> Any:
         from django.db.models import Q
 
         from .models import WebhookDelivery
 
-        rows = WebhookDelivery.objects.filter(direction="out", state__in=("pending", "retrying")).filter(
-            Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=_time(now))
-        )
-        return builtins.list(rows.order_by("pk").values_list("uid", flat=True))
+        rows = WebhookDelivery.objects.filter(direction="out", state__in=("pending", "retrying"))
+        return rows.filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=_time(now)))
 
 
 def hub() -> Webhooks:
@@ -207,7 +215,7 @@ class ModelWebhookStore:
         from asgiref.sync import sync_to_async
 
         rows = _Rows()
-        for name in ("create", "save", "load", "list", "due"):
+        for name in ("create", "save", "load", "list", "due", "claim"):
             setattr(self, name, sync_to_async(getattr(rows, name), thread_sensitive=True))
 
 
