@@ -1,8 +1,7 @@
-import asyncio
-
 import pytest
 from asgiref.sync import async_to_sync
 from django.db import connection
+from django.db.models import QuerySet
 from django.test.utils import CaptureQueriesContext
 from dovetail_sync.stores import MemoryNotificationStore
 
@@ -65,11 +64,23 @@ class TestModelNotificationStore:
         assert ([n["id"] for n in page["data"]], page["next"]) == (["n2", "n1"], "n1")
         assert await store.list("u1", before="other") == {"data": [], "next": None}
 
-    async def test_keeps_two_changes_at_the_same_time(self, store):
-        await asyncio.gather(
-            store.update("u1", "n0", {"readAt": AT}),
-            store.update("u1", "n0", {"archivedAt": AT}),
-        )
+    async def test_locks_the_notification_in_a_transaction_while_it_changes_it(self, store, monkeypatch):
+        # SQLite has no row locks, so the test looks at the lock that the store asks for.
+        locks = []
+        lock = QuerySet.select_for_update
+
+        def spy(query, *args, **options):
+            locks.append(connection.in_atomic_block)
+            return lock(query, *args, **options)
+
+        monkeypatch.setattr(QuerySet, "select_for_update", spy)
+        await store.update("u1", "n0", {"readAt": AT})
+        await store.mark_all_read("u1", AT)
+        assert locks == [True, True]
+
+    async def test_keeps_the_times_of_an_earlier_change(self, store):
+        await store.update("u1", "n0", {"readAt": AT})
+        await store.update("u1", "n0", {"archivedAt": AT})
         attributes = (await store.get("u1", "n0"))["attributes"]
         assert (attributes["readAt"], attributes["archivedAt"]) == (AT, AT)
 
