@@ -50,7 +50,7 @@
     "@hono/node-server": "^2.1.11",
     "hono": "^4.13.23",
     "socket.io": "^4.8.4",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
