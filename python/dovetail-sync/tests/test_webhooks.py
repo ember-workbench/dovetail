@@ -319,6 +319,22 @@ class TestOutbox:
         assert await hooks.run_due() == 2
         assert len(http.sent) == 4
 
+    async def test_makes_only_the_attempts_that_the_store_lets_it_claim(self, make, http, clock):
+        claims = []
+
+        class Shared(MemoryWebhookStore):
+            def claim(self, id, now, until):
+                claims.append((id, now, until))
+                return id == "d2"
+
+        hooks = make(store=Shared(), timeout=10)
+        await hooks.send("crm", event="e", payload={})
+        await hooks.send("crm", event="e", payload={})
+        assert await hooks.run_due() == 1
+        assert [headers["webhook-id"] for _, headers, _ in http.sent] == ["d2"]
+        # The claim lasts longer than the attempt.
+        assert claims == [(id, clock.now, clock.now + 70) for id in ("d1", "d2")]
+
     async def test_runs_the_attempts_in_tasks_with_no_scheduler(self, server, clock, http):
         hooks = Webhooks(server, clock=clock, id=lambda: "d1", http=http, otel=None)
         hooks.endpoint("crm", url="https://crm.example.com/", secret=SECRET)

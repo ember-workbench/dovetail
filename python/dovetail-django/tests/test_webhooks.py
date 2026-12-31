@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import time
@@ -121,6 +122,43 @@ class TestOutbox:
         )
         assert states(wire) == ["pending", "delivered"]
         assert await webhooks.arun_due() == 0
+
+    async def test_sends_a_delivery_once_when_two_workers_see_that_it_is_due(self):
+        both_looked = asyncio.Barrier(2)
+
+        def worker():
+            # Two hubs are as two processes: they share the table, and not the locks.
+            store = webhooks.ModelWebhookStore()
+            due = store.due
+
+            async def look(now):
+                ids = await due(now)
+                await both_looked.wait()
+                return ids
+
+            store.due = look
+            hub = Webhooks(dovetail_django.server(), store=store, http=http, scheduler=lambda id, at: None)
+            hub.endpoint("crm", url="https://crm.example.com/hooks", secret=SECRET)
+            return hub
+
+        await webhooks.asend("crm", event="invoice.paid", payload={"id": 7}, id="d1")
+        one, two = worker(), worker()
+        counts = await asyncio.gather(one.run_due(), two.run_due())
+        one.stop()
+        two.stop()
+        assert [headers["webhook-id"] for _, headers, _ in SENT] == ["d1"]
+        assert sorted(counts) == [0, 1]
+        assert (await webhooks.aget("d1"))["attributes"]["attempts"] == 1
+
+    async def test_sends_again_a_delivery_whose_worker_stopped_in_the_attempt(self):
+        store = webhooks.ModelWebhookStore()
+        now = time.time()
+        await webhooks.asend("crm", event="e", payload={}, id="d1")
+        assert await store.claim("d1", now, now + 60) is True
+        assert await store.claim("d1", now, now + 60) is False
+        assert await webhooks.arun_due() == 0
+        assert await store.due(now + 59) == []
+        assert await store.due(now + 60) == ["d1"]
 
     async def test_keeps_the_time_of_the_next_attempt_in_the_database(self):
         ANSWERS[:] = [503, 200]

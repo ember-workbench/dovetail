@@ -175,7 +175,9 @@ The ASGI app of `dovetail_django.asgi` serves `POST /dovetail/webhooks/<source>`
 `POST /dovetail/webhooks`. The deliveries are in the table `dovetail_webhooks`.
 `manage.py dovetail_webhooks` is the worker of the outbox: it makes the attempts that are due,
 each 5 seconds (`--interval`), and deletes the deliveries that are expired. Run one next to
-your web server.
+your web server. When two run at the same time, for example in a deploy, only one of them makes
+each attempt. When a worker stops in an attempt, a worker makes that attempt again after the
+timeout and 60 seconds.
 
 ```python
 # settings.py
