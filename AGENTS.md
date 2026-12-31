@@ -13,11 +13,11 @@ volta run --node 24.11.1 pnpm install
 volta run --node 24.11.1 pnpm gate
 ```
 
-`pnpm gate` runs each check that CI runs, in the same order: format, build, lint, typecheck,
+`pnpm gate` runs each check that CI runs: format, build, lint, typecheck,
 unit tests, Ember tests (headless Chrome), guide tests, the Ruby specs, the Python checks
 (`sh python/check.sh`, with `uv`), conformance and the site
 build (the guide, the demo, the stories and the site, as `pages.yml` builds them). CI runs
-`pnpm gate` and nothing else. [docs/gate.md](docs/gate.md) has the details.
+`pnpm gate` and nothing else, one part in each job. [docs/gate.md](docs/gate.md) has the details.
 
 ## Shared files: do not edit them
 

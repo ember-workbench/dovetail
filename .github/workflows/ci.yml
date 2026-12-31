@@ -1,8 +1,9 @@
 name: ci
 
-# CI runs `pnpm gate` and nothing else, so the local gate and CI are the same (docs/gate.md).
-# The steps before it only install: Node, pnpm, Ruby, the gems, Python and uv. The ubuntu runner
-# has Chrome for the Ember tests.
+# CI runs `pnpm gate` and nothing else, so the local gate and CI are the same (docs/gate.md). Each
+# job runs one part of it (PARTS in scripts/gate.mjs), and the job `gate` passes only when each
+# part passed. The steps before the gate only install: Node, pnpm, and for the part `servers`
+# Ruby, the gems, Python and uv. The ubuntu runner has Chrome for the Ember tests.
 on:
   pull_request:
   push:
@@ -16,9 +17,14 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: gate
+  part:
+    name: gate (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      # Each part shows its own failure.
+      fail-fast: false
+      matrix:
+        part: [checks, ember, guide, servers, site]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -27,17 +33,33 @@ jobs:
           node-version: 24.11.1
           cache: pnpm
       - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        if: matrix.part == 'servers'
         with:
           # The newest 3.3 patch: the runner image has no build of the patch in .ruby-version.
           ruby-version: '3.3'
       # The python step of the gate (python/check.sh) needs Python and uv.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: matrix.part == 'servers'
         with:
           python-version: '3.13'
       - run: pipx install uv==0.11.32
+        if: matrix.part == 'servers'
       - run: pnpm install --frozen-lockfile
       - run: bundle install
+        if: matrix.part == 'servers'
         working-directory: ruby/dovetail
       - run: bundle install
+        if: matrix.part == 'servers'
         working-directory: ruby/dovetail-rails
-      - run: pnpm gate
+      - run: pnpm gate --part ${{ matrix.part }}
+
+  # The check that a branch rule names. A part that failed, was cancelled or did not run fails it.
+  gate:
+    name: gate
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}
