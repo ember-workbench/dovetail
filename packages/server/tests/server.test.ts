@@ -129,9 +129,15 @@ describe('rooms and the store feed', () => {
   })
 
   it('asks authorize for each join and write', async () => {
-    const authorize = vi.fn((_user, room: string) => room !== 'secret')
+    const authorize = vi.fn(
+      (_user, room: string, action: string) => room !== 'secret' && action !== 'write',
+    )
     const { hub } = setup({ authorize })
     const a = await joined(hub, 'note:1', 'u1')
+    expect(authorize).toHaveBeenCalledWith({ id: 'u1' }, 'note:1', 'join')
+    a.send({ type: 'write', id: 'w1', room: 'note:1', op: note('x') })
+    expect(await a.next()).toMatchObject({ type: 'error', ref: 'w1', code: 'forbidden' })
+    expect(authorize).toHaveBeenCalledWith({ id: 'u1' }, 'note:1', 'write')
     a.send({ type: 'join', id: 'j2', room: 'secret' })
     expect(await a.next()).toMatchObject({ type: 'error', ref: 'j2', code: 'forbidden' })
     expect(authorize).toHaveBeenCalledWith({ id: 'u1' }, 'secret', 'join')

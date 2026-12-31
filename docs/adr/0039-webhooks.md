@@ -58,6 +58,10 @@ Benchdog.
   to a private address passes it, and a name can change its address between two attempts. An
   app that sends to URLs of its customers must also stop the requests of its servers to its
   private network. The guide says so.
+- More than one Django worker can run. A worker claims a delivery before it sends it: one
+  `UPDATE` moves the time of the next attempt in the table, only while the delivery is due. When
+  a worker stops in an attempt, the delivery is due again after the timeout and 60 seconds. Thus
+  a receiver can still get a webhook twice, and it must check the `webhook-id`.
 - The body of an outbox delivery and of an inbox webhook is in the store until the delivery
   expires (7 days after its end), so a retry has it. An app with data that must not stay
   gives a shorter `keep`.

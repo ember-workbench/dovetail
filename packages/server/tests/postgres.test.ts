@@ -17,7 +17,13 @@ import {
   pgListener,
 } from '../src/postgres.ts'
 import type { PgNotification, PgNotifyingClient, PgQueryable, PgRow } from '../src/postgres.ts'
-import { b64, docPersistenceCases, joinBytes, notificationStoreCases } from './store-cases.ts'
+import {
+  b64,
+  docPersistenceCases,
+  joinBytes,
+  notification,
+  notificationStoreCases,
+} from './store-cases.ts'
 
 let db: PGlite
 
@@ -38,8 +44,16 @@ async function empty() {
 }
 
 describe('migrate', () => {
-  it('makes the tables, and a second call changes nothing', async () => {
+  it('makes the tables, and a second call keeps them and their rows', async () => {
+    await empty()
+    const docs = new PostgresDocPersistence(db)
+    const feed = new PostgresNotificationStore(db)
+    const row = notification('n1', '2026-12-03T10:00:00.000Z')
+    await docs.append('r', 'd', b64('ab'))
+    await feed.add('u1', row)
     await migrate(db)
+    expect(await docs.load('r', 'd')).toEqual([b64('ab')])
+    expect(await feed.get('u1', 'n1')).toEqual(row)
     const { rows } = await db.query<{ name: string }>(
       "select table_name as name from information_schema.tables where table_name like 'dovetail_%' order by 1",
     )
@@ -92,7 +106,28 @@ describe('PostgresDocPersistence', () => {
     await expect(docs.append('r', 'd', 'A')).rejects.toThrow('larger than 12 bytes')
   })
 
-  it('runs one of two compactions at once, and loses no update', async () => {
+  it('locks the updates that a compaction changes, so a second one waits for it', async () => {
+    await empty()
+    // PGlite runs one statement at a time, so two compactions cannot overlap here. The plan of
+    // the statement shows the lock.
+    const plans: string[] = []
+    const explained: PgQueryable = {
+      query: async <R extends PgRow>(text: string, params?: unknown[]) => {
+        if (text.trimStart().startsWith('with old')) {
+          const { rows } = await db.query<Record<string, string>>(`explain ${text}`, params)
+          plans.push(rows.map(row => Object.values(row).join('')).join('\n'))
+        }
+        return db.query<R>(text, params)
+      },
+    }
+    const docs = new PostgresDocPersistence(explained)
+    await docs.append('r', 'd', b64('ab'))
+    await docs.append('r', 'd', b64('cd'))
+    expect(await docs.compact('r', 'd', joinBytes)).toBe(true)
+    expect(plans).toEqual([expect.stringContaining('LockRows')])
+  })
+
+  it('does nothing in a compaction when another one took the updates', async () => {
     await empty()
     const one = new PostgresDocPersistence(db, { maxDocBytes: 16 })
     const two = new PostgresDocPersistence(db, { maxDocBytes: 16 })

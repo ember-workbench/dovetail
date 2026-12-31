@@ -187,10 +187,13 @@ describe.each([
 
   it('skips the empty step 2 of a document that the server does not have', async () => {
     const w = world(engine)
-    const a = await w.client()
+    const errors: unknown[] = []
+    const a = await w.client(new MemoryDocStorage(), false, undefined, error => errors.push(error))
     await settle(w.clock)
     expect(a.session.synced).toBe(true)
     expect(a.map.entries()).toEqual([])
+    // An engine cannot read an empty update.
+    expect(errors).toEqual([])
   })
 
   it('keeps the edits of both sides while offline, and converges when online', async () => {

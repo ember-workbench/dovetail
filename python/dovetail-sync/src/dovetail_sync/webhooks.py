@@ -47,6 +47,8 @@ ROOM = "webhooks"
 STATES = ("pending", "retrying", "delivered", "failed")
 ACTIONS = ("retry",)
 MAX_REQUEST = 4096
+#: The seconds that a claim of a delivery lasts after the most seconds of its attempt.
+CLAIM_MARGIN = 60
 
 _TRACEPARENT = re.compile(r"\A[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}\Z")
 
@@ -239,12 +241,15 @@ class Webhooks:
     async def run_due(self) -> int:
         """Makes the attempts that are due in the store, in this call. Gives the number of them.
 
-        For a worker with no scheduler: a command or a job that runs again and again.
+        For a worker with no scheduler: a command or a job that runs again and again. With a store
+        that has ``claim``, more than one worker can run, and one of them makes each attempt.
         """
-        ids = list(await call(self._store.due, self.time()))
-        for id in ids:
-            await self.attempt(id)
-        return len(ids)
+        made = 0
+        for id in list(await call(self._store.due, self.time())):
+            if await self._claim(id):
+                await self.attempt(id)
+                made += 1
+        return made
 
     async def idle(self) -> None:
         """Waits for the attempts of this process that are due now. For tests and for a clean stop."""
@@ -291,6 +296,12 @@ class Webhooks:
         task = asyncio.get_running_loop().create_task(run())
         self._tasks[task] = at
         task.add_done_callback(lambda done: self._tasks.pop(done, None))
+
+    async def _claim(self, id: str) -> bool:
+        """True when this worker can make the attempt, and no other worker makes it."""
+        claim = getattr(self._store, "claim", None)
+        now = self.time()
+        return claim is None or bool(await call(claim, id, now, now + self._timeout + CLAIM_MARGIN))
 
     def _lock_of(self, id: str) -> asyncio.Lock:
         return self._locks.setdefault(id, asyncio.Lock())

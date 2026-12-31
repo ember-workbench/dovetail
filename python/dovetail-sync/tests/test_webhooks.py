@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -318,6 +319,22 @@ class TestOutbox:
         assert await hooks.run_due() == 2
         assert len(http.sent) == 4
 
+    async def test_makes_only_the_attempts_that_the_store_lets_it_claim(self, make, http, clock):
+        claims = []
+
+        class Shared(MemoryWebhookStore):
+            def claim(self, id, now, until):
+                claims.append((id, now, until))
+                return id == "d2"
+
+        hooks = make(store=Shared(), timeout=10)
+        await hooks.send("crm", event="e", payload={})
+        await hooks.send("crm", event="e", payload={})
+        assert await hooks.run_due() == 1
+        assert [headers["webhook-id"] for _, headers, _ in http.sent] == ["d2"]
+        # The claim lasts longer than the attempt.
+        assert claims == [(id, clock.now, clock.now + 70) for id in ("d1", "d2")]
+
     async def test_runs_the_attempts_in_tasks_with_no_scheduler(self, server, clock, http):
         hooks = Webhooks(server, clock=clock, id=lambda: "d1", http=http, otel=None)
         hooks.endpoint("crm", url="https://crm.example.com/", secret=SECRET)
@@ -383,6 +400,22 @@ class TestInbox:
         assert len(got) == 1
         await inbox.retry("billing:evt_2")
         assert len(got) == 1
+
+    async def test_runs_the_handler_only_once_for_two_retries_at_the_same_time(self, inbox, got, clock):
+        body = '{"type":"order","bad":true}'
+        await inbox.receive("billing", signed("evt_2", body, clock.now), body.encode())
+
+        async def handle(webhook):
+            got.append(webhook)
+            await asyncio.sleep(0)
+
+        inbox.source("billing", verify=standard(SECRET), handle=handle)
+        retries = await asyncio.gather(inbox.retry("billing:evt_2"), inbox.retry("billing:evt_2"))
+        assert len(got) == 1
+        assert [(d["attributes"]["state"], d["attributes"]["attempts"]) for d in retries] == [
+            ("delivered", 2),
+            ("delivered", 2),
+        ]
 
     def test_refuses_a_source_name_with_a_colon(self, hooks):
         with pytest.raises(ValueError, match="colon"):

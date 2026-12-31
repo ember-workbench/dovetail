@@ -97,6 +97,11 @@ class MemoryWebhookStore:
     or None), ``list(room, now, limit)`` (the newest deliveries of a room that are not expired,
     the oldest first) and ``due(now)`` (the ids of the outbox deliveries that wait for an
     attempt). The methods can be coroutine functions. The times are seconds.
+
+    A store that more than one worker reads also has ``claim(id, now, until)``. When the delivery
+    is due at ``now``, it is not due again before ``until``, and the answer is True. In each other
+    case the answer is False. It must be atomic, so only one worker gets True. ``save`` ends the
+    claim. When a worker stops in an attempt, the delivery is due again at ``until``.
     """
 
     def __init__(self) -> None:

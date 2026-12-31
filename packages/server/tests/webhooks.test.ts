@@ -351,6 +351,20 @@ describe('the inbox', () => {
     expect(() => hooks.source('a:b', { verify: () => null, handle: () => undefined })).toThrow()
   })
 
+  it('runs the handler only once for two retries at the same time', async () => {
+    const { hooks, handled, failWith } = inbox()
+    failWith('The invoice is not there')
+    await hooks.receive('billing', await signed('evt_1', BODY))
+    failWith(null)
+    handled.length = 0
+    const retries = await Promise.all([hooks.retry('billing:evt_1'), hooks.retry('billing:evt_1')])
+    expect(handled).toHaveLength(1)
+    expect(retries.map(delivery => delivery?.attributes)).toEqual([
+      expect.objectContaining({ state: 'delivered', attempts: 2 }),
+      expect.objectContaining({ state: 'delivered', attempts: 2 }),
+    ])
+  })
+
   it('answers 200 when the handler fails, and runs the handler again on a retry', async () => {
     const { hooks, handled, failWith, feed } = inbox()
     failWith('The invoice is not there')

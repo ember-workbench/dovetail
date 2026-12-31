@@ -11,6 +11,19 @@ NOTE = {"type": "note", "id": "1"}
 ANA = {"type": "user", "id": "u1"}
 
 
+class SlowStore(MemoryAuditStore):
+    """A store with coroutines, as a store in a database: another event can run in each call."""
+
+    async def last(self, target):
+        found = super().last(target)
+        await asyncio.sleep(0)
+        return found
+
+    async def append(self, event, rooms):
+        await asyncio.sleep(0)
+        super().append(event, rooms)
+
+
 @pytest.fixture
 def store():
     return MemoryAuditStore()
@@ -115,7 +128,8 @@ class TestRecord:
         assert actions(seen(ops)) == ["archived", "restored"]
         assert seen(team) == []
 
-    async def test_makes_a_chain_for_each_record_also_for_events_at_the_same_time(self, trail):
+    async def test_makes_a_chain_for_each_record_also_for_events_at_the_same_time(self, make):
+        trail = make(store=SlowStore())
         events = await asyncio.gather(
             trail.record("created", target=NOTE),
             trail.record("updated", target=NOTE),
