@@ -61,6 +61,7 @@ const CommentMeta: TOC<{ Args: { view: Comments; comment: CommentResource } }> =
 /** The field to change a comment. */
 const CommentEditForm: TOC<{ Args: { view: Comments; comment: CommentResource } }> = <template>
   <form
+    aria-label={{@view.t messages.commentEditLabel}}
     style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;margin-top:0.25rem'
     {{on 'submit' (fn @view.submitEdit @comment)}}
   >
@@ -180,6 +181,7 @@ const ThreadButtons: TOC<{ Args: { view: Comments; thread: CommentThread } }> = 
 /** The field to reply to a thread. */
 const ReplyForm: TOC<{ Args: { view: Comments; thread: CommentThread } }> = <template>
   <form
+    aria-label={{@view.t messages.commentReplyLabel}}
     style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem'
     {{on 'submit' (fn @view.submitReply @thread)}}
   >
@@ -356,6 +358,7 @@ export default class Comments extends Component<CommentsSignature> {
         >{{this.error}}</p>
       {{/if}}
       <form
+        aria-label={{this.t messages.commentFieldLabel}}
         style='display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem'
         {{on 'submit' this.submit}}
       >
