@@ -32,6 +32,24 @@ RSpec.describe Dovetail::Rails::CableFanout do
     fanout.leave(session, "note:1")
   end
 
+  it "sends a change that comes during the read of a snapshot after the snapshot" do
+    lock = { "type" => "lock", "id" => "a" }
+    server = Dovetail::Server.new(fanout: fanout)
+    server.snapshot do |room, _user|
+      # The block read the lock, and then the lock ended before the snapshot went out.
+      server.remove(room, lock)
+      sleep 0.1
+      [{ "data" => lock }]
+    end
+    member = server.connect(wire)
+    member.receive('{"type":"hello","versions":[1]}')
+    member.receive('{"type":"join","id":"j","room":"lock:1"}')
+    eventually { wire.frames.size == 4 }
+    expect(wire.frames.last(2).map { |frame| frame["ops"].first["op"] }).to eq(%w[upsert delete])
+  ensure
+    member&.closed
+  end
+
   it "skips the frames of the own session" do
     fanout.join(session, "note:1") { nil }
     fanout.deliver("note:1", { "type" => "pong", "ref" => "own" }, except: "s-1")

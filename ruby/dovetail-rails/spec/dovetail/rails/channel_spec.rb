@@ -78,6 +78,23 @@ RSpec.describe Dovetail::Channel do
     channel&.unsubscribe_from_channel
   end
 
+  it "sends a change that comes during the read of a snapshot after the snapshot" do
+    channel, connection, subscriptions = live_subscribe
+    lock = { "type" => "lock", "id" => "a" }
+    Dovetail::Rails.server.snapshot do |room, _user|
+      # The block read the lock, and then the lock ended before the snapshot went out.
+      ended = { "type" => "feed", "room" => room, "cursor" => "c1", "ops" => [{ "op" => "delete", "ref" => lock }] }
+      channel.__send__(:streams)["dovetail:#{room}"].call(JSON.generate({ "frame" => JSON.generate(ended) }))
+      [{ "data" => lock }]
+    end
+    channel.receive({ "frame" => '{"type":"hello","versions":[1]}' })
+    channel.receive({ "frame" => '{"type":"join","id":"j","room":"lock:1"}' })
+    subscriptions.each(&:call)
+    expect(frames(connection).last(2).map { |frame| frame["ops"].first["op"] }).to eq(%w[upsert delete])
+  ensure
+    channel&.unsubscribe_from_channel
+  end
+
   it "subscribes again at the next join when the pubsub adapter failed" do
     channel, connection, subscriptions = live_subscribe
     channel.receive({ "frame" => '{"type":"hello","versions":[1]}' })
