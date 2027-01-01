@@ -52,7 +52,7 @@ shows a summary with `pass` or `FAIL` for each step.
 | `unit`        | `pnpm test`         | Vitest (`packages/*/tests`), the script tests and the CLI tests.         |
 | `ember`       | `pnpm test:ember`   | The render tests and the story tests of `test-app`, in Chrome.           |
 | `guide`       | `pnpm test:guide`   | The guide tests of `docs-app`, in Chrome.                                |
-| `ruby`        | `pnpm test:ruby`    | `bundle exec rspec` in each gem.                                         |
+| `ruby`        | `pnpm test:ruby`    | `bundle exec rubocop` and `bundle exec rspec` in each gem.               |
 | `python`      | `pnpm test:python`  | `sh python/check.sh`: Ruff, pytest, and the Python conformance run.      |
 | `conformance` | `pnpm conformance`  | The conformance suite (`packages/conformance/suite`).                    |
 | `site`        | `pnpm site:gate`    | The guide, the demo, the stories and the site, as `pages.yml` builds.    |
