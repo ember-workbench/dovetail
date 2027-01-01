@@ -2,39 +2,39 @@
 
 require "stringio"
 
-RSpec.describe Dovetail::Comments do
-  # A server that keeps each publish and each notification. Tokens are user ids.
-  class CommentServer
-    attr_reader :feed, :providers, :notified
-    attr_accessor :forbidden
+# A server that keeps each publish and each notification. Tokens are user ids.
+class CommentServer
+  attr_reader :feed, :providers, :notified
+  attr_accessor :forbidden
 
-    USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" },
-              "u3" => { "id" => "u3", "name" => "Cy" } }.freeze
+  USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" },
+            "u3" => { "id" => "u3", "name" => "Cy" } }.freeze
 
-    def initialize
-      @feed = []
-      @providers = []
-      @notified = []
-      @forbidden = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def notify(user_id, **payload) = @notified << [user_id, payload]
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def authenticate(token) = USERS[token]
-    def allows?(user, room, action) = !@forbidden.include?([user && user["id"], room, action])
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.flat_map { |d| d["data"] }
+  def initialize
+    @feed = []
+    @providers = []
+    @notified = []
+    @forbidden = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def notify(user_id, **payload) = @notified << [user_id, payload]
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def authenticate(token) = USERS[token]
+  def allows?(user, room, action) = !@forbidden.include?([user && user["id"], room, action])
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.flat_map { |d| d["data"] }
+end
+
+RSpec.describe Dovetail::Comments do
   let(:server) { CommentServer.new }
   let(:time) { [Time.utc(2026, 12, 11, 9)] }
   let(:ids) { Queue.new.tap { |queue| (1..99).each { |n| queue << n } } }
@@ -241,7 +241,7 @@ RSpec.describe Dovetail::Comments do
       expect(post("u2", action: "resolve", id: "c1")[0]).to eq(403)
     end
 
-    it "refuses a request that is not valid" do
+    it "refuses a request that is not valid", :aggregate_failures do
       expect(post("u1", "{")[0]).to eq(400)
       expect(post("u1", action: "shout", target: note, body: "x")[0]).to eq(400)
       expect(post("u1", action: "create", target: { type: "note" }, body: "x")[0]).to eq(400)

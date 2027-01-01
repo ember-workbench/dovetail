@@ -21,8 +21,10 @@ module Dovetail
       # Removes a state. Nil when there is none.
       def delete(room, session_id)
         @lock.synchronize do
-          states = @rooms[room]
-          states&.delete(session_id).tap { @rooms.delete(room) if states&.empty? }
+          states = @rooms[room] or next
+          removed = states.delete(session_id)
+          @rooms.delete(room) if states.empty?
+          removed
         end
       end
 

@@ -2,55 +2,55 @@
 
 require "stringio"
 
-RSpec.describe Dovetail::Support do
-  # A server that keeps each publish, each guard and each snapshot provider. Tokens are user ids.
-  class SupportServer
-    attr_reader :feed, :providers, :guards
+AT = "2026-12-11T09:00:00.000Z"
 
-    USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" },
-              "a1" => { "id" => "a1", "name" => "Sam", "agent" => true },
-              "a2" => { "id" => "a2", "name" => "Kim", "agent" => true } }.freeze
+# A server that keeps each publish, each guard and each snapshot provider. Tokens are user ids.
+class SupportServer
+  attr_reader :feed, :providers, :guards
 
-    def initialize
-      @feed = []
-      @providers = []
-      @guards = []
-    end
+  USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" },
+            "a1" => { "id" => "a1", "name" => "Sam", "agent" => true },
+            "a2" => { "id" => "a2", "name" => "Kim", "agent" => true } }.freeze
 
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def guard(&rule)
-      @guards << rule
-      -> { @guards.delete(rule) }
-    end
-
-    def authenticate(token) = USERS[token]
-
-    def snapshot_of(room, user = nil)
-      @providers.flat_map { |provider| provider.call(room, user) || [] }.flat_map { |document| document["data"] }
-    end
-
-    # The rooms that got a resource. It takes the feed.
-    def sent = @feed.shift(@feed.size).map { |room, resource| "#{room} #{resource['type']}" }
+  def initialize
+    @feed = []
+    @providers = []
+    @guards = []
   end
 
-  AT = "2026-12-11T09:00:00.000Z"
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
 
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def guard(&rule)
+    @guards << rule
+    -> { @guards.delete(rule) }
+  end
+
+  def authenticate(token) = USERS[token]
+
+  def snapshot_of(room, user = nil)
+    @providers.flat_map { |provider| provider.call(room, user) || [] }.flat_map { |document| document["data"] }
+  end
+
+  # The rooms that got a resource. It takes the feed.
+  def sent = @feed.shift(@feed.size).map { |room, resource| "#{room} #{resource['type']}" }
+end
+
+RSpec.describe Dovetail::Support do
   let(:server) { SupportServer.new }
   let(:time) { [Time.utc(2026, 12, 11, 9)] }
   let(:ids) { Queue.new.tap { |queue| (1..99).each { |n| queue << n } } }
   let(:options) { {} }
   let(:desk) do
     Dovetail::Support::Desk.new(server, clock: -> { time[0] }, id: -> { "x#{ids.pop}" }, otel: nil,
-                                agent: ->(user) { user["agent"] == true }, **options)
+                                        agent: ->(user) { user["agent"] == true }, **options)
   end
   let(:ana) { SupportServer::USERS["u1"] }
   let(:ben) { SupportServer::USERS["u2"] }
@@ -183,7 +183,7 @@ RSpec.describe Dovetail::Support do
     expect(status_of { desk.close("x1", ben) }).to eq(404)
   end
 
-  it "lets an agent take a conversation, give it to another agent, and give it back" do
+  it "lets an agent take a conversation, give it to another agent, and give it back", :aggregate_failures do
     desk.start(customer: ana, body: "Hi")
     mine = desk.assign("x1", sam)
     expect(mine["attributes"]["assigneeName"]).to eq("Sam")
@@ -475,7 +475,7 @@ RSpec.describe Dovetail::Support do
         .to eq("errors" => [{ "status" => "422", "title" => "The message is empty" }])
     end
 
-    it "refuses a request that is not valid" do
+    it "refuses a request that is not valid", :aggregate_failures do
       expect(post(nil, action: "start", body: "Hi")[0]).to eq(401)
       expect(post("nobody", action: "start", body: "Hi")).to include(401, { "errors" => [{ "status" => "401",
                                                                                            "title" => "Unauthorized" }] })

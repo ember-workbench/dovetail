@@ -1,28 +1,28 @@
 # frozen_string_literal: true
 
-RSpec.describe Dovetail::Audit do
-  # A server that keeps each publish.
-  class AuditServer
-    attr_reader :feed, :providers
+# A server that keeps each publish.
+class AuditServer
+  attr_reader :feed, :providers
 
-    def initialize
-      @feed = []
-      @providers = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.flat_map { |d| d["data"] }
+  def initialize
+    @feed = []
+    @providers = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.flat_map { |d| d["data"] }
+end
+
+RSpec.describe Dovetail::Audit do
   let(:server) { AuditServer.new }
   let(:now) { Time.utc(2026, 12, 11, 9) }
   let(:ids) { Queue.new.tap { |queue| (1..99).each { |n| queue << n } } }
@@ -177,7 +177,7 @@ RSpec.describe Dovetail::Audit do
 
     it "sends the events of a room to a member of a real server that joins later" do
       real = Dovetail::Server.new
-      trail = Dovetail::Audit::Trail.new(real, otel: nil)
+      trail = described_class.new(real, otel: nil)
       trail.record(action: "created", target: note)
       frames = []
       sink = Object.new

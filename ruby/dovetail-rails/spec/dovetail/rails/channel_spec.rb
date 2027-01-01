@@ -4,7 +4,7 @@ require "action_cable/channel/test_case"
 
 # A worker pool that runs each job at once, on the calling thread.
 module InlinePool
-  def self.async_invoke(receiver, method, *args, connection:) = receiver.public_send(method, *args)
+  def self.async_invoke(receiver, method, *, **) = receiver.public_send(method, *)
 end
 
 RSpec.describe Dovetail::Channel do

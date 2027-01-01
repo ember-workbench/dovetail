@@ -1,55 +1,55 @@
 # frozen_string_literal: true
 
+# A server that keeps each publish and each remove.
+class TileServer
+  attr_reader :feed, :removed, :providers
+
+  def initialize
+    @feed = []
+    @removed = []
+    @providers = []
+  end
+
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def remove(room, ref)
+    @removed << [room, ref]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def values = @feed.map { |_room, tile| tile["attributes"]["value"] }
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
+end
+
+# The part of the OpenTelemetry metrics API that the board uses.
+class TileOtel
+  attr_reader :calls
+
+  def initialize = @calls = []
+  def meter_provider = self
+
+  def meter(name)
+    @calls << [:meter, name]
+    self
+  end
+
+  def create_gauge(name, description: nil)
+    @calls << [:gauge, name, description]
+    self
+  end
+
+  def record(value, attributes: {}) = @calls << [:record, value, attributes]
+end
+
 RSpec.describe Dovetail::Tiles::Board do
-  # A server that keeps each publish and each remove.
-  class TileServer
-    attr_reader :feed, :removed, :providers
-
-    def initialize
-      @feed = []
-      @removed = []
-      @providers = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def remove(room, ref)
-      @removed << [room, ref]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def values = @feed.map { |_room, tile| tile["attributes"]["value"] }
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
-  end
-
-  # The part of the OpenTelemetry metrics API that the board uses.
-  class TileOtel
-    attr_reader :calls
-
-    def initialize = @calls = []
-    def meter_provider = self
-
-    def meter(name)
-      @calls << [:meter, name]
-      self
-    end
-
-    def create_gauge(name, description: nil)
-      @calls << [:gauge, name, description]
-      self
-    end
-
-    def record(value, attributes: {}) = @calls << [:record, value, attributes]
-  end
-
   let(:server) { TileServer.new }
   let(:now) { [Time.utc(2026, 12, 11, 9)] }
   let(:timers) { [] }
@@ -172,7 +172,7 @@ RSpec.describe Dovetail::Tiles::Board do
     second = described_class.new(other, store: store, throttle: 0, otel: nil)
     first.set("orders", dashboard: "sales", label: "Orders", value: 5)
     expect(second.increment("orders", 2)["attributes"]).to include("label" => "Orders", "value" => 7,
-                                                                    "series" => [5, 7])
+                                                                   "series" => [5, 7])
     expect(other.feed.last[0]).to eq("dashboard:sales")
   end
 

@@ -5,9 +5,9 @@ require "generators/dovetail/support/support_generator"
 require_relative "../../support/endpoint_server"
 
 # The tables of the support generator.
-dir = Dir.mktmpdir
-Dovetail::Generators::SupportGenerator.start(["--quiet"], destination_root: dir)
-Dir["#{dir}/db/migrate/*.rb"].each { |file| require file }
+TABLES = Dir.mktmpdir
+Dovetail::Generators::SupportGenerator.start(["--quiet"], destination_root: TABLES)
+Dir["#{TABLES}/db/migrate/*.rb"].each { |file| require file }
 CreateDovetailSupport.migrate(:up)
 
 RSpec.describe "Dovetail::Rails support" do
@@ -43,14 +43,15 @@ RSpec.describe "Dovetail::Rails support" do
   def refused?(wire) = wire.frames.any? { |frame| frame["ref"] == "j" && frame["code"] == "forbidden" }
 
   it "writes the migration of the two tables" do
-    files = Dir["#{dir}/db/migrate/*_create_dovetail_support.rb"]
+    files = Dir["#{TABLES}/db/migrate/*_create_dovetail_support.rb"]
     expect(files.size).to eq(1)
     expect(File.read(files.first)).to include("ActiveRecord::Migration[#{ActiveRecord::Migration.current_version}]",
                                               "dovetail_support_conversations", "dovetail_support_messages")
   end
 
   it "has one desk for the process, with the conversations in the database" do
-    expect(Dovetail::Rails.support).to be(Dovetail::Rails.support)
+    first = Dovetail::Rails.support
+    expect(Dovetail::Rails.support).to be(first)
     started = Dovetail::Rails.support.start(customer: ana, body: "My export is empty")
     reply = Dovetail::Rails.support.send_message(conversation_id: started[:conversation]["id"], author: sam,
                                                  body: "I will look")
@@ -214,7 +215,7 @@ RSpec.describe "Dovetail::Rails support" do
       Net::HTTP.start("127.0.0.1", web.port) { |http| http.request(request) }
     end
 
-    it "serves the support chat under /support" do
+    it "serves the support chat under /support", :aggregate_failures do
       response = post("u1", action: "start", body: "My export is empty")
       expect(response.code).to eq("200")
       expect(response["content-type"]).to eq("application/vnd.api+json")

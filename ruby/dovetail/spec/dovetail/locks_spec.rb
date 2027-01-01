@@ -2,40 +2,40 @@
 
 require "stringio"
 
-RSpec.describe Dovetail::Locks do
-  # A server that keeps each publish and each remove. Tokens are user ids.
-  class LockServer
-    attr_reader :feed, :providers
-    attr_accessor :forbidden
+# A server that keeps each publish and each remove. Tokens are user ids.
+class LockServer
+  attr_reader :feed, :providers
+  attr_accessor :forbidden
 
-    USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" } }.freeze
+  USERS = { "u1" => { "id" => "u1", "name" => "Ana" }, "u2" => { "id" => "u2", "name" => "Ben" } }.freeze
 
-    def initialize
-      @feed = []
-      @providers = []
-      @forbidden = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def remove(room, ref)
-      @feed << [room, :removed, ref]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def authenticate(token) = USERS[token]
-    def allows?(user, room, action) = !@forbidden.include?([user && user["id"], room, action])
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.map { |d| d["data"] }
+  def initialize
+    @feed = []
+    @providers = []
+    @forbidden = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def remove(room, ref)
+    @feed << [room, :removed, ref]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def authenticate(token) = USERS[token]
+  def allows?(user, room, action) = !@forbidden.include?([user && user["id"], room, action])
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) || [] }.map { |d| d["data"] }
+end
+
+RSpec.describe Dovetail::Locks do
   let(:server) { LockServer.new }
   let(:start) { Time.utc(2026, 12, 11, 9) }
   let(:time) { [start] }

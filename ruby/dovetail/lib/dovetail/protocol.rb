@@ -101,6 +101,7 @@ module Dovetail
         max = @limits[:max_message_bytes]
         fail("", "is larger than #{max} bytes", "too-large") if text.bytesize > max
         fail("", "is not valid UTF-8") unless text.valid_encoding?
+
         JSON.parse(text, max_nesting: @limits[:max_depth] + WRAPPER_DEPTH)
       rescue JSON::NestingError
         fail("", "is nested deeper than #{@limits[:max_depth]}", "too-large")
@@ -116,13 +117,16 @@ module Dovetail
 
       def object(value, path)
         fail(path, "must be an object") unless value.is_a?(Hash)
+
         value
       end
 
       def string(value, path)
         fail(path, "must be a string") unless value.is_a?(String)
+
         valid = value.valid_encoding? && (value.ascii_only? || value.encoding == Encoding::UTF_8)
         fail(path, "must be valid UTF-8") unless valid
+
         value
       end
 
@@ -133,6 +137,7 @@ module Dovetail
         if text.encode(Encoding::UTF_16LE).bytesize / 2 > @limits[:max_name_length]
           fail(path, "is longer than #{@limits[:max_name_length]}", "too-large")
         end
+
         text
       end
 
@@ -146,15 +151,17 @@ module Dovetail
 
       def integer(value, path)
         fail(path, "must be an integer") unless value.is_a?(Integer)
+
         value
       end
 
       def boolean(value, path)
-        fail(path, "must be a boolean") unless value == true || value == false
+        fail(path, "must be a boolean") unless [true, false].include?(value)
       end
 
       def array(value, path)
         fail(path, "must be an array") unless value.is_a?(Array)
+
         value
       end
 
@@ -163,6 +170,7 @@ module Dovetail
         return json_leaf(value, path) unless value.is_a?(Array) || value.is_a?(Hash)
 
         fail(path, "is nested deeper than #{@limits[:max_depth]}", "too-large") if depth >= @limits[:max_depth]
+
         if value.is_a?(Array)
           value.each_with_index { |item, i| json(item, join(path, i), depth + 1) }
         else
@@ -215,8 +223,8 @@ module Dovetail
       end
 
       # Primary data: one item, a list of items or nil. The block checks an item at its path.
-      def one_or_many(data, path, &check)
-        return each_item(data, path, &check) if data.is_a?(Array)
+      def one_or_many(data, path, &)
+        return each_item(data, path, &) if data.is_a?(Array)
 
         yield data, path unless data.nil?
       end
@@ -258,6 +266,7 @@ module Dovetail
       def document(value, path)
         document = object(value, path)
         fail(join(path, "data"), "is required") unless document.key?("data")
+
         one_or_many(document["data"], join(path, "data")) { |item, at| resource(item, at) }
         if document.key?("included")
           included = join(path, "included")
@@ -355,12 +364,14 @@ module Dovetail
         name(m["ref"], "ref")
         status = integer(m["status"], "status")
         fail("status", "must be a 4xx status") unless (400..499).cover?(status)
+
         array(m["errors"], "errors").each_with_index { |e, i| api_error(e, join("errors", i)) }
       end
 
       def check_error(m)
         optional_name(m, "ref", "")
         fail("code", "is not a known code") unless ERROR_CODES.include?(m["code"])
+
         string(m["message"], "message")
       end
 
@@ -369,6 +380,7 @@ module Dovetail
         name(m["cursor"], "cursor")
         ops = array(m["ops"], "ops")
         fail("ops", "has more than #{@limits[:max_ops]} ops", "too-large") if ops.length > @limits[:max_ops]
+
         ops.each_with_index { |op, i| store_op(op, join("ops", i)) }
       end
 

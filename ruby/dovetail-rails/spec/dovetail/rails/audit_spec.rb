@@ -15,7 +15,7 @@ ActiveRecord::Schema.define do
     t.integer :team_id
     t.timestamps
   end
-  create_table(:drafts) { |t| t.string :title; t.string :body; t.string :owner_id }
+  create_table(:drafts) { |t| t.string :title, :body, :owner_id }
 end
 
 class Invoice < ActiveRecord::Base
@@ -37,7 +37,7 @@ RSpec.describe "the audit trail" do
     Dovetail::Rails::AuditEventRecord.delete_all
   end
 
-  it "records a create, an update and a destroy of a model, in the database" do
+  it "records a create, an update and a destroy of a model, in the database", :aggregate_failures do
     invoice = Dovetail::Rails.with_actor({ "type" => "user", "id" => "u1" }) do
       Invoice.create!(number: "A-1", state: "draft", team_id: 7)
     end

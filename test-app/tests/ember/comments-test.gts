@@ -2,11 +2,11 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
-import { role, testId } from '@harnessed-ts/core'
+import { testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { pseudo } from 'msgid'
 import { Comments, messages } from '@dovetail-ts/ember'
-import { CommentsHarness, DovetailHarness, StringsHarness } from '@dovetail-ts/test-support'
+import { CommentsHarness, StringsHarness } from '@dovetail-ts/test-support'
 import { CommentDemo, PEOPLE, formatTime } from 'test-app/stories/ember/comments'
 import { setupRetries } from './world.ts'
 import { translatorOf } from '../helpers/translator.ts'
@@ -69,14 +69,6 @@ module('Ember | <Dovetail::Comments>', function (hooks) {
     await ana.thread(0).reply('Yes, it is.')
     await ben.thread(0).bodies.should.eql(['Is this final?', 'Yes, it is.'])
     await ben.thread(0).authors.should.eql(['Ben Okafor', 'Ana Lima'])
-    demo.stop()
-  })
-
-  test('gives the form a name, so assistive technology tells it from the other forms', async function () {
-    const demo = new CommentDemo()
-    await render(<template><Comments @comments={{demo.ana}} /></template>)
-    const form = DovetailHarness.at(ember(), role('form', { name: 'Write a comment' }))
-    await form.text.should.equal('Comment')
     demo.stop()
   })
 

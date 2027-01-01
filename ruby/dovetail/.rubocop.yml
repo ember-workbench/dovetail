@@ -9,7 +9,9 @@ AllCops:
 Style/StringLiterals:
   EnforcedStyle: double_quotes
 
-# The same limits as the Benchdog and Till gems.
+# The same limits as the Benchdog, Biscuit and Till gems.
+Layout/LineLength:
+  Max: 130
 Metrics/AbcSize:
   Max: 35
 Metrics/MethodLength:
@@ -27,6 +29,38 @@ Metrics/ParameterLists:
 
 # A spec checks several values of one result in one example.
 RSpec/MultipleExpectations:
-  Max: 6
+  Max: 8
 RSpec/ExampleLength:
   Max: 25
+# The file of a spec has the name of its module, and not of the class in it.
+RSpec/SpecFilePathFormat:
+  Enabled: false
+
+# The public method says if it did its work: `cancel`, `remove` and the others are actions, and
+# not questions.
+Naming/PredicateMethod:
+  AllowedMethods:
+    - cancel
+    - hand_over
+    - remove
+    - sign_in
+
+# `m` is the message in each check of `Protocol::Checker`, as in packages/protocol/src/parse.ts.
+# `ai` is the AI responses, and `op` is an op of the store feed. The others are the default.
+Naming/MethodParameterName:
+  AllowedNames: [ai, as, at, by, cc, db, id, if, in, io, ip, m, "on", op, of, os, pp, to]
+
+# The expected value of `eq([["job:j1", {` starts on the line of the matcher.
+Layout/FirstHashElementIndentation:
+  EnforcedStyle: consistent
+Layout/FirstArrayElementIndentation:
+  EnforcedStyle: consistent
+
+# The specs replace each part of a module with a `let`: the server, the clock, the ids, the store.
+RSpec/MultipleMemoizedHelpers:
+  Max: 12
+
+# `ai` is also used in the group of `Dovetail::AiApp`, where `described_class` is another class.
+RSpec/DescribedClass:
+  Exclude:
+    - spec/dovetail/ai_spec.rb

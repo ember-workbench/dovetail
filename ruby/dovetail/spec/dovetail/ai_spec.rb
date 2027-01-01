@@ -2,40 +2,69 @@
 
 require "stringio"
 
-RSpec.describe Dovetail::Ai::Responses do
-  # A server that keeps each publish. Tokens are user ids.
-  class AiServer
-    attr_reader :feed, :providers
+# A server that keeps each publish. Tokens are user ids.
+class AiServer
+  attr_reader :feed, :providers
 
-    USERS = { "u1" => { "id" => "u1" }, "u2" => { "id" => "u2" }, "u3" => { "id" => "u3", "admin" => true } }.freeze
+  USERS = { "u1" => { "id" => "u1" }, "u2" => { "id" => "u2" }, "u3" => { "id" => "u3", "admin" => true } }.freeze
 
-    def initialize
-      @feed = []
-      @providers = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def authenticate(token) = USERS[token]
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
-
-    # What each publish says: the seq, the state, and the text ("=") or the delta ("+").
-    def sent
-      @feed.map do |_room, response|
-        a = response["attributes"]
-        a["text"].nil? ? [a["seq"], a["state"], "+", a["delta"]] : [a["seq"], a["state"], "=", a["text"]]
-      end
-    end
+  def initialize
+    @feed = []
+    @providers = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def authenticate(token) = USERS[token]
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
+
+  # What each publish says: the seq, the state, and the text ("=") or the delta ("+").
+  def sent
+    @feed.map do |_room, response|
+      a = response["attributes"]
+      a["text"].nil? ? [a["seq"], a["state"], "+", a["delta"]] : [a["seq"], a["state"], "=", a["text"]]
+    end
+  end
+end
+
+# The part of the OpenTelemetry API that the responses use.
+class AiOtel
+  Span = Struct.new(:name, :attributes, :parent) do
+    def set_attribute(key, value) = attributes[key] = value
+  end
+
+  attr_reader :spans
+
+  def initialize = @spans = []
+  def propagation = self
+  def inject(carrier) = carrier["traceparent"] = "00-aaaa-bbbb-01"
+  def extract(carrier) = { from: carrier["traceparent"] }
+  def tracer_provider = self
+  def tracer(_name, _version = nil) = self
+
+  def with_current(context)
+    @current = context
+    yield
+  ensure
+    @current = nil
+  end
+
+  def in_span(name, attributes: {})
+    span = Span.new(name, attributes.dup, @current)
+    @spans << span
+    yield span
+  end
+end
+
+RSpec.describe Dovetail::Ai::Responses do
   let(:server) { AiServer.new }
   let(:now) { [Time.utc(2026, 12, 11, 9)] }
   let(:ids) { (1..).each }
@@ -202,35 +231,6 @@ RSpec.describe Dovetail::Ai::Responses do
   end
 
   context "with OpenTelemetry" do
-    # The part of the OpenTelemetry API that the responses use.
-    class AiOtel
-      Span = Struct.new(:name, :attributes, :parent) do
-        def set_attribute(key, value) = attributes[key] = value
-      end
-
-      attr_reader :spans
-
-      def initialize = @spans = []
-      def propagation = self
-      def inject(carrier) = carrier["traceparent"] = "00-aaaa-bbbb-01"
-      def extract(carrier) = { from: carrier["traceparent"] }
-      def tracer_provider = self
-      def tracer(_name, _version = nil) = self
-
-      def with_current(context)
-        @current = context
-        yield
-      ensure
-        @current = nil
-      end
-
-      def in_span(name, attributes: {})
-        span = Span.new(name, attributes.dup, @current)
-        @spans << span
-        yield span
-      end
-    end
-
     let(:otel) { AiOtel.new }
     let(:ai) do
       described_class.new(server, id: -> { "r#{ids.next}" }, otel: otel, context: otel, provider: "anthropic")
@@ -288,7 +288,7 @@ RSpec.describe Dovetail::Ai::Responses do
       end
     end
 
-    it "refuses a request that is not valid" do
+    it "refuses a request that is not valid", :aggregate_failures do
       ai.start(requester: { "id" => "u1" })
       ai.start
       expect(post(nil, action: "cancel", id: "r1")[0]).to eq(401)

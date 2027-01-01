@@ -4,40 +4,40 @@ require "active_job"
 
 ActiveJob::Base.logger = Logger.new(nil)
 
+# A wire in memory: it keeps each frame that the server sends.
+class JobWire
+  attr_reader :frames
+
+  def initialize = @frames = []
+  def send_text(text) = @frames << JSON.parse(text)
+  def close(*) = nil
+  def jobs = @frames.select { |f| f["type"] == "feed" }.flat_map { |f| f["ops"] }.map { |op| op["document"]["data"] }
+  def states = jobs.map { |job| job["attributes"]["state"] }
+end
+
+class ExportJob < ActiveJob::Base
+  include Dovetail::Rails::TracksJob
+
+  tracks_dovetail rooms: ->(job) { "user:#{job.arguments.first}" }
+
+  def perform(_user_id, rows)
+    raise "no rows" if rows.zero?
+
+    rows.times { |row| dovetail_job.progress(row + 1, rows) }
+    dovetail_job.log("done")
+    { "rows" => rows }
+  end
+end
+
+class NamedJob < ActiveJob::Base
+  include Dovetail::Rails::TracksJob
+
+  tracks_dovetail name: "nightly", rooms: %w[ops], result: false, attributes: ->(job) { { "day" => job.arguments.first } }
+
+  def perform(_day) = "a secret"
+end
+
 RSpec.describe "Dovetail::Rails jobs" do
-  # A wire in memory: it keeps each frame that the server sends.
-  class JobWire
-    attr_reader :frames
-
-    def initialize = @frames = []
-    def send_text(text) = @frames << JSON.parse(text)
-    def close(*) = nil
-    def jobs = @frames.select { |f| f["type"] == "feed" }.flat_map { |f| f["ops"] }.map { |op| op["document"]["data"] }
-    def states = jobs.map { |job| job["attributes"]["state"] }
-  end
-
-  class ExportJob < ActiveJob::Base
-    include Dovetail::Rails::TracksJob
-
-    tracks_dovetail rooms: ->(job) { "user:#{job.arguments.first}" }
-
-    def perform(_user_id, rows)
-      raise "no rows" if rows.zero?
-
-      rows.times { |row| dovetail_job.progress(row + 1, rows) }
-      dovetail_job.log("done")
-      { "rows" => rows }
-    end
-  end
-
-  class NamedJob < ActiveJob::Base
-    include Dovetail::Rails::TracksJob
-
-    tracks_dovetail name: "nightly", rooms: %w[ops], result: false, attributes: ->(job) { { "day" => job.arguments.first } }
-
-    def perform(_day) = "a secret"
-  end
-
   def member(room, user = "u1")
     wire = JobWire.new
     session = Dovetail::Rails.server.connect(wire)
@@ -55,7 +55,7 @@ RSpec.describe "Dovetail::Rails jobs" do
   end
 
   before do
-    ::Rails.cache.clear
+    Rails.cache.clear
     Dovetail::Rails.configure do |c|
       c.feed_log = Dovetail::MemoryFeedLog.new
       c.authenticate = ->(token) { { "id" => token } }
@@ -64,9 +64,10 @@ RSpec.describe "Dovetail::Rails jobs" do
   end
 
   it "has one tracker for the process, with the jobs in Rails.cache" do
-    expect(Dovetail::Rails.jobs).to be(Dovetail::Rails.jobs)
+    first = Dovetail::Rails.jobs
+    expect(Dovetail::Rails.jobs).to be(first)
     job = Dovetail::Rails.jobs.start(name: "export", rooms: "user:u1")
-    expect(Dovetail::Rails::CacheJobStore.new(::Rails.cache).load(job.id)[1]).to eq(%w[user:u1])
+    expect(Dovetail::Rails::CacheJobStore.new(Rails.cache).load(job.id)[1]).to eq(%w[user:u1])
   end
 
   it "publishes a job when it is put in the queue, and its status while it runs" do

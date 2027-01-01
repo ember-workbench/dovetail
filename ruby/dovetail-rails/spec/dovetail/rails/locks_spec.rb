@@ -9,7 +9,7 @@ RSpec.describe "Dovetail::Rails locks" do
   let(:note) { Note.create!(title: "Plan") }
 
   before do
-    ::Rails.cache.clear
+    Rails.cache.clear
     Dovetail::Rails.reset!
     Dovetail::Rails.configure do |c|
       c.fanout = Dovetail::LocalFanout.new
@@ -30,9 +30,10 @@ RSpec.describe "Dovetail::Rails locks" do
   end
 
   it "has one keeper for the process, with the locks in Rails.cache" do
-    expect(Dovetail::Rails.locks).to be(Dovetail::Rails.locks)
+    first = Dovetail::Rails.locks
+    expect(Dovetail::Rails.locks).to be(first)
     expect(Dovetail::Rails.locks.acquire(note, ana)[:ok]).to be(true)
-    other = Dovetail::Locks::Keeper.new(Dovetail::Rails.server, store: Dovetail::Rails::CacheLockStore.new(::Rails.cache))
+    other = Dovetail::Locks::Keeper.new(Dovetail::Rails.server, store: Dovetail::Rails::CacheLockStore.new(Rails.cache))
     expect(other.acquire(note, ben)).to include(ok: false)
     expect(other.held_by?(note, ana)).to be(true)
   end
@@ -74,7 +75,7 @@ RSpec.describe "Dovetail::Rails locks" do
   end
 
   describe Dovetail::Rails::CacheLockStore do
-    let(:store) { described_class.new(::Rails.cache) }
+    let(:store) { described_class.new(Rails.cache) }
     let(:now) { Time.now }
 
     def lock(holder, from = now)

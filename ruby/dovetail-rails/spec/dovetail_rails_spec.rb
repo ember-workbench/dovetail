@@ -9,7 +9,8 @@ RSpec.describe Dovetail::Rails do
     hook = ->(_user, room, _action) { room != "secret" }
     described_class.configure { |c| c.authorize = hook }
     expect(described_class.server).to be_a(Dovetail::Server)
-    expect(described_class.server).to be(described_class.server)
+    first = described_class.server
+    expect(described_class.server).to be(first)
   end
 
   it "makes one server when two threads ask at the same time" do

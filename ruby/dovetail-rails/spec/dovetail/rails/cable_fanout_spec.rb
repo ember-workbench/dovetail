@@ -14,6 +14,13 @@ RSpec.describe Dovetail::Rails::CableFanout do
     expect(yield).to be_truthy
   end
 
+  it "broadcasts each frame on the stream of the room, with the session to skip" do
+    allow(ActionCable.server).to receive(:broadcast)
+    fanout.deliver("note:1", { "type" => "pong", "ref" => "p" }, except: "s-1")
+    expect(ActionCable.server).to have_received(:broadcast)
+      .with("dovetail:note:1", { "frame" => '{"type":"pong","ref":"p"}', "except" => "s-1" })
+  end
+
   it "subscribes a session with no channel to the pubsub, and calls the block when it is live" do
     live = false
     fanout.join(session, "note:1") { live = true }
@@ -80,7 +87,7 @@ RSpec.describe Dovetail::Rails::CableFanout do
   end
 
   it "streams a session of a channel through its channel" do
-    sink = double("sink", stream_room: nil, stop_room: nil)
+    sink = instance_double(Dovetail::Channel::Sink, stream_room: nil, stop_room: nil)
     cable = Struct.new(:id, :sink).new("s-2", sink)
     expect(ActionCable.server.pubsub).not_to receive(:subscribe)
     fanout.join(cable, "note:1") { nil }

@@ -9,7 +9,9 @@ AllCops:
 Style/StringLiterals:
   EnforcedStyle: double_quotes
 
-# The same limits as the Benchdog and Till gems.
+# The same limits as the Benchdog, Biscuit and Till gems.
+Layout/LineLength:
+  Max: 130
 Metrics/AbcSize:
   Max: 35
 Metrics/MethodLength:
@@ -27,11 +29,48 @@ Metrics/ParameterLists:
 
 # A spec checks several values of one result in one example.
 RSpec/MultipleExpectations:
-  Max: 6
+  Max: 8
 RSpec/ExampleLength:
   Max: 25
+# The file of a spec has the name of its module, and not of the class in it.
+RSpec/SpecFilePathFormat:
+  Enabled: false
 
 # Bundler.require loads the gem by its name.
 Naming/FileName:
   Exclude:
     - lib/dovetail-rails.rb
+
+# `drop` is an action of a lock store. It says if the user had the lock.
+Naming/PredicateMethod:
+  AllowedMethods:
+    - drop
+
+# `ai` is the app of the AI responses. The others are the default.
+Naming/MethodParameterName:
+  AllowedNames: [ai, as, at, by, cc, db, id, if, in, io, ip, "on", of, os, pp, to]
+
+# Most specs are for a module of the Rails gem with its tables, its routes and its jobs together.
+RSpec/DescribeClass:
+  Enabled: false
+
+# The pubsub adapter is the real one. A spec counts the calls, and lets them through.
+RSpec/MessageSpies:
+  EnforcedStyle: receive
+
+# `eventually` waits for a condition, and then expects it.
+RSpec/NoExpectationExample:
+  AllowedPatterns:
+    - ^expect_
+    - ^assert_
+    - ^eventually
+
+# The store makes the relation, so a spec cannot give it another one.
+RSpec/AnyInstance:
+  Exclude:
+    - spec/dovetail/rails/record_notification_store_spec.rb
+
+# The hub has a `size` and no `empty?`.
+Style/ZeroLengthPredicate:
+  Exclude:
+    - spec/dovetail/rails/app_spec.rb

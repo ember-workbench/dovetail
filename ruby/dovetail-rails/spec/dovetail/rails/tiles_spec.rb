@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
+# A wire in memory: it keeps each frame that the server sends.
+class TileWire
+  attr_reader :frames
+
+  def initialize = @frames = []
+  def send_text(text) = @frames << JSON.parse(text)
+  def close(*) = nil
+  def ops = @frames.select { |f| f["type"] == "feed" }.flat_map { |f| f["ops"] }
+  def values = ops.filter_map { |op| op.dig("document", "data", "attributes", "value") }
+end
+
 RSpec.describe "Dovetail::Rails tiles" do
-  # A wire in memory: it keeps each frame that the server sends.
-  class TileWire
-    attr_reader :frames
-
-    def initialize = @frames = []
-    def send_text(text) = @frames << JSON.parse(text)
-    def close(*) = nil
-    def ops = @frames.select { |f| f["type"] == "feed" }.flat_map { |f| f["ops"] }
-    def values = ops.filter_map { |op| op.dig("document", "data", "attributes", "value") }
-  end
-
   def member(room, user = "u1")
     wire = TileWire.new
     session = Dovetail::Rails.server.connect(wire)
@@ -21,7 +21,7 @@ RSpec.describe "Dovetail::Rails tiles" do
   end
 
   before do
-    ::Rails.cache.clear
+    Rails.cache.clear
     Dovetail::Rails.configure do |c|
       c.feed_log = Dovetail::MemoryFeedLog.new
       c.authenticate = ->(token) { { "id" => token } }
@@ -31,9 +31,10 @@ RSpec.describe "Dovetail::Rails tiles" do
   end
 
   it "has one board for the process, with the tiles in Rails.cache" do
-    expect(Dovetail::Rails.tiles).to be(Dovetail::Rails.tiles)
+    first = Dovetail::Rails.tiles
+    expect(Dovetail::Rails.tiles).to be(first)
     Dovetail::Rails.tiles.set("orders", dashboard: "sales", label: "Orders", value: 5)
-    tile, rooms = Dovetail::Rails::CacheTileStore.new(::Rails.cache).load("orders")
+    tile, rooms = Dovetail::Rails::CacheTileStore.new(Rails.cache).load("orders")
     expect(tile["attributes"]["value"]).to eq(5)
     expect(rooms).to eq(%w[dashboard:sales])
   end
@@ -53,7 +54,7 @@ RSpec.describe "Dovetail::Rails tiles" do
     Dovetail::Rails.tiles.set("gone", dashboard: "sales", label: "Gone", value: 0)
     Dovetail::Rails.tiles.remove("gone")
     expect(member("dashboard:sales").values).to eq([1, 2])
-    store = Dovetail::Rails::CacheTileStore.new(::Rails.cache)
+    store = Dovetail::Rails::CacheTileStore.new(Rails.cache)
     expect(store.list("dashboard:sales").map { |tile| tile["id"] }).to contain_exactly("a", "b")
     expect(store.load("gone")).to be_nil
   end

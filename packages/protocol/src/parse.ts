@@ -334,8 +334,7 @@ function typesOf(from: ParseOptions['from']): readonly unknown[] {
 function checkMessage(c: Checker, value: unknown, from: ParseOptions['from']): void {
   const message = c.object(value, '')
   const type = message['type']
-  const known = typeof type === 'string' && typesOf(from).includes(type)
-  const body = known ? BODIES[type] : undefined
+  const body = typeof type === 'string' && typesOf(from).includes(type) ? BODIES[type] : undefined
   if (body === undefined) c.fail('type', `is not a ${from ?? 'known'} message type`)
   body(c, message)
 }

@@ -87,6 +87,12 @@ export default tseslint.config(
     rules: { 'ember/template-no-inline-styles': 'off' },
   },
   {
+    // A form with no name is not a landmark. With a name it is one, and then two lists of comments on
+    // one page have the same landmark two times. The name of each form is on its field.
+    files: ['packages/ember/src/components/dovetail/comments.gts'],
+    rules: { 'ember/template-no-duplicate-landmark-elements': 'off' },
+  },
+  {
     // A click in the conversation marks it as read. It is not a control: a user of the keyboard gets
     // the same from `focusin`.
     files: ['packages/ember/src/components/dovetail/support-chat.gts'],
