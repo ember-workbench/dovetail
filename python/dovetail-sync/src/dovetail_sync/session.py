@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Protocol
@@ -120,6 +121,13 @@ class Session:
             waiting.append(message)
         else:
             self.send_now(message)
+
+    def send_frame(self, text: str) -> None:
+        """Sends a message that a fanout has as text, as ``send_message`` does."""
+        if self.held:
+            self.send_message(json.loads(text))
+        elif self._open:
+            self.sink.send_text(text)
 
     def send_now(self, message: Message) -> None:
         if self._open:
