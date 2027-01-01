@@ -2,7 +2,7 @@
 // connection of a case: a WebSocket, SSE or ActionCable transport, or any other wire.
 import { encodeMessage } from '@dovetail-ts/protocol'
 import type { ClientTransport } from '@dovetail-ts/protocol'
-import type { ClientName, ConformanceCase } from './cases'
+import type { ClientName, ConformanceCase, Step } from './cases'
 
 /** One connection to the server under test, as text frames in and messages out. */
 export interface WireClient {
@@ -13,21 +13,25 @@ export interface WireClient {
   close(): void
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function matchesItems(actual: unknown, expected: unknown[]): boolean {
+  if (!Array.isArray(actual) || actual.length !== expected.length) return false
+  return expected.every((item, i) => matches(actual[i], item))
+}
+
+function matchesFields(actual: unknown, expected: Record<string, unknown>): boolean {
+  if (!isObject(actual)) return false
+  return Object.entries(expected).every(
+    ([key, value]) => key in actual && matches(actual[key], value),
+  )
+}
+
 /** True when `actual` has each field of `expected`. Arrays must have the same length. */
 export function matches(actual: unknown, expected: unknown): boolean {
-  if (Array.isArray(expected)) {
-    return (
-      Array.isArray(actual) &&
-      actual.length === expected.length &&
-      expected.every((item, i) => matches(actual[i], item))
-    )
-  }
-  if (typeof expected === 'object' && expected !== null) {
-    if (typeof actual !== 'object' || actual === null || Array.isArray(actual)) return false
-    return Object.entries(expected).every(
-      ([key, value]) => key in actual && matches((actual as Record<string, unknown>)[key], value),
-    )
-  }
+  if (Array.isArray(expected)) return matchesItems(actual, expected)
+  if (isObject(expected)) return matchesFields(actual, expected)
   return Object.is(actual, expected)
 }
 
@@ -54,50 +58,76 @@ function withSessions(value: unknown, sessions: Map<ClientName, string>): unknow
   return value
 }
 
+/** The clients of one case, and the steps that they do. */
+class CaseRun {
+  readonly #wires = new Map<ClientName, WireClient>()
+  /** The session of the welcome of each client. */
+  readonly #sessions = new Map<ClientName, string>()
+  readonly #connect: (client: ClientName) => Promise<WireClient>
+  readonly #timeoutMs: number
+
+  constructor(connect: (client: ClientName) => Promise<WireClient>, options: RunOptions) {
+    this.#connect = connect
+    this.#timeoutMs = options.timeoutMs ?? 5000
+  }
+
+  /** Does one step. `where` names the step in an error. */
+  async step(step: Step, name: ClientName, where: string): Promise<void> {
+    const client = await this.#wire(name)
+    if ('send' in step)
+      client.sendText(encodeMessage(withSessions(step.send, this.#sessions) as typeof step.send))
+    else if ('sendRaw' in step) client.sendText(step.sendRaw)
+    else if ('close' in step) client.close()
+    else this.#welcomed(name, await this.#expect(client, step.expect, where))
+  }
+
+  close(): void {
+    for (const client of this.#wires.values()) client.close()
+  }
+
+  async #wire(name: ClientName): Promise<WireClient> {
+    let found = this.#wires.get(name)
+    if (!found) this.#wires.set(name, (found = await this.#connect(name)))
+    return found
+  }
+
+  /** Waits for the next message, and compares it with `template`. Gives the message. */
+  async #expect(client: WireClient, template: unknown, where: string): Promise<unknown> {
+    let actual: unknown
+    try {
+      actual = await client.next(this.#timeoutMs)
+    } catch (error) {
+      throw new Error(`${where}: expected ${JSON.stringify(template)}, but ${error}`, {
+        cause: error,
+      })
+    }
+    const expected = withSessions(template, this.#sessions)
+    if (matches(actual, expected)) return actual
+    throw new Error(`${where}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+  }
+
+  /** Keeps the session of a client when `message` is its welcome. */
+  #welcomed(name: ClientName, message: unknown): void {
+    const welcome = message as { type?: unknown; session?: unknown }
+    if (welcome.type === 'welcome' && typeof welcome.session === 'string')
+      this.#sessions.set(name, welcome.session)
+  }
+}
+
 /** Runs one case. Throws an error that names the step when the server does not conform. */
 export async function runCase(
   c: ConformanceCase,
   connect: (client: ClientName) => Promise<WireClient>,
   options: RunOptions = {},
 ): Promise<void> {
-  const wires = new Map<ClientName, WireClient>()
-  /** The session of the welcome of each client. */
-  const sessions = new Map<ClientName, string>()
-  const wire = async (name: ClientName) => {
-    let found = wires.get(name)
-    if (!found) wires.set(name, (found = await connect(name)))
-    return found
-  }
+  const run = new CaseRun(connect, options)
   try {
     for (const [index, step] of c.steps.entries()) {
-      const client = await wire(step.client ?? 'a')
-      const where = `${c.id}: step ${index + 1} (client ${step.client ?? 'a'})`
-      if ('send' in step)
-        client.sendText(encodeMessage(withSessions(step.send, sessions) as typeof step.send))
-      else if ('sendRaw' in step) client.sendText(step.sendRaw)
-      else if ('close' in step) client.close()
-      else {
-        let actual: unknown
-        try {
-          actual = await client.next(options.timeoutMs ?? 5000)
-        } catch (error) {
-          throw new Error(`${where}: expected ${JSON.stringify(step.expect)}, but ${error}`, {
-            cause: error,
-          })
-        }
-        const expected = withSessions(step.expect, sessions)
-        if (!matches(actual, expected)) {
-          throw new Error(
-            `${where}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
-          )
-        }
-        const welcome = actual as { type?: unknown; session?: unknown }
-        if (welcome.type === 'welcome' && typeof welcome.session === 'string')
-          sessions.set(step.client ?? 'a', welcome.session)
-      }
+      const name = step.client ?? 'a'
+      await run.step(step, name, `${c.id}: step ${index + 1} (client ${name})`)
     }
   } finally {
-    for (const client of wires.values()) client.close()
+    run.close()
   }
 }
 

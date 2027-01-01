@@ -2,7 +2,41 @@
 // dummy app (ruby/dovetail-rails/conformance/server.rb) installs the same hooks.
 import { createDovetailServer } from '../../server/src/index.ts'
 import type { DovetailServer, WriteResult } from '../../server/src/index.ts'
+import type { Resource } from '../../protocol/src/index.ts'
 import { FIXTURE_ICE_SERVERS } from '../src/index.ts'
+
+const NO_TITLE: WriteResult = {
+  ok: false,
+  status: 422,
+  errors: [{ status: '422', title: 'Invalid', source: { pointer: '/data/attributes/title' } }],
+}
+
+/** The user that a comment with `notify` notifies. */
+function notifiedBy(data: Resource): string | undefined {
+  const notify = data.attributes?.['notify']
+  return data.type === 'comment' && typeof notify === 'string' ? notify : undefined
+}
+
+/** A write of one record by the user `userId`. */
+async function writeRecord(
+  server: DovetailServer,
+  userId: string,
+  data: Resource,
+): Promise<WriteResult> {
+  if (data.attributes?.['title'] === '') return NO_TITLE
+  const notified = notifiedBy(data)
+  if (notified === undefined) {
+    const attributes = { ...data.attributes, editedBy: userId }
+    return { ok: true, document: { data: { ...data, attributes } } }
+  }
+  await server.notify(notified, {
+    id: `n-${data.id}`,
+    verb: 'commented',
+    actor: { type: 'user', id: userId },
+    target: { type: 'comment', id: data.id },
+  })
+  return { ok: true }
+}
 
 export function fixtureServer(): DovetailServer {
   const server: DovetailServer = createDovetailServer({
@@ -16,27 +50,7 @@ export function fixtureServer(): DovetailServer {
       if (op.op === 'delete') return { ok: true }
       const data = op.document.data
       if (data === null || Array.isArray(data)) return { ok: true }
-      if (data.attributes?.['title'] === '') {
-        return {
-          ok: false,
-          status: 422,
-          errors: [
-            { status: '422', title: 'Invalid', source: { pointer: '/data/attributes/title' } },
-          ],
-        }
-      }
-      const notify = data.attributes?.['notify']
-      if (data.type === 'comment' && typeof notify === 'string') {
-        await server.notify(notify, {
-          id: `n-${data.id}`,
-          verb: 'commented',
-          actor: { type: 'user', id: user?.id ?? 'guest' },
-          target: { type: 'comment', id: data.id },
-        })
-        return { ok: true }
-      }
-      const attributes = { ...data.attributes, editedBy: user?.id ?? 'guest' }
-      return { ok: true, document: { data: { ...data, attributes } } }
+      return writeRecord(server, user?.id ?? 'guest', data)
     },
   })
   return server
