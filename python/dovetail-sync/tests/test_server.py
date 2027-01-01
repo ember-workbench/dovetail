@@ -1,3 +1,4 @@
+import asyncio
 import base64
 
 import pytest
@@ -387,6 +388,52 @@ class TestCursorsAndReset:
         # A later change goes out at once.
         await server.publish("lock:1", {"data": {"type": "lock", "id": "c"}})
         assert [op["op"] for op in wa.next()["ops"]] == ["upsert"]
+
+    async def test_keeps_the_changes_for_the_first_join_when_the_room_is_joined_again(self):
+        class LateFanout(LocalFanout):
+            """It calls ``ready`` in a task, so two joins of one room read at the same time."""
+
+            def __init__(self):
+                super().__init__()
+                self.tasks = []
+
+            async def join(self, session, room, ready):
+                async def started():
+                    self.tasks.append(asyncio.create_task(ready()))
+
+                await super().join(session, room, started)
+
+        fanout = LateFanout()
+        server = Server(fanout=fanout, feed_log=MemoryFeedLog(clock=lambda: 0))
+        reads = []
+
+        async def provider(room, user):
+            reads.append(asyncio.Event())
+            await reads[-1].wait()
+            return [{"data": {"type": "job", "id": "old"}}]
+
+        def sent(id, cursor):
+            ops = [{"op": "upsert", "document": {"data": {"type": "job", "id": id}}}]
+            return {"type": "feed", "room": "job:1", "cursor": cursor, "ops": ops}
+
+        server.snapshot(provider)
+        a, wa, _ = await connect(server)
+        for id in ("j1", "j2"):
+            await send(a, {"type": "join", "id": id, "room": "job:1"})
+            while len(reads) < len(fanout.tasks):
+                await asyncio.sleep(0)
+        assert [wa.next()["ref"], wa.next()["ref"]] == ["j1", "j2"]
+        first, second = fanout.tasks
+        await server.publish("job:1", {"data": {"type": "job", "id": "b"}})
+        # The second join ends first. The change waits, because the first snapshot can be older.
+        reads[1].set()
+        await second
+        assert wa.next() == sent("old", "c0")
+        await server.publish("job:1", {"data": {"type": "job", "id": "c"}})
+        assert wa.frames == []
+        reads[0].set()
+        await first
+        assert wa.frames == [sent("old", "c0"), sent("b", "c1"), sent("c", "c2")]
 
     async def test_sends_the_snapshot_after_a_reset_and_not_after_a_replay(self):
         server = Server(feed_log=MemoryFeedLog(clock=lambda: 0))
