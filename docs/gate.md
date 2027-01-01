@@ -7,8 +7,24 @@ volta run --node 24.11.1 pnpm gate
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pnpm gate` and nothing else, so a green local gate is a
-green CI. Before the gate, CI only installs: Node 24.11.1, pnpm, Ruby 3.3, Python 3.13, uv
-0.11.32, the npm packages and the gems. `scripts/gate.test.mjs` checks that CI runs no other check.
+green CI. Before the gate, CI only installs: Node 24.11.1, pnpm and the npm packages, and for the
+part `servers` Ruby 3.3, Python 3.13, uv 0.11.32 and the gems. `scripts/gate.test.mjs` checks that
+CI runs no other check.
+
+CI runs the gate in five jobs at the same time. Each job runs one part, `pnpm gate --part <part>`.
+The job `gate` waits for all of them, and passes only when each one passed. The parts are in
+`PARTS` of `scripts/gate.mjs`:
+
+| Part      | Steps                                           |
+| --------- | ----------------------------------------------- |
+| `checks`  | `format`, `build`, `lint`, `typecheck`, `unit`. |
+| `ember`   | `build`, `ember`.                               |
+| `guide`   | `build`, `guide`.                               |
+| `servers` | `ruby`, `python`, `conformance`.                |
+| `site`    | `build`, `site`.                                |
+
+When you add a step, put it in a part. `scripts/gate.test.mjs` fails when a step is in no part, or
+when a part has no job.
 
 ## Before the first run
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// `pnpm gate`: every check that CI runs, in the order that CI runs them. CI (ci.yml) runs this
-// script and nothing else, so the local gate and CI are the same. docs/gate.md explains it.
+// `pnpm gate`: every check that CI runs. CI (ci.yml) runs this script and nothing else, one part
+// in each job, so the local gate and CI are the same. docs/gate.md explains it.
 //
 //   volta run --node 24.11.1 pnpm gate      # all the steps
 //   pnpm gate --from lint                   # from one step to the end
+//   pnpm gate --part ember                  # the steps of one CI job
 //
 // Each step must pass. The script stops at the first step that fails and prints a summary.
 import { spawnSync } from 'node:child_process'
@@ -24,6 +25,36 @@ export const STEPS = [
   ['conformance', 'pnpm conformance'],
   ['site', 'pnpm site:gate'],
 ]
+
+/**
+ * The steps of each CI job (ci.yml). The jobs run at the same time. `build` is in each part whose
+ * steps read the built packages. gate.test.mjs checks that each step is in a part, and that
+ * ci.yml runs each part.
+ */
+export const PARTS = {
+  checks: ['format', 'build', 'lint', 'typecheck', 'unit'],
+  ember: ['build', 'ember'],
+  guide: ['build', 'guide'],
+  // The conformance run starts the Rails app, so it needs the gems.
+  servers: ['ruby', 'python', 'conformance'],
+  site: ['build', 'site'],
+}
+
+/** The steps of one part, in the order of the gate. */
+export function stepsOf(part) {
+  if (!Object.hasOwn(PARTS, part))
+    throw new Error(`gate: no part ${part}; the parts are ${Object.keys(PARTS).join(', ')}`)
+  return STEPS.filter(([name]) => PARTS[part].includes(name))
+}
+
+/** The steps that the arguments of the command select: `--from`, `--part`, or all of them. */
+export function stepsOfArgs(args) {
+  const from = args.indexOf('--from')
+  const part = args.indexOf('--part')
+  if (from !== -1 && part !== -1) throw new Error('gate: use --from or --part, and not the two')
+  if (part !== -1) return stepsOf(args[part + 1])
+  return stepsFrom(from === -1 ? undefined : args[from + 1])
+}
 
 /** The steps from the step `from` to the end. All the steps without it. */
 export function stepsFrom(from) {
@@ -65,8 +96,7 @@ function main() {
     )
     process.exit(1)
   }
-  const fromArg = process.argv.indexOf('--from')
-  const steps = stepsFrom(fromArg === -1 ? undefined : process.argv[fromArg + 1])
+  const steps = stepsOfArgs(process.argv.slice(2))
   const results = []
   for (const [name, command] of steps) {
     console.log(`\n== gate: ${name} (${command})`)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { STEPS, pythonPreflight, stepsFrom } from './gate.mjs'
+import { PARTS, STEPS, pythonPreflight, stepsFrom, stepsOf, stepsOfArgs } from './gate.mjs'
 
 test('the gate runs each check of CI, format first and the site build last', () => {
   assert.deepEqual(
@@ -39,8 +39,44 @@ test('the python step stops with a clear message when uv is missing', () => {
   )
 })
 
+const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
+
+test('the parts of CI have each step of the gate, and only build is in more than one part', () => {
+  const names = STEPS.map(([name]) => name)
+  const inParts = Object.values(PARTS).flat()
+  assert.deepEqual([...new Set(inParts)].sort(), [...names].sort())
+  assert.deepEqual(
+    names.filter(name => name !== 'build' && inParts.filter(step => step === name).length !== 1),
+    [],
+  )
+})
+
+test('CI has one job for each part', () => {
+  const matrix = /^\s+part: \[(.+)\]$/m.exec(ci)?.[1].split(', ')
+  assert.deepEqual(matrix, Object.keys(PARTS))
+  assert.match(ci, /^\s+- run: pnpm gate --part \$\{\{ matrix\.part \}\}$/m)
+})
+
+test('the job gate always runs, and passes only when each part passed', () => {
+  const gate = ci.slice(ci.indexOf('\n  gate:\n'))
+  assert.match(gate, /^ {4}name: gate$/m)
+  assert.match(gate, /^ {4}needs: part$/m)
+  assert.match(gate, /^ {4}if: always\(\)$/m)
+  assert.match(gate, /RESULT: \$\{\{ needs\.part\.result \}\}/)
+  assert.match(gate, /run: test "\$RESULT" = success$/m)
+})
+
+test('--part gives the steps of a part in the order of the gate, and refuses an unknown part', () => {
+  const names = args => stepsOfArgs(args).map(([name]) => name)
+  assert.deepEqual(names(['--part', 'checks']), ['format', 'build', 'lint', 'typecheck', 'unit'])
+  assert.deepEqual(names(['--from', 'conformance']), ['conformance', 'site'])
+  assert.equal(stepsOfArgs([]), STEPS)
+  assert.throws(() => stepsOf('nope'), /no part nope; the parts are checks/)
+  assert.throws(() => stepsOf(undefined), /no part/)
+  assert.throws(() => stepsOfArgs(['--from', 'lint', '--part', 'site']), /not the two/)
+})
+
 test('CI installs Python and uv before the gate', () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
   assert.match(ci, /actions\/setup-python@/)
   assert.ok(ci.indexOf('uv==0.11.32') !== -1, 'CI installs uv 0.11.32')
   assert.ok(ci.indexOf('uv==0.11.32') < ci.indexOf('run: pnpm gate'), 'uv comes before the gate')
@@ -62,9 +98,11 @@ test('each step is a script of the root package.json', () => {
 })
 
 test('CI runs the gate and no other check', () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
   const runs = [...ci.matchAll(/^\s+(?:- )?run: (.+)$/gm)].map(match => match[1])
-  assert.equal(runs.filter(run => run.startsWith('pnpm ')).at(-1), 'pnpm gate')
+  assert.equal(
+    runs.filter(run => run.startsWith('pnpm ')).at(-1),
+    'pnpm gate --part ${{ matrix.part }}',
+  )
   assert.deepEqual(
     runs.filter(run => /^pnpm (?!install|gate)/.test(run)),
     [],
