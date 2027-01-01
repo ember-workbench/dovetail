@@ -23,7 +23,7 @@ module Dovetail
 
         handler = lambda do |raw|
           message = ActiveSupport::JSON.decode(raw)
-          session.sink.send_text(message["frame"]) unless message["except"] == session.id
+          session.send_frame(message["frame"]) unless message["except"] == session.id
         end
         # A second join of a room has its stream already.
         subscribe(session, room, handler) if first_join?(session, room, handler)

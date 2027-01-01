@@ -96,7 +96,7 @@ module Dovetail
     def open_stream(broadcasting, ready)
       stream = @room_streams[broadcasting] = RoomStream.new(false, [ready].compact)
       relay = lambda do |message|
-        transmit({ "frame" => message["frame"] }) unless message["except"] == @session.id
+        @session.send_frame(message["frame"]) unless message["except"] == @session.id
       end
       handler = worker_pool_stream_handler(broadcasting, relay, coder: ActiveSupport::JSON)
       streams[broadcasting] = handler

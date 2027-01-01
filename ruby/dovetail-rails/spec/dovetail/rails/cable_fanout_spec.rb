@@ -5,7 +5,9 @@ RSpec.describe Dovetail::Rails::CableFanout do
 
   # A session with a sink that has no channel, as a session of the WebSocket endpoint.
   let(:wire) { Wire.new }
-  let(:session) { Struct.new(:id, :sink).new("s-1", wire) }
+  let(:session) do
+    Struct.new(:id, :sink) { def send_frame(text) = sink.send_text(text) }.new("s-1", wire)
+  end
 
   # Waits for the pubsub thread.
   def eventually
