@@ -111,10 +111,16 @@ class Checker {
   /** Any JSON value, within `maxDepth`. A cycle is deeper than any limit. */
   json(value: unknown, path: string, depth = 0): void {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return
-    if (typeof value === 'number') {
-      if (!Number.isFinite(value)) this.fail(path, 'must be a finite number')
-      return
-    }
+    if (typeof value === 'number') this.finite(value, path)
+    else this.nested(value, path, depth)
+  }
+
+  private finite(value: number, path: string): void {
+    if (!Number.isFinite(value)) this.fail(path, 'must be a finite number')
+  }
+
+  /** The items of an array or the fields of an object, at `depth`. */
+  private nested(value: unknown, path: string, depth: number): void {
     if (depth >= this.limits.maxDepth) {
       this.fail(path, `is nested deeper than ${this.limits.maxDepth}`, 'too-large')
     }
@@ -304,6 +310,39 @@ const BODIES: Record<string, (c: Checker, m: Record<string, unknown>) => void> =
 
 const encoder = new TextEncoder()
 
+/** The value of a frame from the wire. */
+function decode(c: Checker, text: string): unknown {
+  const { maxMessageBytes } = c.limits
+  if (encoder.encode(text).length > maxMessageBytes) {
+    c.fail('', `is larger than ${maxMessageBytes} bytes`, 'too-large')
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    return c.fail('', 'is not JSON')
+  }
+}
+
+/** The message types that the side `from` sends. All the types without it. */
+function typesOf(from: ParseOptions['from']): readonly unknown[] {
+  if (from === 'client') return CLIENT_TYPES
+  if (from === 'server') return SERVER_TYPES
+  return Object.keys(BODIES)
+}
+
+/** Checks the type of a message, and then the fields of that type. */
+function checkMessage(c: Checker, value: unknown, from: ParseOptions['from']): void {
+  const message = c.object(value, '')
+  const type = message['type']
+  const body = typeof type === 'string' && typesOf(from).includes(type) ? BODIES[type] : undefined
+  if (body === undefined) c.fail('type', `is not a ${from ?? 'known'} message type`)
+  body(c, message)
+}
+
+function errorOf({ code, path, message }: Failure): ParseError {
+  return { code, path, message: `${path === '' ? 'the message' : path} ${message}` }
+}
+
 /**
  * Checks that `input` is a valid protocol message, as text (a frame from the wire) or as a
  * value. It never throws. A server answers a failure with an `error` message of the same code.
@@ -320,38 +359,12 @@ export function parseMessage(input: unknown, options?: ParseOptions): ParseResul
 export function parseMessage(input: unknown, options: ParseOptions = {}): ParseResult<Message> {
   const checker: Checker = new Checker({ ...DEFAULT_LIMITS, ...options.limits })
   try {
-    let value = input
-    if (typeof input === 'string') {
-      if (encoder.encode(input).length > checker.limits.maxMessageBytes) {
-        checker.fail('', `is larger than ${checker.limits.maxMessageBytes} bytes`, 'too-large')
-      }
-      try {
-        value = JSON.parse(input)
-      } catch {
-        checker.fail('', 'is not JSON')
-      }
-    }
-    const message = checker.object(value, '')
-    const type = message['type']
-    const types: readonly unknown[] =
-      options.from === 'client'
-        ? CLIENT_TYPES
-        : options.from === 'server'
-          ? SERVER_TYPES
-          : Object.keys(BODIES)
-    const body = typeof type === 'string' && types.includes(type) ? BODIES[type] : undefined
-    if (body === undefined) checker.fail('type', `is not a ${options.from ?? 'known'} message type`)
-    body(checker, message)
+    const value = typeof input === 'string' ? decode(checker, input) : input
+    checkMessage(checker, value, options.from)
     // Each field of the message passed its check above.
     return { ok: true, message: value as Message }
   } catch (error) {
-    if (error instanceof Failure) {
-      const where = error.path === '' ? 'the message' : error.path
-      return {
-        ok: false,
-        error: { code: error.code, path: error.path, message: `${where} ${error.message}` },
-      }
-    }
+    if (error instanceof Failure) return { ok: false, error: errorOf(error) }
     throw error
   }
 }

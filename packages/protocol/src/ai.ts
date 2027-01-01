@@ -72,6 +72,22 @@ export function isAiResponse(resource: Resource): resource is AiResponseResource
   )
 }
 
+/** The response of `incoming`, with its whole text. */
+function withText(incoming: AiResponseResource, text: string): AiResponseResource {
+  return { ...incoming, attributes: { ...incoming.attributes, text, delta: null } }
+}
+
+/** `current` with the new text of `incoming`. Null when `incoming` is not the next message. */
+function addDelta(
+  current: AiResponseResource,
+  incoming: AiResponseResource,
+): AiResponseResource | null {
+  const { delta, seq } = incoming.attributes
+  if (seq <= current.attributes.seq) return current
+  if (seq !== current.attributes.seq + 1) return null
+  return withText(incoming, (current.attributes.text ?? '') + (delta ?? ''))
+}
+
 /**
  * The response after a message of the feed. `current` is the response until now, with its whole
  * text. The result has the whole text too.
@@ -86,14 +102,7 @@ export function mergeAiResponse(
   current: AiResponseResource | undefined,
   incoming: AiResponseResource,
 ): AiResponseResource | null {
-  const { text, delta, seq } = incoming.attributes
-  if (text !== null) {
-    if (current && current.attributes.seq > seq) return current
-    return { ...incoming, attributes: { ...incoming.attributes, delta: null } }
-  }
-  if (!current) return null
-  if (seq <= current.attributes.seq) return current
-  if (seq !== current.attributes.seq + 1) return null
-  const whole = (current.attributes.text ?? '') + (delta ?? '')
-  return { ...incoming, attributes: { ...incoming.attributes, text: whole, delta: null } }
+  const { text, seq } = incoming.attributes
+  if (text === null) return current ? addDelta(current, incoming) : null
+  return current && current.attributes.seq > seq ? current : withText(incoming, text)
 }

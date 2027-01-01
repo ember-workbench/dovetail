@@ -146,7 +146,10 @@ module Dovetail
 
       def clamp(part)
         part = part.to_f
-        part.nan? ? 0 : part.clamp(0, 1).then { |value| value == value.to_i ? value.to_i : value }
+        return 0 if part.nan?
+
+        part = part.clamp(0, 1)
+        part == part.to_i ? part.to_i : part
       end
 
       def json(value)

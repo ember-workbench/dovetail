@@ -168,8 +168,8 @@ class ChannelLayerFanout:
         if key not in self._handlers:
 
             def handler(message: dict[str, Any]) -> None:
-                if session.is_open and message.get("except") != session.id:
-                    session.sink.send_text(message["frame"])
+                if message.get("except") != session.id:
+                    session.send_frame(message["frame"])
 
             # A join that fails here can come again, so the key comes after the subscription.
             await self._link.subscribe(group_of(room), handler)

@@ -32,6 +32,24 @@ class TestChannelLayerFanout:
         await asyncio.sleep(0.02)
         assert other.frames == []
 
+    async def test_sends_a_change_that_comes_during_the_snapshot_read_after_the_snapshot(self, processes):
+        server = processes[0]
+        lock = {"type": "lock", "id": "a"}
+
+        async def provider(room, user):
+            # The provider read the lock, and then the lock ended before the snapshot went out.
+            await server.remove(room, lock)
+            await asyncio.sleep(0.05)
+            return [{"data": lock}]
+
+        server.snapshot(provider)
+        _, a = await connect(server, room="lock:1")
+        # The old state first, then the change: the member ends with the newest state.
+        assert [(await a.next())["ops"][0]["op"] for _ in range(2)] == ["upsert", "delete"]
+        # A later change goes out at once.
+        await server.publish("lock:1", {"data": lock})
+        assert (await a.next())["ops"][0]["op"] == "upsert"
+
     async def test_does_not_send_a_write_back_to_its_session(self, processes):
         first, second = processes
         session, a = await connect(first, room="n")

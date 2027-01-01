@@ -2,17 +2,17 @@
 
 require "json"
 
+# A wire in memory: it keeps each frame that the server sends.
+class Wire
+  attr_reader :frames, :closed
+
+  def initialize = @frames = []
+  def send_text(text) = @frames << JSON.parse(text)
+  def close(code, reason) = @closed = [code, reason]
+  def next = @frames.shift
+end
+
 RSpec.describe Dovetail::Server do
-  # A wire in memory: it keeps each frame that the server sends.
-  class Wire
-    attr_reader :frames, :closed
-
-    def initialize = @frames = []
-    def send_text(text) = @frames << JSON.parse(text)
-    def close(code, reason) = @closed = [code, reason]
-    def next = @frames.shift
-  end
-
   let(:server) do
     # The time 0, so the cursors of a new room start at c1.
     described_class.new(authenticate: ->(token) { token == "bad" ? nil : { "id" => token || "anonymous" } },
@@ -35,7 +35,8 @@ RSpec.describe Dovetail::Server do
 
   def send(session, message) = session.receive(JSON.generate(message))
 
-  note = ->(title) { { "op" => "upsert", "document" => { "data" => { "type" => "note", "id" => "1", "attributes" => { "title" => title } } } } }
+  def upsert(data) = { "op" => "upsert", "document" => { "data" => data } }
+  def note(title) = upsert({ "type" => "note", "id" => "1", "attributes" => { "title" => title } })
 
   describe "hello" do
     it "answers with welcome, the version, a session and the user" do
@@ -77,7 +78,8 @@ RSpec.describe Dovetail::Server do
     it "answers a frame with bytes that are not UTF-8 with an error, and does not raise (S11)" do
       _, wire, = client("u1")
       session = server.connect(wire)
-      expect { session.receive("{\"type\":\"hello\",\"versions\":[1],\"token\":\"\xff\"}".b.force_encoding("UTF-8")) }.not_to raise_error
+      hello = "{\"type\":\"hello\",\"versions\":[1],\"token\":\"\xff\"}".b.force_encoding("UTF-8")
+      expect { session.receive(hello) }.not_to raise_error
       expect(wire.frames.last).to include("type" => "error", "code" => "invalid-message")
     end
 
@@ -101,9 +103,9 @@ RSpec.describe Dovetail::Server do
     it "acks a write with the cursor, and feeds the other members only" do
       a, wa, = client(nil, "note:1")
       _, wb, = client(nil, "note:1")
-      send(a, { "type" => "write", "id" => "w1", "room" => "note:1", "op" => note.call("Plan") })
+      send(a, { "type" => "write", "id" => "w1", "room" => "note:1", "op" => note("Plan") })
       expect(wa.next).to eq("type" => "ack", "ref" => "w1", "cursor" => "c1")
-      expect(wb.next).to eq("type" => "feed", "room" => "note:1", "cursor" => "c1", "ops" => [note.call("Plan")])
+      expect(wb.next).to eq("type" => "feed", "room" => "note:1", "cursor" => "c1", "ops" => [note("Plan")])
       expect(wa.frames).to be_empty
     end
 
@@ -113,13 +115,13 @@ RSpec.describe Dovetail::Server do
       session = s.connect(wire)
       send(session, { "type" => "hello", "versions" => [1] })
       wire.next
-      send(session, { "type" => "write", "id" => "w1", "room" => "x", "op" => note.call("a") })
+      send(session, { "type" => "write", "id" => "w1", "room" => "x", "op" => note("a") })
       expect(wire.next).to include("ref" => "w1", "code" => "not-joined")
       send(session, { "type" => "join", "id" => "j1", "room" => "secret" })
       expect(wire.next).to include("ref" => "j1", "code" => "forbidden")
     end
 
-    it "lets a room guard decide a room before the authorize hook" do
+    it "lets a room guard decide a room before the authorize hook", :aggregate_failures do
       asked = []
       s = described_class.new(authenticate: ->(token) { { "id" => token } },
                               authorize: ->(_user, room, _action) { asked << room and true })
@@ -174,9 +176,9 @@ RSpec.describe Dovetail::Server do
       send(session, { "type" => "hello", "versions" => [1] })
       send(session, { "type" => "join", "id" => "j", "room" => "n" })
       wire.frames.clear
-      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note.call("") })
+      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note("") })
       expect(wire.next).to eq("type" => "reject", "ref" => "w1", "status" => 422, "errors" => [{ "title" => "Invalid" }])
-      send(session, { "type" => "write", "id" => "w2", "room" => "n", "op" => note.call("x") })
+      send(session, { "type" => "write", "id" => "w2", "room" => "n", "op" => note("x") })
       expect(wire.next).to eq("type" => "ack", "ref" => "w2", "cursor" => "c1", "document" => document)
     end
 
@@ -188,7 +190,7 @@ RSpec.describe Dovetail::Server do
       send(session, { "type" => "hello", "versions" => [1] })
       send(session, { "type" => "join", "id" => "j", "room" => "n" })
       wire.frames.clear
-      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note.call("x") })
+      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note("x") })
       error = wire.next
       expect(error).to include("ref" => "w1", "code" => "internal")
       expect(error.to_s).not_to include("hunter2")
@@ -197,13 +199,14 @@ RSpec.describe Dovetail::Server do
 
     it "publishes host changes, and replays the feed after since" do
       a, wa, = client(nil, "note:1")
-      expect(server.publish("note:1", note.call("One")["document"])).to eq("c1")
+      expect(server.publish("note:1", note("One")["document"])).to eq("c1")
       expect(server.remove("note:1", { "type" => "note", "id" => "2" })).to eq("c2")
       expect(wa.next).to include("cursor" => "c1")
       expect(wa.next).to include("cursor" => "c2")
       send(a, { "type" => "join", "id" => "j2", "room" => "note:1", "since" => "c1" })
       expect(wa.next).to eq("type" => "ack", "ref" => "j2", "cursor" => "c2")
-      expect(wa.next).to include("type" => "feed", "cursor" => "c2", "ops" => [{ "op" => "delete", "ref" => { "type" => "note", "id" => "2" } }])
+      expect(wa.next).to include("type" => "feed", "cursor" => "c2",
+                                 "ops" => [{ "op" => "delete", "ref" => { "type" => "note", "id" => "2" } }])
     end
 
     it "sends the snapshot of a room after the ack of a join with no since" do
@@ -298,9 +301,9 @@ RSpec.describe Dovetail::Server do
                "relationships" => { "actor" => { "data" => { "type" => "user", "id" => "u9" } },
                                     "target" => { "data" => { "type" => "note", "id" => "1" } } } }
       a, wa, = client(nil, "note:1")
-      send(a, { "type" => "write", "id" => "w1", "room" => "note:1", "op" => { "op" => "upsert", "document" => { "data" => fake } } })
+      send(a, { "type" => "write", "id" => "w1", "room" => "note:1", "op" => upsert(fake) })
       expect(wa.next).to include("type" => "reject", "ref" => "w1", "status" => 403)
-      included = { "data" => note.call("x")["document"]["data"], "included" => [fake] }
+      included = { "data" => note("x")["document"]["data"], "included" => [fake] }
       send(a, { "type" => "write", "id" => "w2", "room" => "note:1", "op" => { "op" => "upsert", "document" => included } })
       expect(wa.next).to include("type" => "reject", "ref" => "w2", "status" => 403)
       expect { server.publish("note:1", { "data" => fake }) }.to raise_error(ArgumentError, /per-user room/)
@@ -312,7 +315,7 @@ RSpec.describe Dovetail::Server do
       session = s.connect(Wire.new)
       send(session, { "type" => "hello", "versions" => [1] })
       send(session, { "type" => "join", "id" => "j", "room" => "n" })
-      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note.call("x") })
+      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note("x") })
       expect(writes.first).to include(id: "w1", room: "n")
     end
 
@@ -332,9 +335,9 @@ RSpec.describe Dovetail::Server do
   end
 
   describe "cursors and reset (R11)" do
-    def joiner(s)
+    def joiner(other)
       wire = Wire.new
-      session = s.connect(wire)
+      session = other.connect(wire)
       send(session, { "type" => "hello", "versions" => [1] })
       [session, wire]
     end
@@ -345,7 +348,7 @@ RSpec.describe Dovetail::Server do
       w.frames.clear
       send(a, { "type" => "join", "id" => "j1", "room" => "n", "since" => "c5" })
       expect(w.next).to eq("type" => "ack", "ref" => "j1", "cursor" => "c0", "reset" => true)
-      3.times { |i| s.publish("n", note.call("v#{i}")["document"]) }
+      3.times { |i| s.publish("n", note("v#{i}")["document"]) }
       w.frames.clear
       send(a, { "type" => "join", "id" => "j2", "room" => "n", "since" => "c0" })
       expect(w.next).to eq("type" => "ack", "ref" => "j2", "cursor" => "c3", "reset" => true)
@@ -368,7 +371,7 @@ RSpec.describe Dovetail::Server do
 
     it "limits the feed history in bytes, and does not keep a room that it only read" do
       log = Dovetail::MemoryFeedLog.new(history_bytes: 300, clock: -> { Time.at(0) })
-      5.times { log.append("n", [note.call("x" * 100)]) }
+      5.times { log.append("n", [note("x" * 100)]) }
       expect(log.since("n", 0)).to be_nil
       expect(log.since("n", 4).map(&:first)).to eq([5])
       log.cursor("other")
@@ -535,38 +538,36 @@ RSpec.describe Dovetail::Server do
       described_class.new(authenticate: ->(_t) {}, on_warning: ->(m) { warnings << m })
       described_class.new(authenticate: ->(_t) {}, authorize: ->(*) { true }, on_warning: ->(m) { warnings << m })
       expect(warnings.size).to eq(1)
-      expect(warnings.first).to match(/authorize/)
+      expect(warnings.first).to include("authorize")
     end
   end
 
   describe "awareness" do
+    # A session in the room `n` of another server, and its wire with no frame.
+    def member(other)
+      wire = Wire.new
+      session = other.connect(wire)
+      send(session, { "type" => "hello", "versions" => [1] })
+      send(session, { "type" => "join", "id" => "j", "room" => "n" })
+      wire.frames.clear
+      [session, wire]
+    end
+
     it "relays the state, and removes it on leave, on close and after the timeout" do
       now = Time.at(0)
       s = described_class.new(awareness_timeout: 10, clock: -> { now })
-      wires = Array.new(3) { Wire.new }
-      sessions = wires.map do |wire|
-        session = s.connect(wire)
-        send(session, { "type" => "hello", "versions" => [1] })
-        send(session, { "type" => "join", "id" => "j", "room" => "n" })
-        wire.frames.clear
-        session
-      end
-      a, b, c = sessions
+      (a,), (b, wb), (c, wc) = Array.new(3) { member(s) }
       send(a, { "type" => "awareness", "room" => "n", "state" => { "typing" => true } })
-      expect(wires[1].next).to eq("type" => "awareness", "room" => "n", "clientId" => a.id, "state" => { "typing" => true })
-      wires[2].frames.clear
+      expect(wb.next).to eq("type" => "awareness", "room" => "n", "clientId" => a.id, "state" => { "typing" => true })
+      wc.frames.clear
       send(a, { "type" => "leave", "id" => "l1", "room" => "n" })
-      expect(wires[1].next).to include("clientId" => a.id, "state" => nil)
+      expect(wb.next).to include("clientId" => a.id, "state" => nil)
       send(b, { "type" => "awareness", "room" => "n", "state" => {} })
-      wires[2].frames.clear
+      wc.frames.clear
       b.closed
-      expect(wires[2].next).to include("clientId" => b.id, "state" => nil)
+      expect(wc.next).to include("clientId" => b.id, "state" => nil)
       send(c, { "type" => "awareness", "room" => "n", "state" => {} })
-      watcher = Wire.new
-      d = s.connect(watcher)
-      send(d, { "type" => "hello", "versions" => [1] })
-      send(d, { "type" => "join", "id" => "j", "room" => "n" })
-      watcher.frames.clear
+      _, watcher = member(s)
       now = Time.at(5)
       s.sweep_awareness
       expect(watcher.frames).to be_empty
@@ -619,7 +620,7 @@ RSpec.describe Dovetail::Server do
       session = s.connect(wire)
       send(session, { "type" => "hello", "versions" => [1] })
       send(session, { "type" => "join", "id" => "j", "room" => "n" })
-      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note.call("x") })
+      send(session, { "type" => "write", "id" => "w1", "room" => "n", "op" => note("x") })
       expect(wire.frames.last).to include("ref" => "w1", "code" => "internal")
       expect { session.closed }.not_to raise_error
       s = described_class.new(authenticate: ->(_t) { raise "boom" }, on_warning: ->(_m) {}, **raising)
@@ -665,31 +666,33 @@ RSpec.describe Dovetail::Server do
       expect(wire.frames.size).to eq(1)
       wire = Wire.new
       s.connect(wire).then { |other| send(other, { "type" => "hello", "versions" => [9], "token" => "t" }) }
-      expect(wire.frames).to eq([{ "type" => "error", "code" => "unsupported-version", "message" => "This server speaks the versions 1." }])
+      expect(wire.frames).to eq([{ "type" => "error", "code" => "unsupported-version",
+                                   "message" => "This server speaks the versions 1." }])
       expect(wire.closed).to eq([1002, "unsupported version"])
     end
 
     it "refuses in a per-user room each write that is no upsert of one notification" do
       a, w, = client("u1", "user:u1")
       ref = { "type" => "notification", "id" => "n1" }
-      [{ "op" => "delete", "ref" => ref }, { "op" => "delete", "ref" => ref, "document" => { "data" => ref } }, note.call("x"),
+      [{ "op" => "delete", "ref" => ref }, { "op" => "delete", "ref" => ref, "document" => { "data" => ref } }, note("x"),
        { "op" => "upsert", "document" => { "data" => [ref] } },
        { "op" => "upsert", "document" => { "data" => nil } }].each do |op|
         send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => op })
         expect(w.next).to include("type" => "reject", "ref" => "w1", "status" => 422)
       end
-      send(a, { "type" => "write", "id" => "w2", "room" => "user:u1", "op" => { "op" => "upsert", "document" => { "data" => ref } } })
+      send(a, { "type" => "write", "id" => "w2", "room" => "user:u1", "op" => upsert(ref) })
       expect(w.next).to include("type" => "reject", "ref" => "w2", "status" => 404,
                                 "errors" => [{ "status" => "404", "title" => "Not found" }])
     end
 
     it "refuses a notification that goes away between the read and the write of the store" do
       a, w, = client("u1", "user:u1")
-      server.notify("u1", verb: "v", actor: { "type" => "user", "id" => "u2" }, target: { "type" => "note", "id" => "1" }, id: "n1")
+      server.notify("u1", verb: "v", actor: { "type" => "user", "id" => "u2" },
+                          target: { "type" => "note", "id" => "1" }, id: "n1")
       w.frames.clear
       server.notifications.define_singleton_method(:update) { |*| nil }
       data = { "type" => "notification", "id" => "n1" }
-      send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => { "op" => "upsert", "document" => { "data" => data } } })
+      send(a, { "type" => "write", "id" => "w1", "room" => "user:u1", "op" => upsert(data) })
       expect(w.next).to include("type" => "reject", "status" => 404)
       expect(server.mark_read("u1", "n1")).to be_nil
       expect(w.frames).to be_empty
@@ -700,7 +703,7 @@ RSpec.describe Dovetail::Server do
       wire = Wire.new
       session = s.connect(wire)
       send(session, { "type" => "hello", "versions" => [1] })
-      3.times { |i| s.publish("n", note.call("v#{i}")["document"]) }
+      3.times { |i| s.publish("n", note("v#{i}")["document"]) }
       wire.frames.clear
       send(session, { "type" => "join", "id" => "j", "room" => "n", "since" => "c0" })
       expect(wire.next).to eq("type" => "ack", "ref" => "j", "cursor" => "c3")
@@ -722,7 +725,9 @@ RSpec.describe Dovetail::Server do
   end
 
   describe "notifications" do
-    payload = { verb: "commented", actor: { "type" => "user", "id" => "u1" }, target: { "type" => "note", "id" => "7" } }
+    let(:payload) do
+      { verb: "commented", actor: { "type" => "user", "id" => "u1" }, target: { "type" => "note", "id" => "7" } }
+    end
 
     it "notifies a user on the per-user room" do
       _, w2, = client("u2", "user:u2")
@@ -740,12 +745,13 @@ RSpec.describe Dovetail::Server do
       w1.frames.clear
       w2.frames.clear
       changed = n.merge("attributes" => n["attributes"].merge("verb" => "hacked", "readAt" => "2026-12-03T10:00:00.000Z"))
-      send(tab1, { "type" => "write", "id" => "w1", "room" => "user:u2", "op" => { "op" => "upsert", "document" => { "data" => changed } } })
+      send(tab1, { "type" => "write", "id" => "w1", "room" => "user:u2", "op" => upsert(changed) })
       ack = w1.next
       expect(ack["document"]["data"]["attributes"]).to include("verb" => "commented", "readAt" => "2026-12-03T10:00:00.000Z")
       expect(w2.next["ops"].first["document"]["data"]["id"]).to eq("n1")
       expect(server.notifications.list("u2", filter: "unread")[:data]).to eq([])
-      send(tab1, { "type" => "write", "id" => "w2", "room" => "user:u2", "op" => { "op" => "upsert", "document" => { "data" => changed.merge("id" => "nope") } } })
+      other = changed.merge("id" => "nope")
+      send(tab1, { "type" => "write", "id" => "w2", "room" => "user:u2", "op" => upsert(other) })
       expect(w1.next).to include("type" => "reject", "status" => 404)
     end
 
@@ -755,7 +761,7 @@ RSpec.describe Dovetail::Server do
       w.frames.clear
       write = lambda do |id, attributes|
         data = n.merge("attributes" => n["attributes"].merge(attributes))
-        send(tab, { "type" => "write", "id" => id, "room" => "user:u2", "op" => { "op" => "upsert", "document" => { "data" => data } } })
+        send(tab, { "type" => "write", "id" => id, "room" => "user:u2", "op" => upsert(data) })
         w.next["document"]["data"]["attributes"]
       end
       archived = "2026-12-03T10:00:00.000Z"
@@ -776,48 +782,5 @@ RSpec.describe Dovetail::Server do
       expect(w.next["ops"].first["document"]["data"]["attributes"]["archivedAt"]).to be_a(String)
       expect(server.notifications.list("u2", filter: "archived")[:data].size).to eq(1)
     end
-  end
-end
-
-RSpec.describe Dovetail::MemoryNotificationStore do
-  def make(id, at)
-    { "type" => "notification", "id" => id,
-      "attributes" => { "verb" => "v", "createdAt" => at, "readAt" => nil, "seenAt" => nil, "archivedAt" => nil },
-      "relationships" => { "actor" => { "data" => { "type" => "user", "id" => "u" } },
-                           "target" => { "data" => { "type" => "note", "id" => "1" } } } }
-  end
-
-  it "lists the newest first, in pages" do
-    store = described_class.new
-    (1..5).each { |i| store.add("u1", make("n#{i}", "2026-12-03T10:00:0#{i}Z")) }
-    first = store.list("u1", limit: 2)
-    expect(first[:data].map { |n| n["id"] }).to eq(%w[n5 n4])
-    second = store.list("u1", limit: 2, before: first[:next])
-    expect(second[:data].map { |n| n["id"] }).to eq(%w[n3 n2])
-    last = store.list("u1", limit: 2, before: second[:next])
-    expect(last[:next]).to be_nil
-  end
-
-  it "gives the next page also when the cursor notification left the filter" do
-    store = described_class.new
-    (1..4).each { |i| store.add("u1", make("n#{i}", "2026-12-03T10:00:0#{i}Z")) }
-    expect(store.list("u1", filter: "unread", limit: 2)[:next]).to eq("n3")
-    store.update("u1", "n3", "readAt" => "2026-12-03T11:00:00Z")
-    page = store.list("u1", filter: "unread", limit: 2, before: "n3")
-    expect(page[:data].map { |n| n["id"] }).to eq(%w[n2 n1])
-    expect(store.list("u1", before: "nope")).to eq(data: [], next: nil)
-  end
-
-  it "filters, counts the unread, and gives copies" do
-    store = described_class.new
-    store.add("u1", make("n1", "2026-12-03T10:00:01Z"))
-    store.add("u1", make("n2", "2026-12-03T10:00:02Z"))
-    store.update("u1", "n2", "archivedAt" => "2026-12-03T11:00:00Z")
-    expect(store.list("u1", filter: "all")[:data].map { |n| n["id"] }).to eq(%w[n1])
-    expect(store.list("u1", filter: "archived")[:data].map { |n| n["id"] }).to eq(%w[n2])
-    expect(store.unread_count("u1")).to eq(1)
-    store.get("u1", "n1")["attributes"]["verb"] = "changed"
-    expect(store.get("u1", "n1")["attributes"]["verb"]).to eq("v")
-    expect(store.update("u1", "nope", "readAt" => nil)).to be_nil
   end
 end

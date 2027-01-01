@@ -58,7 +58,7 @@ export default class DeadLetters extends Component<DeadLettersSignature> {
         data-test-dovetail-dead-letters-summary
       >{{this.summary}}</p>
       {{#if this.letters.length}}
-        <ItemGroup>
+        <ItemGroup role='list'>
           {{#each this.letters key='id' as |letter|}}
             <Item role='listitem' @variant='outline' @size='sm' as |i|>
               <i.Content>

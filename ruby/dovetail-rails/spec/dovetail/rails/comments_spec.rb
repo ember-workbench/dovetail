@@ -40,7 +40,8 @@ RSpec.describe "Dovetail::Rails comments" do
   def feeds(wire) = wire.frames.select { |frame| frame["type"] == "feed" }
 
   it "has one board for the process, with the comments in the database" do
-    expect(Dovetail::Rails.comments).to be(Dovetail::Rails.comments)
+    first = Dovetail::Rails.comments
+    expect(Dovetail::Rails.comments).to be(first)
     comment = Dovetail::Rails.comments.create(target: note, author: ana, body: "Looks good")
     expect(comment["relationships"]["target"]["data"]).to eq("type" => "note", "id" => note.id.to_s)
     expect(Dovetail::Rails::CommentRecord.count).to eq(1)

@@ -8,7 +8,9 @@ RSpec.describe Dovetail::NotificationsApp do
     Dovetail::Server.new(authenticate: ->(token) { token == "secret-u2" ? { "id" => "u2" } : nil })
   end
   let(:app) { described_class.new(server) }
-  payload = { verb: "commented", actor: { "type" => "user", "id" => "u1" }, target: { "type" => "note", "id" => "7" } }
+  let(:payload) do
+    { verb: "commented", actor: { "type" => "user", "id" => "u1" }, target: { "type" => "note", "id" => "7" } }
+  end
 
   def call(method, path, query = "", token: "secret-u2")
     env = { "REQUEST_METHOD" => method, "PATH_INFO" => path, "QUERY_STRING" => query, "rack.input" => StringIO.new }

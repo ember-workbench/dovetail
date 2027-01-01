@@ -49,7 +49,7 @@ module Dovetail
         lambda do |headers, body, now|
           parts = headers["stripe-signature"].to_s.split(",").map { |part| part.split("=", 2) }
           timestamp = parts.assoc("t")&.last
-          given = parts.select { |name, _| name == "v1" }.map { |_, value| value.to_s }
+          given = parts.filter_map { |name, value| value.to_s if name == "v1" }
           next nil if given.empty? || !in_time?(timestamp, now, tolerance)
 
           expected = OpenSSL::HMAC.hexdigest("SHA256", secret, "#{timestamp}.#{body}")

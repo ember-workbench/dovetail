@@ -58,7 +58,7 @@ module Dovetail
         end
 
         # The driver writes the handshake and each frame here.
-        def write(bytes) = super
+        public :write
 
         private
 

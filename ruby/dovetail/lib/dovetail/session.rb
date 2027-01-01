@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "monitor"
 require "securerandom"
 
@@ -45,6 +46,15 @@ module Dovetail
       @hold.synchronize do
         waiting = @held[message["room"]] if message["type"] == "feed"
         waiting ? waiting << message : send_now(message)
+      end
+    end
+
+    # Sends a message that a fanout has as text, as `send_message` does.
+    def send_frame(text)
+      @hold.synchronize do
+        next send_message(JSON.parse(text)) unless @held.empty?
+
+        @sink.send_text(text) if @open
       end
     end
 

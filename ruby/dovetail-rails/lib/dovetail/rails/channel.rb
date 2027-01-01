@@ -11,13 +11,17 @@ module Dovetail
     # The frames that can wait for a missing number. Over it, the session ends.
     MAX_WAITING = 256
 
+    # The token in the text of a hello frame.
+    TOKEN = /"token"\s*:\s*"(?:[^"\\]|\\.)*"/
+    private_constant :TOKEN
+
     # The wire of the session. It is not the channel, because each public method of a channel
     # is an action that a client can call.
     class Sink
       def initialize(channel) = @channel = channel
       def send_text(text) = @channel.__send__(:transmit, { "frame" => text })
       def close(_code, _reason) = @channel.__send__(:stop_all_streams)
-      def stream_room(room, &ready) = @channel.__send__(:dovetail_stream, room, &ready)
+      def stream_room(room, &) = @channel.__send__(:dovetail_stream, room, &)
       def stop_room(room) = @channel.__send__(:dovetail_stop, room)
     end
 
@@ -32,8 +36,6 @@ module Dovetail
 
     # The callbacks are private: each public method of a channel is an action of the client.
     private
-
-    TOKEN = /"token"\s*:\s*"(?:[^"\\]|\\.)*"/
 
     # ActionCable logs each action with its data. A hello frame has the token of the user, and a
     # `filter_parameters` rule cannot reach into the frame string, so hide the token here (S10).
@@ -94,7 +96,7 @@ module Dovetail
     def open_stream(broadcasting, ready)
       stream = @room_streams[broadcasting] = RoomStream.new(false, [ready].compact)
       relay = lambda do |message|
-        transmit({ "frame" => message["frame"] }) unless message["except"] == @session.id
+        @session.send_frame(message["frame"]) unless message["except"] == @session.id
       end
       handler = worker_pool_stream_handler(broadcasting, relay, coder: ActiveSupport::JSON)
       streams[broadcasting] = handler
@@ -110,7 +112,7 @@ module Dovetail
 
     # Runs the block now, or when the stream is live.
     def join_stream(stream, ready)
-      live = @live_lock.synchronize { stream.live || (stream.waiting << ready && false) }
+      live = @live_lock.synchronize { stream.live || ((stream.waiting << ready) && false) }
       ready.call if live
     end
 

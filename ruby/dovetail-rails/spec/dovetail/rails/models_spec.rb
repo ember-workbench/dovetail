@@ -34,7 +34,7 @@ RSpec.describe "the model concerns" do
 
   it "needs an attributes allowlist or a document block, so it never sends each column" do
     expect { Class.new(Note) { broadcasts_dovetail to: "x" } }.to raise_error(ArgumentError, /attributes/)
-    expect { Class.new(Note) { broadcasts_dovetail to: "x", document: ->(n) { { "data" => nil } } } }.not_to raise_error
+    expect { Class.new(Note) { broadcasts_dovetail to: "x", document: ->(_note) { { "data" => nil } } } }.not_to raise_error
   end
 
   it "sends nothing for a transaction that rolls back" do

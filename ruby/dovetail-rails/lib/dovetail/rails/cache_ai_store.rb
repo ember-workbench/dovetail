@@ -31,7 +31,7 @@ module Dovetail
 
       def load(id)
         entry = @cache.read(key(id))
-        entry && entry.values_at("response", "rooms")
+        entry&.values_at("response", "rooms")
       end
 
       def list(room, now)

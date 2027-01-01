@@ -65,9 +65,7 @@ module Dovetail
                    elsif attributes["previousHash"] != previous then "link"
                    elsif hash(event) != attributes["hash"] then "hash"
                    end
-          if reason
-            return { ok: false, count: events.size, seq: attributes["seq"], id: event["id"], reason: reason }
-          end
+          return { ok: false, count: events.size, seq: attributes["seq"], id: event["id"], reason: reason } if reason
 
           previous = attributes["hash"]
         end
@@ -78,7 +76,9 @@ module Dovetail
 
       def generate(value)
         case value
-        when Hash then "{#{value.sort_by { |key, _| key.to_s }.map { |key, item| "#{JSON.generate(key.to_s)}:#{generate(item)}" }.join(',')}}"
+        when Hash
+          fields = value.sort_by { |key, _| key.to_s }
+          "{#{fields.map { |key, item| "#{JSON.generate(key.to_s)}:#{generate(item)}" }.join(',')}}"
         when Array then "[#{value.map { |item| generate(item) }.join(',')}]"
         else JSON.generate(value)
         end

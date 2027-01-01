@@ -1,29 +1,64 @@
 # frozen_string_literal: true
 
-RSpec.describe Dovetail::Jobs::Tracker do
-  # A server that keeps each publish.
-  class JobServer
-    attr_reader :feed, :providers
+# A server that keeps each publish.
+class JobServer
+  attr_reader :feed, :providers
 
-    def initialize
-      @feed = []
-      @providers = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def states = @feed.map { |_room, job| job["attributes"] }
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
+  def initialize
+    @feed = []
+    @providers = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def states = @feed.map { |_room, job| job["attributes"] }
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
+end
+
+# The part of the OpenTelemetry API that the tracker uses.
+class FakeOtel
+  Span = Struct.new(:name, :attributes, :parent) do
+    def set_attribute(key, value) = attributes[key] = value
+  end
+
+  attr_reader :spans
+  attr_accessor :active
+
+  def initialize
+    @spans = []
+    @active = "00-aaaa-bbbb-01"
+    @current = nil
+  end
+
+  def propagation = self
+  def inject(carrier) = (carrier["traceparent"] = @active if @active)
+  def extract(carrier) = { from: carrier["traceparent"] }
+  def tracer_provider = self
+  def tracer(_name, _version = nil) = self
+
+  def with_current(context)
+    @current = context
+    yield
+  ensure
+    @current = nil
+  end
+
+  def in_span(name, attributes: {})
+    span = Span.new(name, attributes.dup, @current)
+    @spans << span
+    yield span
+  end
+end
+
+RSpec.describe Dovetail::Jobs::Tracker do
   let(:server) { JobServer.new }
   let(:now) { [Time.utc(2026, 12, 11, 9)] }
   let(:ids) { (1..).each }
@@ -195,41 +230,6 @@ RSpec.describe Dovetail::Jobs::Tracker do
   end
 
   context "with OpenTelemetry" do
-    # The part of the OpenTelemetry API that the tracker uses.
-    class FakeOtel
-      Span = Struct.new(:name, :attributes, :parent) do
-        def set_attribute(key, value) = attributes[key] = value
-      end
-
-      attr_reader :spans
-      attr_accessor :active
-
-      def initialize
-        @spans = []
-        @active = "00-aaaa-bbbb-01"
-        @current = nil
-      end
-
-      def propagation = self
-      def inject(carrier) = (carrier["traceparent"] = @active if @active)
-      def extract(carrier) = { from: carrier["traceparent"] }
-      def tracer_provider = self
-      def tracer(_name, _version = nil) = self
-
-      def with_current(context)
-        @current = context
-        yield
-      ensure
-        @current = nil
-      end
-
-      def in_span(name, attributes: {})
-        span = Span.new(name, attributes.dup, @current)
-        @spans << span
-        yield span
-      end
-    end
-
     let(:otel) { FakeOtel.new }
     let(:jobs) { described_class.new(server, id: -> { "j#{ids.next}" }, otel: otel, context: otel) }
 

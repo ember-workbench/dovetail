@@ -81,8 +81,8 @@ module Dovetail
       attr_reader :sweeper
 
       # Notifies a user (a record with `id`, or an id) on the per-user room (ADR 0009).
-      def notify(user, verb:, actor:, target:, **options)
-        server.notify(user.respond_to?(:id) ? user.id.to_s : user.to_s, verb: verb, actor: actor, target: target, **options)
+      def notify(user, verb:, actor:, target:, **)
+        server.notify(user.respond_to?(:id) ? user.id.to_s : user.to_s, verb: verb, actor: actor, target: target, **)
       end
 
       # The job tracker of this process (`Dovetail::Jobs::Tracker`): live status for long work.

@@ -55,4 +55,6 @@ target-version = "py311"
 extend-exclude = ["src/dovetail_django/migrations"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+# The last four find an `except` that only has `pass`, a request with no timeout, a shell command,
+# and a blocking sleep in async code.
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "S110", "S113", "S602", "ASYNC251"]

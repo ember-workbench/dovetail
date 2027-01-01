@@ -2,37 +2,69 @@
 
 require "stringio"
 
-RSpec.describe Dovetail::Webhooks do
-  SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
-  START = Time.utc(2026, 12, 11, 9)
+SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+START = Time.utc(2026, 12, 11, 9)
 
-  # A server that keeps each publish. Tokens are user ids.
-  class WebhookServer
-    attr_reader :feed, :providers
+# A server that keeps each publish. Tokens are user ids.
+class WebhookServer
+  attr_reader :feed, :providers
 
-    USERS = { "u1" => { "id" => "u1" }, "u3" => { "id" => "u3", "admin" => true } }.freeze
+  USERS = { "u1" => { "id" => "u1" }, "u3" => { "id" => "u3", "admin" => true } }.freeze
 
-    def initialize
-      @feed = []
-      @providers = []
-    end
-
-    def publish(room, document)
-      @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
-      "c1"
-    end
-
-    def snapshot(&provider)
-      @providers << provider
-      -> { @providers.delete(provider) }
-    end
-
-    def authenticate(token) = USERS[token]
-    def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
-    def states = @feed.map { |_room, d| "#{d['attributes']['state']}:#{d['attributes']['attempts']}" }
-    def last = @feed.last[1]["attributes"]
+  def initialize
+    @feed = []
+    @providers = []
   end
 
+  def publish(room, document)
+    @feed << [room, Marshal.load(Marshal.dump(document["data"]))]
+    "c1"
+  end
+
+  def snapshot(&provider)
+    @providers << provider
+    -> { @providers.delete(provider) }
+  end
+
+  def authenticate(token) = USERS[token]
+  def snapshot_of(room) = @providers.flat_map { |p| p.call(room, nil) }.map { |d| d["data"] }
+  def states = @feed.map { |_room, d| "#{d['attributes']['state']}:#{d['attributes']['attempts']}" }
+  def last = @feed.last[1]["attributes"]
+end
+
+class WebhookOtel
+  Span = Struct.new(:name, :attributes, :parent) do
+    def set_attribute(key, value) = attributes[key] = value
+  end
+
+  attr_reader :spans
+
+  def initialize
+    @spans = []
+    @current = nil
+  end
+
+  def tracer_provider = self
+  def tracer(_name) = self
+  def propagation = self
+  def inject(carrier) = carrier["traceparent"] = "00-aaaa-bbbb-01"
+  def extract(carrier) = { from: carrier["traceparent"] }
+
+  def with_current(context)
+    @current = context
+    yield
+  ensure
+    @current = nil
+  end
+
+  def in_span(name, attributes: {})
+    span = Span.new(name, attributes.dup, @current)
+    @spans << span
+    yield span
+  end
+end
+
+RSpec.describe Dovetail::Webhooks do
   let(:server) { WebhookServer.new }
   let(:now) { [START] }
   let(:ids) { (1..).each }
@@ -61,7 +93,7 @@ RSpec.describe Dovetail::Webhooks do
   def run_due
     due, later = scheduled.partition { |_id, at| at <= now[0] }
     scheduled.replace(later)
-    due.each { |id, _at| hub.attempt(id) }
+    due.map(&:first).each { |id| hub.attempt(id) }
   end
 
   def signed(id, body, at: START, secret: SECRET)
@@ -80,8 +112,8 @@ RSpec.describe Dovetail::Webhooks do
       verify = described_class.standard(SECRET)
       body = '{"type":"invoice.paid"}'
       headers = { "webhook-id" => "m1", "webhook-timestamp" => START.to_i.to_s }
-      headers["webhook-signature"] = "v1,AAAA #{described_class.sign(secret: SECRET, id: 'm1', timestamp: START.to_i,
-                                                                    body: body)}"
+      signature = described_class.sign(secret: SECRET, id: "m1", timestamp: START.to_i, body: body)
+      headers["webhook-signature"] = "v1,AAAA #{signature}"
       expect(verify.call(headers, body, START)).to eq(id: "m1", event: "invoice.paid")
       expect(verify.call(headers, "#{body} ", START)).to be_nil
       expect(verify.call(headers, body, START + 301)).to be_nil
@@ -114,7 +146,7 @@ RSpec.describe Dovetail::Webhooks do
   end
 
   describe "the outbox" do
-    it "publishes a delivery, signs the request and marks it delivered" do
+    it "publishes a delivery, signs the request and marks it delivered", :aggregate_failures do
       delivery = hub.deliver("crm", event: "invoice.paid", payload: { id: 7 })
       expect(delivery).to eq(
         "type" => "webhook-delivery", "id" => "d1",
@@ -145,7 +177,7 @@ RSpec.describe Dovetail::Webhooks do
     context "with two waits" do
       let(:options) { { backoff: [5, 30] } }
 
-      it "tries again after each failure, with a longer wait, and then fails" do
+      it "tries again after each failure, with a longer wait, and then fails", :aggregate_failures do
         answers.push(500, IOError.new("The socket closed"), 503)
         hub.deliver("crm", event: "invoice.paid", payload: {})
         run_due
@@ -332,38 +364,6 @@ RSpec.describe Dovetail::Webhooks do
   end
 
   describe "OpenTelemetry" do
-    class WebhookOtel
-      Span = Struct.new(:name, :attributes, :parent) do
-        def set_attribute(key, value) = attributes[key] = value
-      end
-
-      attr_reader :spans
-
-      def initialize
-        @spans = []
-        @current = nil
-      end
-
-      def tracer_provider = self
-      def tracer(_name) = self
-      def propagation = self
-      def inject(carrier) = carrier["traceparent"] = "00-aaaa-bbbb-01"
-      def extract(carrier) = { from: carrier["traceparent"] }
-
-      def with_current(context)
-        @current = context
-        yield
-      ensure
-        @current = nil
-      end
-
-      def in_span(name, attributes: {})
-        span = Span.new(name, attributes.dup, @current)
-        @spans << span
-        yield span
-      end
-    end
-
     let(:otel) { WebhookOtel.new }
     let(:options) { { otel: otel, context: otel, backoff: [] } }
 
@@ -426,7 +426,7 @@ RSpec.describe Dovetail::Webhooks do
       expect(answer["data"]["attributes"]).to include("state" => "delivered", "attempts" => 2)
     end
 
-    it "refuses a request that is not valid" do
+    it "refuses a request that is not valid", :aggregate_failures do
       hub.deliver("crm", event: "ping", payload: nil)
       auth = { "authorization" => "Bearer u3" }
       expect(call("", { action: "retry", id: "d1" })[0]).to eq(401)

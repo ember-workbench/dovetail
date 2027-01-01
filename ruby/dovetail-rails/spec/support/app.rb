@@ -30,8 +30,14 @@ module Migrate
     Dir["#{dir}/db/migrate/*.rb"].each { |file| require file }
     CreateDovetailNotifications.migrate(:up)
     ActiveRecord::Schema.define do
-      create_table(:notes) { |t| t.string :title; t.timestamps }
-      create_table(:comments) { |t| t.string :body; t.integer :note_id; t.string :author_id; t.string :recipient_id }
+      create_table(:notes) do |t|
+        t.string :title
+        t.timestamps
+      end
+      create_table(:comments) do |t|
+        t.string :body, :author_id, :recipient_id
+        t.integer :note_id
+      end
     end
   end
 end

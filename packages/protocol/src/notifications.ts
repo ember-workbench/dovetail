@@ -39,6 +39,38 @@ export interface NotificationResource extends Resource {
 
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
+/** True when a notification can have `value`, which is no time, at `key`. */
+function canLackTime(key: string, value: unknown, partial: boolean): boolean {
+  if (value === undefined) return partial || key === 'archivedAt'
+  return value === null && key !== 'createdAt'
+}
+
+/** Checks the times of a notification. */
+function checkTimes(
+  c: Checker,
+  attributes: Record<string, unknown>,
+  path: string,
+  partial: boolean,
+): void {
+  for (const key of ['createdAt', 'readAt', 'seenAt', 'archivedAt']) {
+    const value = attributes[key]
+    if (canLackTime(key, value, partial)) continue
+    const text = c.string(value, `${path}.${key}`)
+    if (!DATE_TIME.test(text) || Number.isNaN(Date.parse(text))) {
+      c.fail(`${path}.${key}`, 'must be an ISO 8601 date-time')
+    }
+  }
+}
+
+/** Checks the actor and the target of a notification. */
+function checkRelationships(c: Checker, value: unknown, path: string): void {
+  const relationships = c.object(value, path)
+  for (const name of ['actor', 'target']) {
+    const relationship = c.object(relationships[name], `${path}.${name}`)
+    c.identifier(relationship['data'], `${path}.${name}.data`)
+  }
+}
+
 /**
  * The notification checks of parseMessage, for a resource of type `notification`. A `partial`
  * resource (a client write to the per-user room) can leave out each field. It has only the times
@@ -54,23 +86,7 @@ export function checkNotification(
   const attributes = c.object(resource['attributes'], `${path}.attributes`)
   if (!partial || attributes['verb'] !== undefined)
     c.name(attributes['verb'], `${path}.attributes.verb`)
-  const dateTime = (key: string, nullable: boolean) => {
-    const value = attributes[key]
-    if (partial && value === undefined) return
-    if (nullable && (value === null || (key === 'archivedAt' && value === undefined))) return
-    const text = c.string(value, `${path}.attributes.${key}`)
-    if (!DATE_TIME.test(text) || Number.isNaN(Date.parse(text))) {
-      c.fail(`${path}.attributes.${key}`, 'must be an ISO 8601 date-time')
-    }
-  }
-  dateTime('createdAt', false)
-  dateTime('readAt', true)
-  dateTime('seenAt', true)
-  dateTime('archivedAt', true)
+  checkTimes(c, attributes, `${path}.attributes`, partial)
   if (partial && resource['relationships'] === undefined) return
-  const relationships = c.object(resource['relationships'], `${path}.relationships`)
-  for (const name of ['actor', 'target']) {
-    const relationship = c.object(relationships[name], `${path}.relationships.${name}`)
-    c.identifier(relationship['data'], `${path}.relationships.${name}.data`)
-  }
+  checkRelationships(c, resource['relationships'], `${path}.relationships`)
 }

@@ -73,7 +73,8 @@ RSpec.describe "Dovetail::Rails webhooks" do
   end
 
   it "has one hub for the process, with the deliveries in the database" do
-    expect(Dovetail::Rails.webhooks).to be(Dovetail::Rails.webhooks)
+    first = Dovetail::Rails.webhooks
+    expect(Dovetail::Rails.webhooks).to be(first)
     delivery = Dovetail::Rails.webhooks.deliver("crm", event: "invoice.paid", payload: { "id" => 7 })
     record = Dovetail::Rails::WebhookRecord.find_by!(uid: delivery["id"])
     expect(record.attributes.values_at("direction", "state")).to eq(%w[out pending])

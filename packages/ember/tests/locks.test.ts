@@ -90,8 +90,13 @@ function setup(userId = 'u1') {
       authorization: new Headers(init?.headers).get('authorization'),
       keepalive: init?.keepalive === true,
     })
-    const answer = (status: number, data: unknown) =>
-      Promise.resolve(new Response(JSON.stringify(data), { status }))
+    // `Response.json()` reads a stream, and the end of that read depends on the load of the
+    // machine. This body is ready at once, so `Timers.tick` always waits for the whole answer.
+    const answer = (status: number, data: unknown) => {
+      const response = new Response(null, { status })
+      response.json = () => Promise.resolve(structuredClone(data))
+      return Promise.resolve(response)
+    }
     if (server.status) return answer(server.status, { errors: [{ title: 'No' }] })
     const holder = server.lock?.relationships.holder.data.id
     if (body.action === 'release') {

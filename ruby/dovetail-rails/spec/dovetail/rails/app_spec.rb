@@ -261,13 +261,13 @@ RSpec.describe Dovetail::Rails::App do
     before { Dovetail::Rails.hub.instance_variable_set(:@shared, true) }
 
     it "sends each frame through the pubsub, and keeps the order of the frames" do
-      expect(ActionCable.server.pubsub).to receive(:broadcast).with("dovetail:sse", anything)
-                                                              .exactly(21).times.and_call_original
+      allow(ActionCable.server.pubsub).to receive(:broadcast).and_call_original
       client = stream
       expect(client.post(HELLO)).to eq(202)
       expect(client.next_frame).to include("type" => "welcome")
       20.times { |i| client.post({ "type" => "ping", "id" => "p#{i}" }) }
       expect(Array.new(20) { client.next_frame["ref"] }).to eq(Array.new(20) { |i| "p#{i}" })
+      expect(ActionCable.server.pubsub).to have_received(:broadcast).with("dovetail:sse", anything).exactly(21).times
     end
 
     it "answers a POST with bytes that are not UTF-8 with an error on the stream" do
@@ -295,13 +295,20 @@ RSpec.describe Dovetail::Rails::App do
     end
 
     it "listens to the pubsub only while the process has a stream" do
-      expect(ActionCable.server.pubsub).to receive(:subscribe).with("dovetail:sse", anything).once.and_call_original
-      expect(ActionCable.server.pubsub).to receive(:unsubscribe).with("dovetail:sse", anything).once.and_call_original
+      pubsub = ActionCable.server.pubsub
+      allow(pubsub).to receive(:subscribe).and_call_original
+      ended = []
+      allow(pubsub).to receive(:unsubscribe).and_wrap_original do |original, name, callback|
+        original.call(name, callback)
+        ended << name
+      end
       first = stream
       second = stream
       first.drop
       second.drop
-      eventually { Dovetail::Rails.hub.size.zero? }
+      eventually { Dovetail::Rails.hub.size.zero? && ended.any? }
+      expect(ended).to eq(["dovetail:sse"])
+      expect(pubsub).to have_received(:subscribe).with("dovetail:sse", anything).once
     end
   end
 

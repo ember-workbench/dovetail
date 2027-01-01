@@ -4,7 +4,7 @@ require "action_cable/channel/test_case"
 
 # A worker pool that runs each job at once, on the calling thread.
 module InlinePool
-  def self.async_invoke(receiver, method, *args, connection:) = receiver.public_send(method, *args)
+  def self.async_invoke(receiver, method, *, **) = receiver.public_send(method, *)
 end
 
 RSpec.describe Dovetail::Channel do
@@ -74,6 +74,23 @@ RSpec.describe Dovetail::Channel do
     expect(frames(connection).last).to include("ref" => "l")
     subscriptions.last.call
     expect(frames(connection).last).to include("ref" => "j4")
+  ensure
+    channel&.unsubscribe_from_channel
+  end
+
+  it "sends a change that comes during the read of a snapshot after the snapshot" do
+    channel, connection, subscriptions = live_subscribe
+    lock = { "type" => "lock", "id" => "a" }
+    Dovetail::Rails.server.snapshot do |room, _user|
+      # The block read the lock, and then the lock ended before the snapshot went out.
+      ended = { "type" => "feed", "room" => room, "cursor" => "c1", "ops" => [{ "op" => "delete", "ref" => lock }] }
+      channel.__send__(:streams)["dovetail:#{room}"].call(JSON.generate({ "frame" => JSON.generate(ended) }))
+      [{ "data" => lock }]
+    end
+    channel.receive({ "frame" => '{"type":"hello","versions":[1]}' })
+    channel.receive({ "frame" => '{"type":"join","id":"j","room":"lock:1"}' })
+    subscriptions.each(&:call)
+    expect(frames(connection).last(2).map { |frame| frame["ops"].first["op"] }).to eq(%w[upsert delete])
   ensure
     channel&.unsubscribe_from_channel
   end

@@ -17,9 +17,8 @@ module Dovetail
         # to send. `document` is a proc that makes the document. Give one of them: each member of
         # the room gets the document, so the default is not "each column".
         def broadcasts_dovetail(to:, type: nil, attributes: nil, document: nil)
-          unless attributes || document
-            raise ArgumentError, "broadcasts_dovetail needs attributes: (an allowlist) or document:"
-          end
+          missing = "broadcasts_dovetail needs attributes: (an allowlist) or document:"
+          raise ArgumentError, missing unless attributes || document
 
           after_commit(on: %i[create update]) do
             doc = document ? document.call(self) : Model.document(self, type, attributes)

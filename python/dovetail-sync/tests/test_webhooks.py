@@ -113,6 +113,22 @@ class TestContract:
         assert webhooks.url_label("https://crm.example.com:8443") == "https://crm.example.com:8443/"
         assert webhooks.url_label("not a url") is None
 
+    def test_leaves_out_only_the_default_port_of_the_scheme(self):
+        label = webhooks.url_label
+        assert label("http://crm.example.com:80/hooks") == "http://crm.example.com/hooks"
+        assert label("https://crm.example.com:443/hooks") == "https://crm.example.com/hooks"
+        assert label("http://crm.example.com:443/hooks") == "http://crm.example.com:443/hooks"
+        assert label("https://crm.example.com:80/hooks") == "https://crm.example.com:80/hooks"
+
+    def test_has_no_label_for_a_url_that_is_not_http_or_is_malformed(self):
+        for url in (
+            "ftp://crm.example.com/hooks",
+            "https:///hooks",
+            "https://[crm.example.com/",
+            "https://crm.example.com:port/",
+        ):
+            assert webhooks.url_label(url) is None, url
+
     def test_allows_only_a_public_https_url(self):
         allowed = webhooks.is_public_https_url
         assert allowed("https://crm.example.com/hooks")
@@ -125,6 +141,8 @@ class TestContract:
             "https://db.internal/",
             "https://printer.local/",
             "ftp://crm.example.com/",
+            # Malformed: the bracket of an IPv6 address has no end.
+            "https://[crm.example.com/",
         ):
             assert not allowed(url), url
 
@@ -318,6 +336,29 @@ class TestOutbox:
         clock.tick(5)
         assert await hooks.run_due() == 2
         assert len(http.sent) == 4
+
+    async def test_makes_an_attempt_at_its_time_and_not_before(self, hooks, http, clock):
+        http.answers = [500]
+        await hooks.send("crm", event="e", payload={})
+        assert await hooks.run_due() == 1
+        planned = clock.now + 5
+        for early in (planned - 1, planned - 0.001):
+            clock.now = early
+            assert await hooks.run_due() == 0, early
+        # A clock in seconds has a small error: less than a microsecond early is on time.
+        clock.now = planned - 5e-7
+        assert await hooks.run_due() == 1
+
+    async def test_drops_a_finished_delivery_at_the_end_of_its_keep_time(self, server, make, clock):
+        hooks = make(keep=60)
+        await hooks.send("crm", event="e", payload={})
+        await hooks.attempt("d1")
+        clock.tick(59.999)
+        _, before, _ = await connect(server, "u1", "webhooks")
+        assert states(before) == ["delivered"]
+        clock.tick(0.001)
+        _, after, _ = await connect(server, "u1", "webhooks")
+        assert states(after) == []
 
     async def test_makes_only_the_attempts_that_the_store_lets_it_claim(self, make, http, clock):
         claims = []

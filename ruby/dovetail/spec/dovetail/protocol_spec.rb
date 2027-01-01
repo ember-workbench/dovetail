@@ -3,18 +3,21 @@
 require "json"
 
 RSpec.describe Dovetail::Protocol do
-  doc = { "data" => { "type" => "note", "id" => "1", "attributes" => { "title" => "Plan" } } }
-  client = [
-    { "type" => "hello", "versions" => [1], "token" => "t", "client" => { "name" => "d", "version" => "1" } },
-    { "type" => "join", "id" => "r1", "room" => "note:1", "since" => "c9" },
-    { "type" => "leave", "id" => "r3", "room" => "note:1" },
-    { "type" => "write", "id" => "r4", "room" => "note:1", "op" => { "op" => "upsert", "document" => doc } },
-    { "type" => "write", "id" => "r5", "room" => "n", "op" => { "op" => "delete", "ref" => { "type" => "note", "id" => "1" } } },
-    { "type" => "doc-update", "room" => "note:1", "doc" => "body", "update" => "AAEC" },
-    { "type" => "doc-sync", "room" => "note:1", "doc" => "body", "step" => 1, "stateVector" => "" },
-    { "type" => "awareness", "room" => "note:1", "state" => nil },
-    { "type" => "ping", "id" => "p1" }
-  ]
+  let(:client) do
+    doc = { "data" => { "type" => "note", "id" => "1", "attributes" => { "title" => "Plan" } } }
+    [
+      { "type" => "hello", "versions" => [1], "token" => "t", "client" => { "name" => "d", "version" => "1" } },
+      { "type" => "join", "id" => "r1", "room" => "note:1", "since" => "c9" },
+      { "type" => "leave", "id" => "r3", "room" => "note:1" },
+      { "type" => "write", "id" => "r4", "room" => "note:1", "op" => { "op" => "upsert", "document" => doc } },
+      { "type" => "write", "id" => "r5", "room" => "n",
+        "op" => { "op" => "delete", "ref" => { "type" => "note", "id" => "1" } } },
+      { "type" => "doc-update", "room" => "note:1", "doc" => "body", "update" => "AAEC" },
+      { "type" => "doc-sync", "room" => "note:1", "doc" => "body", "step" => 1, "stateVector" => "" },
+      { "type" => "awareness", "room" => "note:1", "state" => nil },
+      { "type" => "ping", "id" => "p1" }
+    ]
+  end
 
   def failure(frame, **options)
     result = described_class.parse(frame, **options)
@@ -39,7 +42,8 @@ RSpec.describe Dovetail::Protocol do
   it "names the path of the first wrong field, as @dovetail-ts/protocol does" do
     expect(failure('{"type":"join","id":"r1"}')[:path]).to eq("room")
     expect(failure({ "type" => "hello", "versions" => [1, "two"] })[:path]).to eq("versions[1]")
-    bad = { "type" => "write", "id" => "r", "room" => "a", "op" => { "op" => "upsert", "document" => { "data" => [{ "type" => "n", "id" => "1" }, { "type" => "n" }] } } }
+    document = { "data" => [{ "type" => "n", "id" => "1" }, { "type" => "n" }] }
+    bad = { "type" => "write", "id" => "r", "room" => "a", "op" => { "op" => "upsert", "document" => document } }
     expect(failure(bad)[:path]).to eq("op.document.data[1].id")
     expect(failure({ "type" => "doc-update", "room" => "a", "doc" => "d", "update" => "%%%" })[:path]).to eq("update")
     expect(failure({ "type" => "doc-sync", "room" => "a", "doc" => "d", "step" => 3 })[:path]).to eq("step")
@@ -47,13 +51,14 @@ RSpec.describe Dovetail::Protocol do
 
   it "accepts a partial notification only in a client write to a per-user room" do
     partial = { "type" => "notification", "id" => "n1", "attributes" => { "readAt" => "2026-12-03T10:00:00Z" } }
-    write = ->(room, data) { { "type" => "write", "id" => "w1", "room" => room, "op" => { "op" => "upsert", "document" => { "data" => data } } } }
+    upsert = ->(data) { { "op" => "upsert", "document" => { "data" => data } } }
+    write = ->(room, data) { { "type" => "write", "id" => "w1", "room" => room, "op" => upsert.call(data) } }
     expect(described_class.parse(write.call("user:u1", partial), from: :client)).to be_ok
     expect(described_class.parse(write.call("user:u1", { "type" => "notification", "id" => "n1" }), from: :client)).to be_ok
     expect(failure(write.call("note:1", partial), from: :client)[:path]).to eq("op.document.data.attributes.verb")
     bad = partial.merge("attributes" => { "readAt" => "yesterday" })
     expect(failure(write.call("user:u1", bad), from: :client)[:path]).to eq("op.document.data.attributes.readAt")
-    feed = { "type" => "feed", "room" => "user:u1", "cursor" => "c1", "ops" => [{ "op" => "upsert", "document" => { "data" => partial } }] }
+    feed = { "type" => "feed", "room" => "user:u1", "cursor" => "c1", "ops" => [upsert.call(partial)] }
     expect(failure(feed, from: :server)[:path]).to eq("ops[0].document.data.attributes.verb")
   end
 
@@ -95,16 +100,6 @@ RSpec.describe Dovetail::Protocol do
   reject = { "type" => "reject", "ref" => "w1", "status" => 422, "errors" => [] }
   relation = ->(value) { upsert.call({ "data" => ref.merge("relationships" => { "r" => value }) }) }
   state = ->(value) { { "type" => "awareness", "room" => "a", "state" => { "x" => value } } }
-  accepted = [
-    { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
-    { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
-    { "type" => "ack", "ref" => "r", "reset" => false },
-    reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
-    { "type" => "error", "code" => "internal", "message" => "m" },
-    { "type" => "pong", "ref" => "p" },
-    upsert.call({ "data" => ref, "included" => [ref], "meta" => { "a" => [1, 1.5, true, false, nil, "s"] } }),
-    relation.call({ "data" => nil }), relation.call({ "data" => ref }), relation.call({ "data" => [ref] })
-  ]
   refused = [
     [{ "type" => "nope" }, "type", "type is not a known message type"],
     [reject.merge("status" => 500), "status", "status must be a 4xx status"],
@@ -130,8 +125,21 @@ RSpec.describe Dovetail::Protocol do
     [{ "type" => "join", "id" => "", "room" => "a" }, "id", "id must not be empty"]
   ]
 
-  it "accepts the other messages of a server" do
-    accepted.each { |message| expect(described_class.parse(message).error).to be_nil }
+  accepted = [
+    { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
+    { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
+    { "type" => "ack", "ref" => "r", "reset" => false },
+    reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
+    { "type" => "error", "code" => "internal", "message" => "m" },
+    { "type" => "pong", "ref" => "p" },
+    upsert.call({ "data" => ref, "included" => [ref], "meta" => { "a" => [1, 1.5, true, false, nil, "s"] } }),
+    relation.call({ "data" => nil }), relation.call({ "data" => ref }), relation.call({ "data" => [ref] })
+  ]
+
+  accepted.each do |message|
+    it "accepts another message of a server: #{message}" do
+      expect(described_class.parse(message).error).to be_nil
+    end
   end
 
   refused.each do |message, path, text|
@@ -141,12 +149,14 @@ RSpec.describe Dovetail::Protocol do
   end
 
   it "limits the ops of a feed, and the nesting of a value" do
-    ops = Array.new(3, { "op" => "delete", "ref" => ref })
-    expect(failure(feed.call(nil).merge("ops" => ops), limits: { max_ops: 2 })).to include(code: "too-large", path: "ops")
+    ops = Array.new(3, { "op" => "delete", "ref" => { "type" => "note", "id" => "1" } })
+    long = { "type" => "feed", "room" => "a", "cursor" => "c1", "ops" => ops }
+    expect(failure(long, limits: { max_ops: 2 })).to include(code: "too-large", path: "ops")
+    nested = ->(value) { { "type" => "awareness", "room" => "a", "state" => { "x" => value } } }
     limits = { max_depth: 2 }
-    expect(described_class.parse(state.call([1]), limits: limits)).to be_ok
-    expect(failure(state.call([[1]]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
-    expect(failure(state.call([{}]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
+    expect(described_class.parse(nested.call([1]), limits: limits)).to be_ok
+    expect(failure(nested.call([[1]]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
+    expect(failure(nested.call([{}]), limits: limits)).to include(code: "too-large", path: "state.x[0]")
   end
 
   it "negotiates the highest common version" do
@@ -180,7 +190,7 @@ RSpec.describe Dovetail::Protocol do
   # The parity cases of @dovetail-ts/protocol (packages/protocol/tests/parity.json) (S12).
   JSON.parse(File.read(File.expand_path("../../../../packages/protocol/tests/parity.json", __dir__))).each do |c|
     it "parity: #{c['name']}" do
-      limits = (c["limits"] || {}).to_h { |key, value| [key.gsub(/([A-Z])/) { "_#{::Regexp.last_match(1).downcase}" }.to_sym, value] }
+      limits = (c["limits"] || {}).transform_keys { |key| key.gsub(/[A-Z]/) { |letter| "_#{letter.downcase}" }.to_sym }
       [c["message"], JSON.generate(c["message"])].each do |input|
         result = described_class.parse(input, from: c["from"].to_sym, limits: limits)
         if c["ok"]

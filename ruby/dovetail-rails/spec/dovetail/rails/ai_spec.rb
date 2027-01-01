@@ -7,7 +7,7 @@ RSpec.describe "Dovetail::Rails AI responses" do
   let(:ana) { { "id" => "u1", "name" => "Ana" } }
 
   before do
-    ::Rails.cache.clear
+    Rails.cache.clear
     Dovetail::Rails.reset!
     Dovetail::Rails.configure do |c|
       c.fanout = Dovetail::LocalFanout.new
@@ -34,10 +34,11 @@ RSpec.describe "Dovetail::Rails AI responses" do
   end
 
   it "has one set of responses for the process, with the responses in Rails.cache" do
-    expect(Dovetail::Rails.ai).to be(Dovetail::Rails.ai)
+    first = Dovetail::Rails.ai
+    expect(Dovetail::Rails.ai).to be(first)
     response = Dovetail::Rails.ai.start(rooms: "chat:7", requester: ana)
     response << "Hel"
-    other = Dovetail::Ai::Responses.new(Dovetail::Rails.server, store: Dovetail::Rails::CacheAiStore.new(::Rails.cache))
+    other = Dovetail::Ai::Responses.new(Dovetail::Rails.server, store: Dovetail::Rails::CacheAiStore.new(Rails.cache))
     expect(other.get(response.id)["attributes"]["text"]).to eq("Hel")
     expect(other.cancel(response.id)).to be(true)
     other.stop
@@ -66,7 +67,7 @@ RSpec.describe "Dovetail::Rails AI responses" do
   end
 
   describe Dovetail::Rails::CacheAiStore do
-    let(:store) { described_class.new(::Rails.cache) }
+    let(:store) { described_class.new(Rails.cache) }
     let(:now) { Time.now }
 
     def response(id, text = "")
