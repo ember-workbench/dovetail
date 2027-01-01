@@ -297,14 +297,18 @@ RSpec.describe Dovetail::Rails::App do
     it "listens to the pubsub only while the process has a stream" do
       pubsub = ActionCable.server.pubsub
       allow(pubsub).to receive(:subscribe).and_call_original
-      allow(pubsub).to receive(:unsubscribe).and_call_original
+      ended = []
+      allow(pubsub).to receive(:unsubscribe).and_wrap_original do |original, name, callback|
+        original.call(name, callback)
+        ended << name
+      end
       first = stream
       second = stream
       first.drop
       second.drop
-      eventually { Dovetail::Rails.hub.size.zero? }
+      eventually { Dovetail::Rails.hub.size.zero? && ended.any? }
+      expect(ended).to eq(["dovetail:sse"])
       expect(pubsub).to have_received(:subscribe).with("dovetail:sse", anything).once
-      expect(pubsub).to have_received(:unsubscribe).with("dovetail:sse", anything).once
     end
   end
 
