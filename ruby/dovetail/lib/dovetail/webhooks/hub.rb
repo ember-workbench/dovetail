@@ -105,9 +105,8 @@ module Dovetail
                                 "traceparent" => traceparent || @telemetry.traceparent)
         body = JSON.generate("type" => event.to_s, "timestamp" => timestamp, "data" => payload)
         rooms = rooms.nil? ? @rooms : Array(rooms).map(&:to_s)
-        unless @store.create(delivery, rooms, body)
-          raise ArgumentError, "dovetail: there is a webhook delivery with the id #{id}"
-        end
+        created = @store.create(delivery, rooms, body)
+        raise ArgumentError, "dovetail: there is a webhook delivery with the id #{id}" unless created
 
         announce(delivery, rooms)
         @scheduler.call(id, time)

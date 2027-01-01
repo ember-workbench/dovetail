@@ -24,8 +24,13 @@ Metrics/ModuleLength:
   Max: 150
 Metrics/ClassLength:
   Max: 150
+# A keyword option has its name at each call, so it does not count.
 Metrics/ParameterLists:
   Max: 6
+  CountKeywordArgs: false
+  # Public API: each parameter is the app of one route.
+  Exclude:
+    - lib/dovetail/rails/app.rb
 
 # A spec checks several values of one result in one example.
 RSpec/MultipleExpectations:
@@ -53,10 +58,6 @@ Naming/MethodParameterName:
 # Most specs are for a module of the Rails gem with its tables, its routes and its jobs together.
 RSpec/DescribeClass:
   Enabled: false
-
-# The pubsub adapter is the real one. A spec counts the calls, and lets them through.
-RSpec/MessageSpies:
-  EnforcedStyle: receive
 
 # `eventually` waits for a condition, and then expects it.
 RSpec/NoExpectationExample:

@@ -10,7 +10,8 @@ RSpec.describe Dovetail::Protocol do
       { "type" => "join", "id" => "r1", "room" => "note:1", "since" => "c9" },
       { "type" => "leave", "id" => "r3", "room" => "note:1" },
       { "type" => "write", "id" => "r4", "room" => "note:1", "op" => { "op" => "upsert", "document" => doc } },
-      { "type" => "write", "id" => "r5", "room" => "n", "op" => { "op" => "delete", "ref" => { "type" => "note", "id" => "1" } } },
+      { "type" => "write", "id" => "r5", "room" => "n",
+        "op" => { "op" => "delete", "ref" => { "type" => "note", "id" => "1" } } },
       { "type" => "doc-update", "room" => "note:1", "doc" => "body", "update" => "AAEC" },
       { "type" => "doc-sync", "room" => "note:1", "doc" => "body", "step" => 1, "stateVector" => "" },
       { "type" => "awareness", "room" => "note:1", "state" => nil },
@@ -124,18 +125,21 @@ RSpec.describe Dovetail::Protocol do
     [{ "type" => "join", "id" => "", "room" => "a" }, "id", "id must not be empty"]
   ]
 
-  it "accepts the other messages of a server" do
-    accepted = [
-      { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
-      { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
-      { "type" => "ack", "ref" => "r", "reset" => false },
-      reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
-      { "type" => "error", "code" => "internal", "message" => "m" },
-      { "type" => "pong", "ref" => "p" },
-      upsert.call({ "data" => ref, "included" => [ref], "meta" => { "a" => [1, 1.5, true, false, nil, "s"] } }),
-      relation.call({ "data" => nil }), relation.call({ "data" => ref }), relation.call({ "data" => [ref] })
-    ]
-    accepted.each { |message| expect(described_class.parse(message).error).to be_nil }
+  accepted = [
+    { "type" => "welcome", "version" => 1, "session" => "s", "user" => { "id" => "u" } },
+    { "type" => "ack", "ref" => "r", "document" => { "data" => nil } },
+    { "type" => "ack", "ref" => "r", "reset" => false },
+    reject.merge("errors" => [{ "id" => "1", "status" => "422", "source" => { "pointer" => "/a" }, "meta" => {} }]),
+    { "type" => "error", "code" => "internal", "message" => "m" },
+    { "type" => "pong", "ref" => "p" },
+    upsert.call({ "data" => ref, "included" => [ref], "meta" => { "a" => [1, 1.5, true, false, nil, "s"] } }),
+    relation.call({ "data" => nil }), relation.call({ "data" => ref }), relation.call({ "data" => [ref] })
+  ]
+
+  accepted.each do |message|
+    it "accepts another message of a server: #{message}" do
+      expect(described_class.parse(message).error).to be_nil
+    end
   end
 
   refused.each do |message, path, text|

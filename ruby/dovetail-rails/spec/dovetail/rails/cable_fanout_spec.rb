@@ -43,10 +43,11 @@ RSpec.describe Dovetail::Rails::CableFanout do
   end
 
   it "subscribes one time for two joins of a room" do
-    expect(ActionCable.server.pubsub).to receive(:subscribe).once.and_call_original
+    allow(ActionCable.server.pubsub).to receive(:subscribe).and_call_original
     calls = 0
     2.times { fanout.join(session, "note:1") { calls += 1 } }
     expect(calls).to eq(2)
+    expect(ActionCable.server.pubsub).to have_received(:subscribe).once
   ensure
     fanout.leave(session, "note:1")
   end
@@ -65,9 +66,9 @@ RSpec.describe Dovetail::Rails::CableFanout do
 
   it "refuses the join when the pubsub adapter does not confirm the subscription" do
     stub_const("#{described_class}::SUBSCRIBE_TIMEOUT", 0.05)
-    allow(ActionCable.server.pubsub).to receive(:subscribe)
-    expect(ActionCable.server.pubsub).to receive(:unsubscribe)
+    allow(ActionCable.server.pubsub).to receive_messages(subscribe: nil, unsubscribe: nil)
     expect { fanout.join(session, "note:1") { nil } }.to raise_error(/did not confirm/)
+    expect(ActionCable.server.pubsub).to have_received(:unsubscribe)
   end
 
   it "subscribes again at the next join when the pubsub adapter failed" do
@@ -89,9 +90,10 @@ RSpec.describe Dovetail::Rails::CableFanout do
   it "streams a session of a channel through its channel" do
     sink = instance_double(Dovetail::Channel::Sink, stream_room: nil, stop_room: nil)
     cable = Struct.new(:id, :sink).new("s-2", sink)
-    expect(ActionCable.server.pubsub).not_to receive(:subscribe)
+    allow(ActionCable.server.pubsub).to receive(:subscribe)
     fanout.join(cable, "note:1") { nil }
     fanout.leave(cable, "note:1")
+    expect(ActionCable.server.pubsub).not_to have_received(:subscribe)
     expect(sink).to have_received(:stream_room).with("note:1")
     expect(sink).to have_received(:stop_room).with("note:1")
   end
