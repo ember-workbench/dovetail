@@ -700,6 +700,13 @@
       "title": "Go Sessions Use Looplab FSM",
       "tracker": null
     },
+    "adr/0044-go-websocket-library": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0044-go-websocket-library/index.html",
+      "title": "The Go Server Uses Coder WebSocket",
+      "tracker": null
+    },
     "prd/2026-12-07-co-edited-document-types": {
       "kind": "prd",
       "onePager": null,
