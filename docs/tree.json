@@ -3,5 +3,17 @@
   "owner": "skillsaw",
   "groups": [],
   "place": {},
-  "published": {}
+  "published": {},
+  "artifacts": {
+    "polish/go-server-parity-wi-1": {
+      "title": "feat(go): add the server module and checks",
+      "branch": "go-server-parity/wi-1",
+      "pr": 100,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/100",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-1",
+      "parentFrom": "flag",
+      "rungs": []
+    }
+  }
 }
