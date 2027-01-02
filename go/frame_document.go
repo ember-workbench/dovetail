@@ -5,7 +5,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -14,12 +13,12 @@ const userRoomPrefix = "user:"
 
 var isoDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$`)
 
-func (c *frameValidator) storeOp(raw json.RawMessage, room string) {
+func (c *frameValidator) storeOp(raw json.RawMessage, partial bool) {
 	op := c.object(raw, "op")
-	switch c.text(op["op"], "op.op") {
-	case "upsert":
-		c.document(op["document"], strings.HasPrefix(room, userRoomPrefix) && len(room) > len(userRoomPrefix))
-	case "delete":
+	switch wireOpKind(c.text(op["op"], "op.op")) {
+	case wireUpsert:
+		c.document(op["document"], partial)
+	case wireDelete:
 		c.identifier(op["ref"], "op.ref")
 	default:
 		c.invalid("op.op", "must be upsert or delete")

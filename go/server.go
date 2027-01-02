@@ -18,6 +18,10 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[*session]context.CancelFunc
 	drained  chan struct{}
+
+	roomMu       sync.Mutex
+	rooms        map[string]*room
+	lastSequence uint64
 }
 
 // New constructs a server for the host to mount and checks its session limits.
@@ -29,6 +33,7 @@ func New(options Options) (*Server, error) {
 	return &Server{
 		options:  options,
 		limits:   limits,
+		rooms:    make(map[string]*room),
 		sessions: make(map[*session]context.CancelFunc),
 		drained:  make(chan struct{}),
 	}, nil
@@ -52,6 +57,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		if s.drained == nil {
 			s.drained = make(chan struct{})
 		}
+		s.roomMu.Lock()
+		for _, room := range s.rooms {
+			s.expireIdle(room)
+		}
+		s.roomMu.Unlock()
 		for _, cancel := range s.sessions {
 			cancel()
 		}

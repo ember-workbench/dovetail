@@ -13,6 +13,11 @@ type Limits struct {
 	MaxConnections       int
 	MaxMessagesPerSecond int
 	MaxSignalBytes       int
+	MaxRooms             int
+	FeedHistory          int
+	FeedHistoryBytes     int
+	RoomIdleTimeout      time.Duration
+	AwarenessTimeout     time.Duration
 	HelloTimeout         time.Duration
 	WriteTimeout         time.Duration
 }
@@ -24,6 +29,11 @@ var defaultLimits = Limits{
 	MaxConnections:       10_000,
 	MaxMessagesPerSecond: 200,
 	MaxSignalBytes:       16_384,
+	MaxRooms:             100,
+	FeedHistory:          1000,
+	FeedHistoryBytes:     1024 * 1024,
+	RoomIdleTimeout:      10 * time.Minute,
+	AwarenessTimeout:     30 * time.Second,
 	HelloTimeout:         10 * time.Second,
 	WriteTimeout:         10 * time.Second,
 }
@@ -39,6 +49,9 @@ func (limits Limits) withDefaults() (Limits, error) {
 		{value: &limits.MaxConnections, defaultValue: defaultLimits.MaxConnections},
 		{value: &limits.MaxMessagesPerSecond, defaultValue: defaultLimits.MaxMessagesPerSecond},
 		{value: &limits.MaxSignalBytes, defaultValue: defaultLimits.MaxSignalBytes},
+		{value: &limits.MaxRooms, defaultValue: defaultLimits.MaxRooms},
+		{value: &limits.FeedHistory, defaultValue: defaultLimits.FeedHistory},
+		{value: &limits.FeedHistoryBytes, defaultValue: defaultLimits.FeedHistoryBytes},
 	}
 	for _, field := range integers {
 		if *field.value < 0 {
@@ -48,14 +61,22 @@ func (limits Limits) withDefaults() (Limits, error) {
 			*field.value = field.defaultValue
 		}
 	}
-	if limits.HelloTimeout < 0 || limits.WriteTimeout < 0 {
-		return Limits{}, errors.New("session timeouts must be zero or positive")
+	durations := []struct {
+		value        *time.Duration
+		defaultValue time.Duration
+	}{
+		{&limits.HelloTimeout, defaultLimits.HelloTimeout},
+		{&limits.WriteTimeout, defaultLimits.WriteTimeout},
+		{&limits.RoomIdleTimeout, defaultLimits.RoomIdleTimeout},
+		{&limits.AwarenessTimeout, defaultLimits.AwarenessTimeout},
 	}
-	if limits.HelloTimeout == 0 {
-		limits.HelloTimeout = defaultLimits.HelloTimeout
-	}
-	if limits.WriteTimeout == 0 {
-		limits.WriteTimeout = defaultLimits.WriteTimeout
+	for _, field := range durations {
+		if *field.value < 0 {
+			return Limits{}, errors.New("timeouts must be zero or positive")
+		}
+		if *field.value == 0 {
+			*field.value = field.defaultValue
+		}
 	}
 	return limits, nil
 }

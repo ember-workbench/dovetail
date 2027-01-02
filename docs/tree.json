@@ -24,6 +24,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-2",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-3": {
+      "title": "feat(go): sync rooms and relay documents",
+      "branch": "go-server-parity/wi-3",
+      "pr": 103,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/103",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-3",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
