@@ -693,6 +693,13 @@
       "title": "The Go Server Uses Separate Host Stores",
       "tracker": null
     },
+    "adr/0043-go-session-state-machine": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0043-go-session-state-machine/index.html",
+      "title": "Go Sessions Use Looplab FSM",
+      "tracker": null
+    },
     "prd/2026-12-07-co-edited-document-types": {
       "kind": "prd",
       "onePager": null,
