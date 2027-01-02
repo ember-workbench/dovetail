@@ -2183,6 +2183,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
     <section id="work-items">
       <h2>Work items</h2>
       <p>19 work items define the Go server, its verification, and the release.</p>
+      <p>
+        The <a href="../../tickets/go-server-parity/README.md">repository tickets</a> list the
+        estimates, dependencies, and three decisions.
+      </p>
       <article
         class="work"
         id="WI-1"
@@ -2190,7 +2194,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-1 NFR-3"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="0.5"
+        data-estimate="1"
+        data-estimate-max="2"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-1.md"
       >
         <h3><span class="work-id">WI-1</span> Go module and host contracts</h3>
         <details class="more">
@@ -2199,6 +2206,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
             <p>
               Define the import, mount, shutdown, and host hooks under go/. Check the contract with
               Go 1.25.0.
+            </p>
+            <p>
+              Add <code>go vet ./...</code> and <code>golangci-lint run</code> with the first Go
+              module commit.
             </p>
           </div>
         </details>
@@ -2210,7 +2221,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-3 NFR-1 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-2.md"
       >
         <h3><span class="work-id">WI-2</span> Protocol validation and session negotiation</h3>
         <details class="more">
@@ -2230,7 +2244,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-4 NFR-1 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="2"
+        data-estimate="4"
+        data-estimate-max="7"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-3.md"
       >
         <h3><span class="work-id">WI-3</span> Room sync and document relay</h3>
         <details class="more">
@@ -2250,7 +2267,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-5 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-4.md"
       >
         <h3><span class="work-id">WI-4</span> Private notifications</h3>
         <details class="more">
@@ -2269,7 +2289,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-6 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1.5"
+        data-estimate="3"
+        data-estimate-max="5"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-5.md"
       >
         <h3><span class="work-id">WI-5</span> Host stores and fan-out</h3>
         <details class="more">
@@ -2289,7 +2312,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-2 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="0.5"
+        data-estimate="1.5"
+        data-estimate-max="3"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-6.md"
       >
         <h3><span class="work-id">WI-6</span> WebSocket transport</h3>
         <details class="more">
@@ -2309,7 +2335,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-2 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-7.md"
       >
         <h3><span class="work-id">WI-7</span> SSE transport</h3>
         <details class="more">
@@ -2328,7 +2357,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-2 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1.5"
+        data-estimate="3"
+        data-estimate-max="5"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-8.md"
       >
         <h3><span class="work-id">WI-8</span> Socket.IO transport</h3>
         <details class="more">
@@ -2348,7 +2380,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-3 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-9.md"
       >
         <h3><span class="work-id">WI-9</span> Node signal parity</h3>
         <details class="more">
@@ -2368,7 +2403,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-7 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="0.5"
+        data-estimate="1.5"
+        data-estimate-max="3"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-10.md"
       >
         <h3><span class="work-id">WI-10</span> Live job status</h3>
         <details class="more">
@@ -2389,7 +2427,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-8 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-11.md"
       >
         <h3><span class="work-id">WI-11</span> Audit trail</h3>
         <details class="more">
@@ -2410,7 +2451,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-9 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2.5"
+        data-estimate-max="5"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-12.md"
       >
         <h3><span class="work-id">WI-12</span> Record locks and field presence</h3>
         <details class="more">
@@ -2431,7 +2475,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-10 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1.5"
+        data-estimate="3"
+        data-estimate-max="5"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-13.md"
       >
         <h3><span class="work-id">WI-13</span> Comments</h3>
         <details class="more">
@@ -2452,7 +2499,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-11 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1"
+        data-estimate="2"
+        data-estimate-max="4"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-14.md"
       >
         <h3><span class="work-id">WI-14</span> Streamed AI responses</h3>
         <details class="more">
@@ -2473,7 +2523,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-12 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="2"
+        data-estimate="4"
+        data-estimate-max="7"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-15.md"
       >
         <h3><span class="work-id">WI-15</span> Webhook inbox and outbox</h3>
         <details class="more">
@@ -2494,7 +2547,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-13 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="0.5"
+        data-estimate="1.5"
+        data-estimate-max="3"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-16.md"
       >
         <h3><span class="work-id">WI-16</span> Dashboard tiles</h3>
         <details class="more">
@@ -2515,7 +2571,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-14 NFR-1"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="2"
+        data-estimate="4"
+        data-estimate-max="7"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-17.md"
       >
         <h3><span class="work-id">WI-17</span> Support chat</h3>
         <details class="more">
@@ -2536,7 +2595,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-15 NFR-1 NFR-2"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="1.5"
+        data-estimate="3"
+        data-estimate-max="5"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-18.md"
       >
         <h3><span class="work-id">WI-18</span> Shared conformance fixture</h3>
         <details class="more">
@@ -2556,7 +2618,10 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
         data-reqs="FR-16 NFR-3"
         data-team="Dovetail"
         data-state="backlog"
-        data-issue=""
+        data-estimate-min="0.5"
+        data-estimate="1.5"
+        data-estimate-max="3"
+        data-issue="https://github.com/ember-workbench/dovetail/blob/HEAD/docs/tickets/go-server-parity/WI-19.md"
       >
         <h3><span class="work-id">WI-19</span> Go release and consumer checks</h3>
         <details class="more">
@@ -2783,6 +2848,13 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
                   <td>2027-01-02</td>
                   <td>Kenneth Buck (agent)</td>
                   <td>Record the owner’s approval of the Go server requirements.</td>
+                </tr>
+                <tr>
+                  <td>2027-01-02</td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>
+                    Link the 19 work items to repository tickets and add three decision tickets.
+                  </td>
                 </tr>
               </tbody>
             </table>
