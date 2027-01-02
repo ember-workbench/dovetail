@@ -8,7 +8,7 @@ import (
 func TestFrameRate(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(0, 0)
-	rate := newFrameRate(2, now)
+	rate := newFrameRate(2, 2, now)
 	for range 2 {
 		if !rate.take(now) {
 			t.Fatal("the initial burst must allow two frames")

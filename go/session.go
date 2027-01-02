@@ -1,7 +1,6 @@
 package dovetail
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -111,6 +110,7 @@ type session struct {
 	version   int
 	user      *User
 	frames    frameRate
+	signals   frameRate
 	rooms     map[string]*room
 	output    sessionOutput
 }
@@ -139,12 +139,15 @@ func (server *Server) serveSession(ctx context.Context, transport frameTransport
 func (server *Server) serveStartedSession(ctx context.Context, transport frameTransport, start func(context.Context) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	now := time.Now()
+	limits := server.limits
 	current := &session{
 		id:        "s-" + rand.Text(),
 		server:    server,
 		transport: transport,
 		machine:   newSessionMachine(),
-		frames:    newFrameRate(server.limits.MaxMessagesPerSecond, time.Now()),
+		frames:    newFrameRate(limits.MaxMessagesPerSecond, limits.MaxMessagesPerSecond, now),
+		signals:   newFrameRate(limits.MaxSignalsPerSecond, limits.SignalBurst, now),
 		rooms:     make(map[string]*room),
 		output:    sessionOutput{queue: make(chan outgoingFrame, outputSlots), cancel: cancel},
 	}
@@ -245,9 +248,7 @@ func (s *session) activeFrame(ctx context.Context, frame clientFrame) error {
 	case framePing:
 		return s.send(ctx, sessionMessage{Type: replyPong, Ref: frame.id})
 	case frameSignal:
-		if err := s.checkSignal(frame); err != nil {
-			return s.sendError(ctx, err.code, frame.id, err.detail)
-		}
+		return s.signal(ctx, frame)
 	case frameJoin:
 		return s.join(ctx, frame)
 	case frameLeave:
@@ -263,23 +264,6 @@ func (s *session) activeFrame(ctx context.Context, frame clientFrame) error {
 		// The handshake runs in receive.
 	}
 	return s.sendError(ctx, internalError, frame.id, "The room handler is unavailable.")
-}
-
-func (s *session) checkSignal(frame clientFrame) *frameError {
-	switch {
-	case s.version < signalProtocolVersion:
-		return &frameError{code: invalidMessage, detail: "A signal needs protocol version 2."}
-	case frame.id == "" || frame.body["to"] == nil:
-		return &frameError{code: invalidMessage, detail: "A signal needs an ID and a target."}
-	}
-	var data bytes.Buffer
-	if err := json.Compact(&data, frame.body["data"]); err != nil {
-		return &frameError{code: invalidMessage, detail: "Signal data must be JSON."}
-	}
-	if data.Len() > s.server.limits.MaxSignalBytes {
-		return &frameError{code: tooLarge, detail: "The signal data exceeds the size limit."}
-	}
-	return nil
 }
 
 func (s *session) sendError(ctx context.Context, code wireCode, ref, message string) error {

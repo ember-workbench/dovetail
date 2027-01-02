@@ -67,6 +67,17 @@ Set `Options.Documents` to store opaque document updates. The server calls the s
 before it relays an update. It loads the updates in store order when a member requests
 a sync. The default document store holds updates in memory.
 
+## Peer signals
+
+Set `Options.Signals` to enable protocol version 2. Set `Options.AuthorizeSignal`
+to control who can send signals in each room. The sender and the target must join
+the same room. Set `Options.ICEServers` to include ICE servers in the version 2 welcome.
+
+A signal goes to one session. It has no acknowledgment or replay. With a shared
+bus, the sender's server checks the signal and the target's server delivers it to
+a version 2 session in the room. The default limits are 16,384 bytes of signal
+data, 20 signals per second, and 60 signals in a burst.
+
 ## Notifications
 
 Configure `Options.Authenticate` to identify each user.
