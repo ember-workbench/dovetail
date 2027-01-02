@@ -26,6 +26,7 @@ type Server struct {
 	lastSequence uint64
 
 	sseMu             sync.Mutex
+	socketIO          *socketIOEndpoint
 	sseStreams        map[string]*sseTransport
 	bus               *serverBus
 	notificationLocks [64]sync.Mutex
@@ -52,7 +53,13 @@ func New(options Options) (*Server, error) {
 		sessions:   make(map[*session]context.CancelFunc),
 		drained:    make(chan struct{}),
 	}
+	endpoint, err := server.newSocketIO()
+	if err != nil {
+		return nil, err
+	}
+	server.socketIO = endpoint
 	if err := server.startBus(); err != nil {
+		endpoint.io.Close(nil)
 		return nil, err
 	}
 	return server, nil
@@ -65,6 +72,10 @@ func (server *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == socketIOPath || r.URL.Path == socketIOPath+"/" {
+		server.socketIO.serve(w, r)
+		return
+	}
 	if r.URL.Path == "/ws" {
 		server.serveWebSocket(w, r)
 		return
@@ -137,6 +148,10 @@ func (server *Server) release(current *session) {
 
 func (server *Server) drainIfStopped() {
 	if server.stopped.Load() && len(server.sessions) == 0 && !server.busActive {
+		if server.socketIO != nil {
+			go server.stopSocketIO()
+			return
+		}
 		close(server.drained)
 	}
 }
