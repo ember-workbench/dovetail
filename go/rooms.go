@@ -41,6 +41,7 @@ type room struct {
 	name            string
 	tag             string
 	members         map[*session]*pendingRoomFrames
+	sessions        map[string]*session
 	awareness       map[*session]*awarenessEntry
 	remoteAwareness map[string]*time.Timer
 	history         []feedEntry
@@ -57,6 +58,7 @@ func (server *Server) room(name string) *room {
 	}
 	current := &room{
 		name: name, members: make(map[*session]*pendingRoomFrames),
+		sessions:        make(map[string]*session),
 		awareness:       make(map[*session]*awarenessEntry),
 		remoteAwareness: make(map[string]*time.Timer),
 	}
@@ -164,17 +166,21 @@ func (server *Server) forgetRoom(r *room) {
 }
 
 func (r *room) relay(raw []byte, except *session) {
-	for member, held := range r.members {
+	for member := range r.members {
 		if member == except {
 			continue
 		}
-		if held == nil {
-			// A full queue closes this member without delaying the other members.
-			_ = member.enqueue(outgoingFrame{raw: raw})
-			continue
-		}
-		held.add(raw, member)
+		r.deliver(member, raw)
 	}
+}
+
+func (r *room) deliver(member *session, raw []byte) {
+	if held := r.members[member]; held != nil {
+		held.add(raw, member)
+		return
+	}
+	// A full queue closes this member without delaying the other members.
+	_ = member.enqueue(outgoingFrame{raw: raw})
 }
 
 func isUserRoom(name string) bool {
@@ -251,6 +257,7 @@ func (s *session) startJoin(name string, frame clientFrame) (*room, sessionMessa
 	r := server.room(name)
 	s.rooms[name] = r
 	r.members[s] = &pendingRoomFrames{}
+	r.sessions[s.id] = s
 	server.expireIdle(r)
 	since := frame.text("since")
 	replay, available := r.replay(since)
@@ -316,6 +323,7 @@ func (s *session) leave(name string) {
 	}
 	server.clearAwareness(r, s)
 	delete(r.members, s)
+	delete(r.sessions, s.id)
 	delete(s.rooms, name)
 	server.expireIdle(r)
 }

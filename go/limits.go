@@ -13,6 +13,8 @@ type Limits struct {
 	MaxConnections       int
 	MaxMessagesPerSecond int
 	MaxSignalBytes       int
+	MaxSignalsPerSecond  int
+	SignalBurst          int
 	MaxRooms             int
 	FeedHistory          int
 	FeedHistoryBytes     int
@@ -30,6 +32,8 @@ var defaultLimits = Limits{
 	MaxConnections:       10_000,
 	MaxMessagesPerSecond: 200,
 	MaxSignalBytes:       16_384,
+	MaxSignalsPerSecond:  20,
+	SignalBurst:          60,
 	MaxRooms:             100,
 	FeedHistory:          1000,
 	FeedHistoryBytes:     1024 * 1024,
@@ -51,6 +55,8 @@ func (limits Limits) withDefaults() (Limits, error) {
 		{value: &limits.MaxConnections, defaultValue: defaultLimits.MaxConnections},
 		{value: &limits.MaxMessagesPerSecond, defaultValue: defaultLimits.MaxMessagesPerSecond},
 		{value: &limits.MaxSignalBytes, defaultValue: defaultLimits.MaxSignalBytes},
+		{value: &limits.MaxSignalsPerSecond, defaultValue: defaultLimits.MaxSignalsPerSecond},
+		{value: &limits.SignalBurst, defaultValue: defaultLimits.SignalBurst},
 		{value: &limits.MaxRooms, defaultValue: defaultLimits.MaxRooms},
 		{value: &limits.FeedHistory, defaultValue: defaultLimits.FeedHistory},
 		{value: &limits.FeedHistoryBytes, defaultValue: defaultLimits.FeedHistoryBytes},

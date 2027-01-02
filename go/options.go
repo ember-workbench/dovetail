@@ -17,12 +17,15 @@ type Options struct {
 	MergeUpdates       func(ctx context.Context, updates [][]byte) ([]byte, error)
 	OnSessionEnd       func(ctx context.Context, session SessionInfo) error
 	OnError            func(error)
-	Signals            bool
-	AuthorizeSignal    func(ctx context.Context, user *User, room string) (bool, error)
-	ICEServers         func(ctx context.Context, user *User) ([]ICEServer, error)
-	Documents          DocumentStore
-	Notifications      NotificationStore
-	Bus                Bus
+	// Signals enables protocol version 2.
+	Signals bool
+	// AuthorizeSignal can refuse a signal from a member of the room.
+	AuthorizeSignal func(ctx context.Context, user *User, room string) (bool, error)
+	// ICEServers gives a version 2 session its ICE configuration.
+	ICEServers    func(ctx context.Context, user *User) ([]ICEServer, error)
+	Documents     DocumentStore
+	Notifications NotificationStore
+	Bus           Bus
 	// WebSocketOrigins lists additional origin patterns for the WebSocket upgrade.
 	WebSocketOrigins []string
 }

@@ -21,8 +21,7 @@ func (server *Server) applyBus(message BusMessage) error {
 	case BusFrame:
 		return server.applySSEFrame(message.Payload)
 	case BusSignal:
-		// The signal handler consumes this event kind.
-		return nil
+		return server.applyBusSignal(message.Payload)
 	default:
 		return errors.New("unknown event kind")
 	}
