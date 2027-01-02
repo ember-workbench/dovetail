@@ -323,6 +323,16 @@ The maintainer changed decision 3 and decision 4 on 2026-12-11 (ADR 0032):
 | 3    | The Django server, with WebSocket, SSE and Socket.IO.                | Done  |
 | 4    | Socket.IO on the Rails gem.                                          | Open  |
 
+## Go server (2027-01-02)
+
+The maintainer added the Go server to decision 4 in
+[ADR-0042](adr/0042-go-server-host-contracts/index.html). The module is
+`github.com/ember-workbench/dovetail/go` and uses Go 1.25.0.
+
+- The host mounts a `net/http` handler and shuts down Dovetail through its own shutdown API.
+- The server takes separate stores and a bus from the host. It uses the existing wire protocol.
+- The Go server will pass the shared conformance suite over WebSocket, SSE, and Socket.IO.
+
 ## Modules (2026-12-11)
 
 The maintainer asked on 2026-12-11 for modules: features that an app adds with code that is

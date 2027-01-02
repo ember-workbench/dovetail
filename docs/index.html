@@ -3,8 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- prettier-ignore -->
-    <meta name="skillsaw:tree" content="1">
+    <meta name="skillsaw:tree" content="1" />
     <title>Knowledge base</title>
     <!-- skillsaw:style -->
     <link
@@ -2880,6 +2879,14 @@
                     "href": "prd/2027-01-02-go-server-parity/index.html",
                     "status": "Approved",
                     "state": "approved"
+                  },
+                  {
+                    "key": "adr/0042-go-server-host-contracts",
+                    "label": "ADR",
+                    "title": "The Go Server Uses Separate Host Stores",
+                    "href": "adr/0042-go-server-host-contracts/index.html",
+                    "status": "Accepted",
+                    "state": "accepted"
                   }
                 ]
               }
@@ -2899,7 +2906,7 @@
         <!-- For the readers of the index: the title, the summary and the meta of the page. -->
         <header hidden>
           <h1>Knowledge base</h1>
-          <p class="lead">4 pages in 1 group.</p>
+          <p class="lead">5 pages in 1 group.</p>
           <dl class="meta">
             <div>
               <dt>Status</dt>
@@ -3037,7 +3044,18 @@
           </div>
           <div class="kb-row" data-kind="adr">
             <h3>Architecture decision records</h3>
-            <p class="kb-none">None yet</p>
+            <ul>
+              <li>
+                <a href="adr/0042-go-server-host-contracts/index.html"
+                  >The Go Server Uses Separate Host Stores</a
+                >
+                <span data-status="accepted"><span class="tag">Accepted</span></span>
+                <p>
+                  Go apps mount a Dovetail HTTP handler and supply a separate store for each
+                  resource they use. 2 options · changed 2027-01-02.
+                </p>
+              </li>
+            </ul>
           </div>
           <div class="kb-row" data-kind="walkthrough">
             <h3>Walkthroughs</h3>
@@ -3058,6 +3076,16 @@
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <td>2027-01-02</td>
+                  <td>
+                    <a href="adr/0042-go-server-host-contracts/index.html"
+                      >The Go Server Uses Separate Host Stores</a
+                    >
+                  </td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>Record the approved D1 host contracts.</td>
+                </tr>
                 <tr>
                   <td>2027-01-02</td>
                   <td>
@@ -3125,6 +3153,14 @@
                   </td>
                 </tr>
                 <tr>
+                  <td>2027-01-02</td>
+                  <td>
+                    <a href="prd/2027-01-02-go-server-parity/index.html">Dovetail Go server</a>
+                  </td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>Record approval of the host contracts in ADR-0042.</td>
+                </tr>
+                <tr>
                   <td>2026-12-25</td>
                   <td>
                     <a href="prd/2026-12-07-co-edited-document-types/index.html"
@@ -3157,7 +3193,7 @@
             </table>
           </div>
         </section>
-        <p class="foot">Built by skillsaw from 4 pages and tree.json.</p>
+        <p class="foot">Built by skillsaw from 5 pages and tree.json.</p>
       </main>
     </div>
     <!-- skillsaw:script -->

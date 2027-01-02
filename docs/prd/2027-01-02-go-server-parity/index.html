@@ -858,6 +858,14 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
                 "href": "#",
                 "status": "Approved",
                 "state": "approved"
+              },
+              {
+                "key": "adr/0042-go-server-host-contracts",
+                "label": "ADR",
+                "title": "The Go Server Uses Separate Host Stores",
+                "href": "../../adr/0042-go-server-host-contracts/index.html",
+                "status": "Accepted",
+                "state": "accepted"
               }
             ]
           }
@@ -910,7 +918,11 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
         </div>
         <div>
           <dt>Related</dt>
-          <dd data-meta="related">None</dd>
+          <dd data-meta="related">
+            <a href="../../adr/0042-go-server-host-contracts/index.html"
+              >ADR-0042 The Go Server Uses Separate Host Stores</a
+            >
+          </dd>
         </div>
       </dl>
     </header>
@@ -2707,10 +2719,6 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
           <span class="who">Kenneth Buck · Before the transport work</span>
         </li>
         <li>
-          What are the exact public Go signatures and interface guarantees for each host store and
-          the bus? <span class="who">Kenneth Buck · Before the host contract work</span>
-        </li>
-        <li>
           How will the repository gate run Go checks and conformance? Extend the shared gate files
           only after the maintainer agrees, as <code>AGENTS.md</code> requires.
           <span class="who">Kenneth Buck · Before CI integration</span>
@@ -2854,6 +2862,14 @@ data: {&quot;connection&quot;:&quot;example&quot;}</code></pre>
                   <td>Kenneth Buck (agent)</td>
                   <td>
                     Link the 19 work items to repository tickets and add three decision tickets.
+                  </td>
+                </tr>
+                <tr>
+                  <td>2027-01-02</td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>
+                    Record approval of the host contracts in
+                    <a href="../../adr/0042-go-server-host-contracts/index.html">ADR-0042</a>.
                   </td>
                 </tr>
               </tbody>

@@ -686,6 +686,13 @@
     }
   },
   "pages": {
+    "adr/0042-go-server-host-contracts": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0042-go-server-host-contracts/index.html",
+      "title": "The Go Server Uses Separate Host Stores",
+      "tracker": null
+    },
     "prd/2026-12-07-co-edited-document-types": {
       "kind": "prd",
       "onePager": null,
