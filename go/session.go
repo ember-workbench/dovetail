@@ -99,6 +99,7 @@ var (
 	closeTransport    = sessionClose{code: 1011, reason: "transport error"}
 	closeSlow         = sessionClose{code: 1013, reason: "rate limited"}
 	closeSlowWriter   = sessionClose{code: 1013, reason: "write timeout"}
+	closeBusGap       = sessionClose{code: 1012, reason: "room feed interrupted"}
 	closeCapacity     = sessionClose{code: 1013, reason: "too many connections"}
 )
 
@@ -192,6 +193,8 @@ func (s *session) run(ctx context.Context) (sessionClose, error) {
 
 func closeAfterRead(ctx, readCtx context.Context, err error) (sessionClose, error) {
 	switch {
+	case errors.Is(err, errBusGap), errors.Is(context.Cause(ctx), errBusGap):
+		return closeBusGap, nil
 	case errors.Is(context.Cause(ctx), errOutputFull), errors.Is(context.Cause(ctx), context.DeadlineExceeded) && ctx.Err() != context.DeadlineExceeded:
 		return closeSlowWriter, nil
 	case ctx.Err() != nil:

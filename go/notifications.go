@@ -163,7 +163,7 @@ func (server *Server) publishNotifications(room string, notifications []Notifica
 		return nil
 	}
 	const placeholder = "null"
-	envelope, err := json.Marshal(feedMessage(room, cursor(^uint64(0)), []json.RawMessage{json.RawMessage(placeholder)}))
+	envelope, err := json.Marshal(feedMessage(room, server.longestCursor(), []json.RawMessage{json.RawMessage(placeholder)}))
 	if err != nil {
 		return err
 	}

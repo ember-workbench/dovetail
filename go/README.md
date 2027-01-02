@@ -30,11 +30,12 @@ host changes to local members. Each operation gives the cursor after the change.
 
 Set `Options.Documents` to store opaque document updates. The server calls the store
 before it relays an update. It loads the updates in store order when a member requests
-a sync. If the server has no document store, document operations return an error.
+a sync. The default document store holds updates in memory.
 
 ## Notifications
 
-Set `Options.Notifications` to a host notification store and configure `Options.Authenticate`.
+Configure `Options.Authenticate` to identify each user.
+The default notification store holds records in memory. Set `Options.Notifications` to use a host store.
 Use `Server.Notify` to create a notification for one user. Use `Server.MarkRead`,
 `Server.Archive`, and `Server.MarkAllRead` to change its state from the host.
 These operations send changes to the recipient's room. A client can set each state time once.
@@ -44,6 +45,25 @@ The `filter` query accepts `all`, `unread`, or `archived`. The default is `all`.
 The `limit` defaults to 20 and has a maximum of 100.
 Send the returned `meta.next` cursor as `before` to get the next page.
 Use `POST /dovetail/notifications/read-all` with the same token to mark active notifications read.
+
+## Stores and fan-out
+
+The default stores last for the life of one process. For production, provide durable stores.
+For several processes, each server uses the same durable stores and a shared bus.
+`MemoryBus` connects servers in one process for tests.
+
+Commit each store mutation before it returns. The document store keeps append order.
+The notification store applies each mutation atomically for its recipient.
+Its list cursors must remain valid after a notification leaves a filter.
+
+The bus delivers events in order from each publisher. `Subscribe` returns when delivery can start.
+Its context stays active until shutdown. `Close` ends a subscription and unblocks `Next`.
+Use `Next` to report a delivery gap. The server closes affected sessions, discards their feed
+history, and subscribes again. A client gets a reset for a cursor from another server or an
+incomplete local history. The host snapshot and document store supply the current state.
+
+If publication fails after a store commit, the local result stays in effect.
+The server reports the bus error through `Options.OnError`.
 
 ## Session limits
 
