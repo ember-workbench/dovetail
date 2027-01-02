@@ -2889,9 +2889,23 @@
                     "state": "accepted"
                   },
                   {
+                    "key": "adr/0043-go-session-state-machine",
+                    "label": "ADR",
+                    "title": "Go Sessions Use Looplab FSM",
+                    "href": "adr/0043-go-session-state-machine/index.html",
+                    "status": "Accepted",
+                    "state": "accepted"
+                  },
+                  {
                     "key": "polish/go-server-parity-wi-1",
                     "label": "PR",
                     "title": "#100 feat(go): add the server module and checks",
+                    "href": "#"
+                  },
+                  {
+                    "key": "polish/go-server-parity-wi-2",
+                    "label": "PR",
+                    "title": "#102 feat(go): validate frames and negotiate sessions",
                     "href": "#"
                   }
                 ]
@@ -2912,7 +2926,7 @@
         <!-- For the readers of the index: the title, the summary and the meta of the page. -->
         <header hidden>
           <h1>Knowledge base</h1>
-          <p class="lead">5 pages in 1 group.</p>
+          <p class="lead">6 pages in 1 group.</p>
           <dl class="meta">
             <div>
               <dt>Status</dt>
@@ -3016,7 +3030,7 @@
           <p class="kb-tags">
             <span data-status="accepted"><span class="tag">Accepted</span></span
             ><span>Kenneth Buck</span><span>Changed 2027-01-02</span
-            ><span class="kb-roll">1 PR · 0 rounds</span>
+            ><span class="kb-roll">2 PRs · 0 rounds</span>
           </p>
           <p class="kb-lead">
             Add a Dovetail server in plain Go with feature and transport parity with Ruby, Python,
@@ -3046,7 +3060,7 @@
                   Go apps install a Dovetail server module that runs on net/http and supports the
                   existing Dovetail clients. 16 FRs · 3 NFRs · 19 work items · changed 2027-01-02.
                 </p>
-                <p class="kb-roll-line">Polish: 1 PR · 0 rounds.</p>
+                <p class="kb-roll-line">Polish: 2 PRs · 0 rounds.</p>
               </li>
             </ul>
           </div>
@@ -3061,6 +3075,16 @@
                 <p>
                   Go apps mount a Dovetail HTTP handler and supply a separate store for each
                   resource they use. 2 options · changed 2027-01-02.
+                </p>
+              </li>
+              <li>
+                <a href="adr/0043-go-session-state-machine/index.html"
+                  >Go Sessions Use Looplab FSM</a
+                >
+                <span data-status="accepted"><span class="tag">Accepted</span></span>
+                <p>
+                  The Go server uses Looplab FSM to define when a session accepts hello and when it
+                  closes. 2 options · changed 2027-01-02.
                 </p>
               </li>
             </ul>
@@ -3088,9 +3112,25 @@
                   </li>
                 </ul>
               </div>
+              <div class="kb-wi">
+                <p class="kb-wi-h">
+                  <a href="prd/2027-01-02-go-server-parity/index.html#WI-2">WI-2</a> Protocol
+                  validation and session negotiation
+                </p>
+                <ul>
+                  <li class="kb-pr">
+                    <a href="https://github.com/ember-workbench/dovetail/pull/102"
+                      >#102 feat(go): validate frames and negotiate sessions</a
+                    >
+                    <span class="tag">Open</span>
+                    <ol class="kb-rungs" aria-label="Polish rounds of #102"></ol>
+                    <p>0 rounds · 0 open.</p>
+                  </li>
+                </ul>
+              </div>
               <p class="kb-none">
-                WI-2, WI-3, WI-4, WI-5, WI-6, WI-7, WI-8, WI-9, WI-10, WI-11, WI-12, WI-13, WI-14,
-                WI-15, WI-16, WI-17, WI-18 and WI-19: no pull request yet.
+                WI-3, WI-4, WI-5, WI-6, WI-7, WI-8, WI-9, WI-10, WI-11, WI-12, WI-13, WI-14, WI-15,
+                WI-16, WI-17, WI-18 and WI-19: no pull request yet.
               </p>
             </div>
           </div>
@@ -3118,6 +3158,16 @@
                   </td>
                   <td>Kenneth Buck (agent)</td>
                   <td>Record the approved D1 host contracts.</td>
+                </tr>
+                <tr>
+                  <td>2027-01-02</td>
+                  <td>
+                    <a href="adr/0043-go-session-state-machine/index.html"
+                      >Go Sessions Use Looplab FSM</a
+                    >
+                  </td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>Record the approved Go session dependency.</td>
                 </tr>
                 <tr>
                   <td>2027-01-02</td>
@@ -3226,7 +3276,7 @@
             </table>
           </div>
         </section>
-        <p class="foot">Built by skillsaw from 5 pages and tree.json.</p>
+        <p class="foot">Built by skillsaw from 6 pages and tree.json.</p>
       </main>
     </div>
     <!-- skillsaw:script -->

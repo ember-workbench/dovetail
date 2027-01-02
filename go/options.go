@@ -6,6 +6,7 @@ import "context"
 // in frame order. Hooks can also receive concurrent calls from other sessions,
 // HTTP requests, and background work.
 type Options struct {
+	Limits             Limits
 	Authenticate       func(ctx context.Context, token string) (*User, error)
 	AllowAnonymous     bool
 	Authorize          func(ctx context.Context, user *User, room string, action RoomAction) (bool, error)
@@ -26,7 +27,7 @@ type Options struct {
 
 // User identifies an authenticated host user.
 type User struct {
-	ID string
+	ID string `json:"id"`
 }
 
 // RoomAction identifies the operation that the host authorizes.
@@ -77,7 +78,7 @@ type SessionInfo struct {
 
 // ICEServer supplies relay or discovery configuration for a version 2 session.
 type ICEServer struct {
-	URLs       []string
-	Username   string
-	Credential string
+	URLs       []string `json:"urls"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
 }

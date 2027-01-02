@@ -14,6 +14,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-1",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-2": {
+      "title": "feat(go): validate frames and negotiate sessions",
+      "branch": "go-server-parity/wi-2",
+      "pr": 102,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/102",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-2",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
