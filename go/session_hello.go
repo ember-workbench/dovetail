@@ -15,7 +15,7 @@ func (s *session) hello(ctx context.Context, frame clientFrame) (sessionClose, e
 	if version == 0 {
 		return closeUnsupported, s.sendError(ctx, unsupportedVersion, "", "No common protocol version.")
 	}
-	user, accepted := s.authenticate(ctx, frame.token)
+	user, accepted := s.server.authenticate(ctx, frame.token)
 	if !accepted {
 		return closeUnauthorized, s.sendError(ctx, unauthorized, "", "The token is not valid.")
 	}
@@ -45,20 +45,20 @@ func negotiate(versions []float64, signals bool) int {
 	return 0
 }
 
-func (s *session) authenticate(ctx context.Context, token string) (*User, bool) {
-	auth := s.server.options.Authenticate
+func (server *Server) authenticate(ctx context.Context, token string) (*User, bool) {
+	auth := server.options.Authenticate
 	if auth == nil {
 		return nil, true
 	}
 	if strings.TrimSpace(token) == "" {
-		if !s.server.options.AllowAnonymous {
+		if !server.options.AllowAnonymous {
 			return nil, false
 		}
 		token = ""
 	}
 	user, err := auth(ctx, token)
 	if err != nil {
-		s.report(fmt.Errorf("authenticate: %w", err))
+		server.report(fmt.Errorf("authenticate: %w", err))
 		return nil, false
 	}
 	if user == nil {

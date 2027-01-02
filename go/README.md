@@ -32,6 +32,19 @@ Set `Options.Documents` to store opaque document updates. The server calls the s
 before it relays an update. It loads the updates in store order when a member requests
 a sync. If the server has no document store, document operations return an error.
 
+## Notifications
+
+Set `Options.Notifications` to a host notification store and configure `Options.Authenticate`.
+Use `Server.Notify` to create a notification for one user. Use `Server.MarkRead`,
+`Server.Archive`, and `Server.MarkAllRead` to change its state from the host.
+These operations send changes to the recipient's room. A client can set each state time once.
+
+Use `GET /dovetail/notifications` to list notifications. Send the user's bearer token.
+The `filter` query accepts `all`, `unread`, or `archived`. The default is `all`.
+The `limit` defaults to 20 and has a maximum of 100.
+Send the returned `meta.next` cursor as `before` to get the next page.
+Use `POST /dovetail/notifications/read-all` with the same token to mark active notifications read.
+
 ## Session limits
 
 The server reads one frame at a time. It waits for the current reply before it reads the next

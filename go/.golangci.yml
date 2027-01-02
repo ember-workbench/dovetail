@@ -2,7 +2,26 @@ version: '2'
 
 linters:
   enable:
+    - bodyclose
+    - errorlint
     - exhaustive
+    - nilerr
+    - recvcheck
+    - revive
+
+  settings:
+    revive:
+      rules:
+        - name: receiver-naming
+    staticcheck:
+      # Keep the default checks and enable ST1016.
+      checks:
+        - all
+        - '-ST1000'
+        - '-ST1003'
+        - '-ST1020'
+        - '-ST1021'
+        - '-ST1022'
 
 formatters:
   enable:

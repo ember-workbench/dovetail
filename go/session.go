@@ -297,7 +297,5 @@ func (s *session) closeTransport(ctx context.Context, status sessionClose) error
 }
 
 func (s *session) report(err error) {
-	if report := s.server.options.OnError; report != nil {
-		report(err)
-	}
+	s.server.report(err)
 }

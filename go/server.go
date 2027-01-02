@@ -22,6 +22,8 @@ type Server struct {
 	roomMu       sync.Mutex
 	rooms        map[string]*room
 	lastSequence uint64
+
+	notificationLocks [64]sync.Mutex
 }
 
 // New constructs a server for the host to mount and checks its session limits.
@@ -40,68 +42,77 @@ func New(options Options) (*Server, error) {
 }
 
 // ServeHTTP handles requests after the host removes the mount prefix.
-func (s *Server) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	if s.stopped.Load() {
+func (server *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if server.stopped.Load() {
 		http.Error(w, "Dovetail server is shut down", http.StatusServiceUnavailable)
 		return
 	}
 
+	if server.serveNotifications(w, r) {
+		return
+	}
 	http.Error(w, "Dovetail routes are pending", http.StatusNotImplemented)
 }
 
 // Shutdown stops new requests and waits until existing sessions finish. A context
 // deadline ends the caller's wait. Session cleanup continues after that deadline.
-func (s *Server) Shutdown(ctx context.Context) error {
-	s.mu.Lock()
-	if !s.stopped.Swap(true) {
-		if s.drained == nil {
-			s.drained = make(chan struct{})
+func (server *Server) Shutdown(ctx context.Context) error {
+	server.mu.Lock()
+	if !server.stopped.Swap(true) {
+		if server.drained == nil {
+			server.drained = make(chan struct{})
 		}
-		s.roomMu.Lock()
-		for _, room := range s.rooms {
-			s.expireIdle(room)
+		server.roomMu.Lock()
+		for _, room := range server.rooms {
+			server.expireIdle(room)
 		}
-		s.roomMu.Unlock()
-		for _, cancel := range s.sessions {
+		server.roomMu.Unlock()
+		for _, cancel := range server.sessions {
 			cancel()
 		}
-		if len(s.sessions) == 0 {
-			close(s.drained)
+		if len(server.sessions) == 0 {
+			close(server.drained)
 		}
 	}
-	s.mu.Unlock()
+	server.mu.Unlock()
 
 	select {
-	case <-s.drained:
+	case <-server.drained:
 		return nil
 	default:
 	}
 	select {
-	case <-s.drained:
+	case <-server.drained:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (s *Server) admit(current *session, cancel context.CancelFunc) sessionClose {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopped.Load() {
+func (server *Server) admit(current *session, cancel context.CancelFunc) sessionClose {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if server.stopped.Load() {
 		return closeStopped
 	}
-	if len(s.sessions) >= s.limits.MaxConnections {
+	if len(server.sessions) >= server.limits.MaxConnections {
 		return closeCapacity
 	}
-	s.sessions[current] = cancel
+	server.sessions[current] = cancel
 	return sessionClose{}
 }
 
-func (s *Server) release(current *session) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.sessions, current)
-	if s.stopped.Load() && len(s.sessions) == 0 {
-		close(s.drained)
+func (server *Server) release(current *session) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	delete(server.sessions, current)
+	if server.stopped.Load() && len(server.sessions) == 0 {
+		close(server.drained)
+	}
+}
+
+func (server *Server) report(err error) {
+	if report := server.options.OnError; report != nil {
+		report(err)
 	}
 }

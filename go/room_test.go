@@ -53,7 +53,7 @@ func newRoomPeer(t *testing.T, server *Server, hello string) (*roomTestPeer, str
 }
 
 type roomTestReply struct {
-	Type     string          `json:"type"`
+	Type     replyKind       `json:"type"`
 	Ref      string          `json:"ref"`
 	Session  string          `json:"session"`
 	Cursor   string          `json:"cursor"`
@@ -69,7 +69,7 @@ type roomTestReply struct {
 	State    json.RawMessage `json:"state"`
 }
 
-func (p *roomTestPeer) expect(t *testing.T, kind string) roomTestReply {
+func (p *roomTestPeer) expect(t *testing.T, kind replyKind) roomTestReply {
 	t.Helper()
 	select {
 	case frame := <-p.out:

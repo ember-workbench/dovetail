@@ -25,14 +25,44 @@ type wireStoreOp struct {
 }
 
 func decodeStoreOp(raw json.RawMessage) (StoreOp, error) {
-	var op wireStoreOp
-	if err := json.Unmarshal(raw, &op); err != nil {
+	var fields JSONObject
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		return StoreOp{}, err
 	}
-	if op.Kind == wireUpsert {
-		return StoreOp{Kind: StoreUpsert, Document: op.Document}, nil
+	switch wireOpKind(jsonText(fields["op"])) {
+	case wireUpsert:
+		doc, err := decodeWriteDocument(fields["document"])
+		return StoreOp{Kind: StoreUpsert, Document: doc}, err
+	case wireDelete:
+		var ref JSONObject
+		if err := json.Unmarshal(fields["ref"], &ref); err != nil {
+			return StoreOp{}, err
+		}
+		return StoreOp{Kind: StoreDelete, Ref: &ResourceIdentifier{
+			Type: jsonText(ref["type"]), ID: jsonText(ref["id"]),
+		}}, nil
+	default:
+		return StoreOp{}, errors.New("unknown store operation")
 	}
-	return StoreOp{Kind: StoreDelete, Ref: op.Ref}, nil
+}
+
+func decodeWriteDocument(raw json.RawMessage) (*Document, error) {
+	var fields JSONObject
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	doc := &Document{Data: fields["data"]}
+	if included, exists := fields["included"]; exists {
+		if err := json.Unmarshal(included, &doc.Included); err != nil {
+			return nil, err
+		}
+	}
+	if meta, exists := fields["meta"]; exists {
+		if err := json.Unmarshal(meta, &doc.Meta); err != nil {
+			return nil, err
+		}
+	}
+	return doc, nil
 }
 
 func (server *Server) encodeOp(room string, op StoreOp) (json.RawMessage, error) {
@@ -89,7 +119,7 @@ func hasNotification(document *Document) bool {
 		return false
 	}
 	for _, resource := range document.Included {
-		if resourceType(resource) == notificationType {
+		if jsonText(resource["type"]) == notificationType {
 			return true
 		}
 	}
@@ -102,17 +132,11 @@ func hasNotification(document *Document) bool {
 		resources = []JSONObject{resource}
 	}
 	for _, resource := range resources {
-		if resourceType(resource) == notificationType {
+		if jsonText(resource["type"]) == notificationType {
 			return true
 		}
 	}
 	return false
-}
-
-func resourceType(resource JSONObject) string {
-	var kind string
-	_ = json.Unmarshal(resource["type"], &kind)
-	return kind
 }
 
 // Publish sends a JSON:API document to the members of a room and returns its cursor.
@@ -130,20 +154,23 @@ func (server *Server) publishOp(name string, op StoreOp) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	server.roomMu.Lock()
-	defer server.roomMu.Unlock()
-	if server.stopped.Load() {
-		return "", errStopped
-	}
-	return server.relayFeed(server.room(name), raw, nil)
+	return server.publishFeed(name, []json.RawMessage{raw})
 }
 
 func feedMessage(name, at string, ops []json.RawMessage) sessionMessage {
 	return sessionMessage{Type: replyFeed, Room: name, Cursor: at, Ops: ops}
 }
 
-func (server *Server) relayFeed(r *room, op json.RawMessage, except *session) (string, error) {
-	ops := []json.RawMessage{op}
+func (server *Server) publishFeed(name string, ops []json.RawMessage) (string, error) {
+	server.roomMu.Lock()
+	defer server.roomMu.Unlock()
+	if server.stopped.Load() {
+		return "", errStopped
+	}
+	return server.relayFeed(server.room(name), ops, nil)
+}
+
+func (server *Server) relayFeed(r *room, ops []json.RawMessage, except *session) (string, error) {
 	at := server.appendFeed(r, ops)
 	raw, err := json.Marshal(feedMessage(r.name, at, ops))
 	if err != nil {
@@ -164,7 +191,7 @@ func (s *session) write(ctx context.Context, frame clientFrame) error {
 		return s.sendError(ctx, invalidMessage, frame.id, "The store operation is not valid.")
 	}
 	if isUserRoom(name) {
-		return s.reject(ctx, frame.id, http.StatusUnprocessableEntity, "A per-user room takes only notification upserts.")
+		return s.writeNotification(ctx, name, frame.id, op)
 	}
 	if isNotificationOp(op) {
 		return s.reject(ctx, frame.id, http.StatusForbidden, errPublicNotification.Error())
@@ -193,28 +220,33 @@ func (s *session) hostWrite(ctx context.Context, id, room string, op StoreOp) (W
 }
 
 func (s *session) acceptWrite(ctx context.Context, name, ref string, op StoreOp, document *Document) error {
-	raw, err := s.server.encodeOp(name, op)
+	reply, err := s.queueWrite(name, ref, op, document)
 	if err != nil {
 		return s.feedError(ctx, ref, err)
 	}
+	return reply.wait(ctx)
+}
+
+func (s *session) queueWrite(name, ref string, op StoreOp, document *Document) (outgoingFrame, error) {
+	raw, err := s.server.encodeOp(name, op)
+	if err != nil {
+		return outgoingFrame{}, err
+	}
 	server := s.server
 	server.roomMu.Lock()
-	at, err := server.relayFeed(s.rooms[name], raw, s)
+	defer server.roomMu.Unlock()
+	at, err := server.relayFeed(s.rooms[name], []json.RawMessage{raw}, s)
 	if err != nil {
-		server.roomMu.Unlock()
-		return s.roomError(ctx, err, ref)
+		return outgoingFrame{}, err
 	}
-	reply, err := s.queueReply(sessionMessage{Type: replyAck, Ref: ref, Cursor: at, Document: document})
-	server.roomMu.Unlock()
-	if err != nil {
-		return err
-	}
-	return reply.wait(ctx)
+	return s.queueReply(sessionMessage{Type: replyAck, Ref: ref, Cursor: at, Document: document})
 }
 
 func (s *session) feedError(ctx context.Context, ref string, err error) error {
 	var frameErr *frameError
 	switch {
+	case errors.Is(err, errOutputFull):
+		return err
 	case errors.Is(err, errPublicNotification):
 		return s.reject(ctx, ref, http.StatusForbidden, err.Error())
 	case errors.As(err, &frameErr):
