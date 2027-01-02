@@ -18,6 +18,8 @@ const (
 	unauthorized       wireCode = "unauthorized"
 	rateLimited        wireCode = "rate-limited"
 	internalError      wireCode = "internal"
+	forbidden          wireCode = "forbidden"
+	notJoined          wireCode = "not-joined"
 )
 
 const (
@@ -40,20 +42,39 @@ const (
 type replyKind string
 
 const (
-	replyWelcome replyKind = "welcome"
-	replyPong    replyKind = "pong"
-	replyError   replyKind = "error"
+	replyWelcome   replyKind = "welcome"
+	replyPong      replyKind = "pong"
+	replyError     replyKind = "error"
+	replyAck       replyKind = "ack"
+	replyReject    replyKind = "reject"
+	replyFeed      replyKind = "feed"
+	replyDocUpdate replyKind = "doc-update"
+	replyDocSync   replyKind = "doc-sync"
+	replyAwareness replyKind = "awareness"
 )
 
 type sessionMessage struct {
-	Type       replyKind   `json:"type"`
-	Version    int         `json:"version,omitempty"`
-	Session    string      `json:"session,omitempty"`
-	User       *User       `json:"user,omitempty"`
-	ICEServers []ICEServer `json:"iceServers,omitempty"`
-	Code       wireCode    `json:"code,omitempty"`
-	Message    string      `json:"message,omitempty"`
-	Ref        string      `json:"ref,omitempty"`
+	Type       replyKind         `json:"type"`
+	Version    int               `json:"version,omitempty"`
+	Session    string            `json:"session,omitempty"`
+	User       *User             `json:"user,omitempty"`
+	ICEServers []ICEServer       `json:"iceServers,omitempty"`
+	Code       wireCode          `json:"code,omitempty"`
+	Message    string            `json:"message,omitempty"`
+	Ref        string            `json:"ref,omitempty"`
+	Room       string            `json:"room,omitempty"`
+	Cursor     string            `json:"cursor,omitempty"`
+	Reset      bool              `json:"reset,omitempty"`
+	Ops        []json.RawMessage `json:"ops,omitempty"`
+	Document   *Document         `json:"document,omitempty"`
+	Status     int               `json:"status,omitempty"`
+	Errors     *[]JSONObject     `json:"errors,omitempty"`
+	Doc        string            `json:"doc,omitempty"`
+	Step       int               `json:"step,omitempty"`
+	Update     *string           `json:"update,omitempty"`
+	Origin     string            `json:"origin,omitempty"`
+	ClientID   string            `json:"clientId,omitempty"`
+	State      json.RawMessage   `json:"state,omitempty"`
 }
 
 // frameTransport moves one frame at a time. Each method must honor cancellation.
@@ -89,6 +110,8 @@ type session struct {
 	version   int
 	user      *User
 	frames    frameRate
+	rooms     map[string]*room
+	output    sessionOutput
 }
 
 // newSessionMachine defines both permitted transitions. Guards and effects run
@@ -109,21 +132,30 @@ func newSessionMachine() *fsm.FSM {
 }
 
 func (server *Server) serveSession(ctx context.Context, transport frameTransport) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	current := &session{
 		id:        "s-" + rand.Text(),
 		server:    server,
 		transport: transport,
 		machine:   newSessionMachine(),
 		frames:    newFrameRate(server.limits.MaxMessagesPerSecond, time.Now()),
+		rooms:     make(map[string]*room),
+		output:    sessionOutput{queue: make(chan outgoingFrame, outputSlots), cancel: cancel},
 	}
-	if refusal := server.admit(current, cancel); refusal.code != 0 {
+	if refusal := server.admit(current, func() { cancel(nil) }); refusal.code != 0 {
 		return current.closeTransport(ctx, refusal)
 	}
 	defer server.release(current)
 
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		current.writeOutput(ctx)
+	}()
 	status, err := current.run(ctx)
+	cancel(nil)
+	<-writerDone
 	return errors.Join(err, current.finish(ctx, status))
 }
 
@@ -160,7 +192,12 @@ func (s *session) run(ctx context.Context) (sessionClose, error) {
 
 func closeAfterRead(ctx, readCtx context.Context, err error) (sessionClose, error) {
 	switch {
+	case errors.Is(context.Cause(ctx), errOutputFull), errors.Is(context.Cause(ctx), context.DeadlineExceeded) && ctx.Err() != context.DeadlineExceeded:
+		return closeSlowWriter, nil
 	case ctx.Err() != nil:
+		if cause := context.Cause(ctx); !errors.Is(cause, ctx.Err()) {
+			return closeTransport, fmt.Errorf("session transport: %w", cause)
+		}
 		return closeStopped, nil
 	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
 		return closeNoHello, nil
@@ -199,8 +236,19 @@ func (s *session) activeFrame(ctx context.Context, frame clientFrame) error {
 		if err := s.checkSignal(frame); err != nil {
 			return s.sendError(ctx, err.code, frame.id, err.detail)
 		}
-	case frameHello, frameJoin, frameLeave, frameWrite, frameDocUpdate, frameDocSync, frameAwareness:
-		// The handshake runs in receive. Room operations will use this boundary.
+	case frameJoin:
+		return s.join(ctx, frame)
+	case frameLeave:
+		s.leave(frame.text("room"))
+		return s.send(ctx, sessionMessage{Type: replyAck, Ref: frame.id})
+	case frameWrite:
+		return s.write(ctx, frame)
+	case frameDocUpdate, frameDocSync:
+		return s.documentFrame(ctx, frame)
+	case frameAwareness:
+		return s.awareness(ctx, frame)
+	case frameHello:
+		// The handshake runs in receive.
 	}
 	return s.sendError(ctx, internalError, frame.id, "The room handler is unavailable.")
 }
@@ -226,25 +274,16 @@ func (s *session) sendError(ctx context.Context, code wireCode, ref, message str
 	return s.send(ctx, sessionMessage{Type: replyError, Code: code, Ref: ref, Message: message})
 }
 
-func (s *session) send(ctx context.Context, message sessionMessage) error {
-	raw, err := json.Marshal(message)
-	if err != nil {
-		return fmt.Errorf("encode session reply: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, s.server.limits.WriteTimeout)
-	defer cancel()
-	return s.transport.Send(ctx, raw)
-}
-
 func (s *session) finish(ctx context.Context, status sessionClose) error {
 	ctx = context.WithoutCancel(ctx)
 
 	stateErr := s.machine.Event(ctx, string(sessionEnded))
+	rooms := s.leaveAll()
 	transportErr := s.closeTransport(ctx, status)
 	if end := s.server.options.OnSessionEnd; end != nil {
 		ctx, cancel := context.WithTimeout(ctx, s.server.limits.WriteTimeout)
 		defer cancel()
-		if err := end(ctx, SessionInfo{ID: s.id, User: s.user, Rooms: []string{}}); err != nil {
+		if err := end(ctx, SessionInfo{ID: s.id, User: s.user, Rooms: rooms}); err != nil {
 			s.report(fmt.Errorf("session end hook: %w", err))
 		}
 	}

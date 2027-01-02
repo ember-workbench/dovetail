@@ -49,6 +49,13 @@ type clientFrame struct {
 	body     JSONObject
 }
 
+func (frame clientFrame) text(field string) string {
+	var value string
+	// The parser checks each string field before the session uses it.
+	_ = json.Unmarshal(frame.body[field], &value)
+	return value
+}
+
 func parseClientFrame(text []byte, limits Limits) (clientFrame, *frameError) {
 	if len(text) > limits.MaxMessageBytes {
 		return clientFrame{}, &frameError{code: tooLarge, detail: "exceeds the frame size limit"}
@@ -81,7 +88,7 @@ func (c *frameValidator) client(frame *clientFrame) {
 			c.optionalName(body, "since", "")
 		}
 		if frame.kind == frameWrite {
-			c.storeOp(body["op"], room)
+			c.storeOp(body["op"], isUserRoom(room))
 		}
 	case frameDocUpdate, frameDocSync:
 		c.documentFrame(frame)

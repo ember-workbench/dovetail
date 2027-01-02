@@ -15,8 +15,22 @@ mux.Handle("/dovetail/", http.StripPrefix("/dovetail", server))
 
 The host handles process signals. Call `server.Shutdown(ctx)` before the host stops its
 HTTP server so Dovetail can close its own streams first.
-This work item serves HTTP 501 on Dovetail routes until the protocol handlers are available.
+The transport routes serve HTTP 501 until their handlers are available.
 The Dovetail handler serves HTTP 503 after shutdown starts.
+
+## Rooms and documents
+
+Use `Options.Authorize` to check join and write rights. A client must join a room before
+it can write, sync a document, or send awareness. The server checks write rights again
+for each write and document update. A per-user room accepts only its owner.
+
+Return the current room data from `Options.Snapshot`. The server sends it after a join
+with no cursor or an expired cursor. Use `Server.Publish` and `Server.Remove` to send
+host changes to local members. Each operation gives the cursor after the change.
+
+Set `Options.Documents` to store opaque document updates. The server calls the store
+before it relays an update. It loads the updates in store order when a member requests
+a sync. If the server has no document store, document operations return an error.
 
 ## Session limits
 
@@ -25,16 +39,21 @@ frame. Each transport also limits the data in its buffers.
 
 Set `Options.Limits` to change a limit. A zero value selects the default.
 
-| Limit                  | Default                |
-| ---------------------- | ---------------------- |
-| `MaxMessageBytes`      | 1 MiB                  |
-| `MaxNameLength`        | 256 UTF-16 code units  |
-| `MaxDepth`             | 32 nested JSON values  |
-| `MaxConnections`       | 10,000 sessions        |
-| `MaxMessagesPerSecond` | 200 frames per session |
-| `MaxSignalBytes`       | 16,384 bytes           |
-| `HelloTimeout`         | 10 seconds             |
-| `WriteTimeout`         | 10 seconds             |
+| Limit                  | Default                   |
+| ---------------------- | ------------------------- |
+| `MaxMessageBytes`      | 1 MiB                     |
+| `MaxNameLength`        | 256 UTF-16 code units     |
+| `MaxDepth`             | 32 nested JSON values     |
+| `MaxConnections`       | 10,000 sessions           |
+| `MaxMessagesPerSecond` | 200 frames per session    |
+| `MaxSignalBytes`       | 16,384 bytes              |
+| `MaxRooms`             | 100 rooms per session     |
+| `FeedHistory`          | 1,000 operations per room |
+| `FeedHistoryBytes`     | 1 MiB per room            |
+| `RoomIdleTimeout`      | 10 minutes                |
+| `AwarenessTimeout`     | 30 seconds                |
+| `HelloTimeout`         | 10 seconds                |
+| `WriteTimeout`         | 10 seconds                |
 
 ## Run the checks
 
