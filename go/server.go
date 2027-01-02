@@ -32,6 +32,12 @@ func New(options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if options.Documents == nil {
+		options.Documents = &MemoryDocumentStore{}
+	}
+	if options.Notifications == nil {
+		options.Notifications = &MemoryNotificationStore{}
+	}
 	return &Server{
 		options:  options,
 		limits:   limits,

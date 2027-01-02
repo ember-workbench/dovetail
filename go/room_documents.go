@@ -52,6 +52,9 @@ func (s *session) storeDocumentUpdate(ctx context.Context, name, doc, encoded st
 		return s.sendError(ctx, tooLarge, "", "The document update exceeds the frame size limit.")
 	}
 	if err := s.appendDocument(ctx, r, doc, update, raw); err != nil {
+		if errors.Is(err, ErrDocumentTooLarge) {
+			return s.sendError(ctx, tooLarge, "", ErrDocumentTooLarge.Error())
+		}
 		return s.roomError(ctx, fmt.Errorf("append document update: %w", err), "")
 	}
 	return nil
