@@ -44,6 +44,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-4",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-5": {
+      "title": "feat(go): add memory stores and room fan-out",
+      "branch": "go-server-parity/wi-5",
+      "pr": 105,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/105",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-5",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
