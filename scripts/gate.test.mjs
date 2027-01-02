@@ -85,9 +85,10 @@ test('CI installs Python and uv before the gate', () => {
 test('the site step builds what pages.yml builds, so a PR proves the docs site', () => {
   const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).scripts
   const pages = readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8')
+  assert.match(pages, /build: pnpm build:pages/)
   const site = scripts['site:gate']
   for (const command of ['pnpm guide:build', 'pnpm site:build', 'pnpm site:check']) {
-    assert.ok(pages.includes(`run: ${command}`), `pages.yml runs ${command}`)
+    assert.ok(scripts['build:pages'].split(' && ').includes(command), `build:pages runs ${command}`)
     assert.ok(site?.includes(command), `site:gate runs ${command}`)
   }
 })
