@@ -34,6 +34,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-3",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-4": {
+      "title": "feat(go): serve private notifications",
+      "branch": "go-server-parity/wi-4",
+      "pr": 104,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/104",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-4",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
