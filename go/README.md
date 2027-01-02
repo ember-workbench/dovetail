@@ -15,8 +15,20 @@ mux.Handle("/dovetail/", http.StripPrefix("/dovetail", server))
 
 The host handles process signals. Call `server.Shutdown(ctx)` before the host stops its
 HTTP server so Dovetail can close its own streams first.
-The transport routes serve HTTP 501 until their handlers are available.
+The WebSocket route is `GET /dovetail/ws`. The SSE and Socket.IO routes serve HTTP 501.
 The Dovetail handler serves HTTP 503 after shutdown starts.
+
+## WebSocket sessions
+
+The WebSocket route uses Coder WebSocket v1.8.15. See
+[ADR-0044](../docs/adr/0044-go-websocket-library/index.html).
+Use the existing Dovetail WebSocket transport with the mounted URL.
+The host can supply `Options.WebSocketOrigins` to allow additional browser origins.
+Each pattern matches an origin host. A pattern with a scheme matches the scheme and host.
+
+The server checks the message size before it passes a text frame to the session.
+It sends a WebSocket ping at each `PingInterval`. It closes a connection that does not answer
+within that interval. The Dovetail protocol also supports its own JSON ping and pong.
 
 ## Rooms and documents
 
@@ -87,6 +99,7 @@ Set `Options.Limits` to change a limit. A zero value selects the default.
 | `AwarenessTimeout`     | 30 seconds                |
 | `HelloTimeout`         | 10 seconds                |
 | `WriteTimeout`         | 10 seconds                |
+| `PingInterval`         | 30 seconds                |
 
 ## Run the checks
 

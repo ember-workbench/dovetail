@@ -18,6 +18,7 @@ type Limits struct {
 	FeedHistoryBytes     int
 	RoomIdleTimeout      time.Duration
 	AwarenessTimeout     time.Duration
+	PingInterval         time.Duration
 	HelloTimeout         time.Duration
 	WriteTimeout         time.Duration
 }
@@ -34,6 +35,7 @@ var defaultLimits = Limits{
 	FeedHistoryBytes:     1024 * 1024,
 	RoomIdleTimeout:      10 * time.Minute,
 	AwarenessTimeout:     30 * time.Second,
+	PingInterval:         30 * time.Second,
 	HelloTimeout:         10 * time.Second,
 	WriteTimeout:         10 * time.Second,
 }
@@ -69,6 +71,7 @@ func (limits Limits) withDefaults() (Limits, error) {
 		{&limits.WriteTimeout, defaultLimits.WriteTimeout},
 		{&limits.RoomIdleTimeout, defaultLimits.RoomIdleTimeout},
 		{&limits.AwarenessTimeout, defaultLimits.AwarenessTimeout},
+		{&limits.PingInterval, defaultLimits.PingInterval},
 	}
 	for _, field := range durations {
 		if *field.value < 0 {

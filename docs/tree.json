@@ -54,6 +54,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-5",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-6": {
+      "title": "feat(go): serve WebSocket sessions",
+      "branch": "go-server-parity/wi-6",
+      "pr": 106,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/106",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-6",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }

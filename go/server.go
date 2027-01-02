@@ -4,6 +4,7 @@ package dovetail
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -40,6 +41,7 @@ func New(options Options) (*Server, error) {
 	if options.Notifications == nil {
 		options.Notifications = &MemoryNotificationStore{}
 	}
+	options.WebSocketOrigins = slices.Clone(options.WebSocketOrigins)
 	server := &Server{
 		options:  options,
 		limits:   limits,
@@ -60,6 +62,10 @@ func (server *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == "/ws" {
+		server.serveWebSocket(w, r)
+		return
+	}
 	if server.serveNotifications(w, r) {
 		return
 	}
