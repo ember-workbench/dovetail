@@ -81,4 +81,4 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pipx install lizard==1.26.2
-      - run: npx -y @skillsaw/cli@0.26.0 quality gate
+      - run: npx -y @skillsaw/cli@0.34.0 quality gate

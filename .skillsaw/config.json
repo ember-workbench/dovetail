@@ -1,4 +1,14 @@
 {
+  "livery": {
+    "name": "Dovetail"
+  },
+  "tests": {
+    "run": "pnpm exec vitest run --reporter=junit --outputFile=.skillsaw/test-report.xml",
+    "report": ".skillsaw/test-report.xml"
+  },
+  "polish": {
+    "report": "repo"
+  },
   "quality": {
     "gate": {
       "min": 95,

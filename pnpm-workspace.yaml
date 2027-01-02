@@ -7,12 +7,12 @@ allowBuilds:
   core-js: false
   esbuild: true
 
-# Switchyard 0.8.0 was less than one day old at the move to it. Remove these lines when the
-# install accepts it without them.
+# Remove each exception when pnpm accepts that version without it.
 minimumReleaseAgeExclude:
   - '@switchyard-ts/core@0.8.0'
   - '@switchyard-ts/ember@0.8.0'
   - '@switchyard-ts/graph@0.8.0'
+  - '@skillsaw/cli@0.34.0'
 
 # The ember-source pin for an Ember version run goes directly under `overrides:`. Keep
 # `overrides:` a top-level key with nothing on its line.
