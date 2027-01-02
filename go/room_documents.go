@@ -80,6 +80,7 @@ func (s *session) appendDocument(ctx context.Context, r *room, doc string, updat
 	}
 	s.server.roomMu.Lock()
 	r.relay(raw, s)
+	s.server.queueBus(BusDocUpdate, raw)
 	s.server.roomMu.Unlock()
 	return nil
 }
@@ -121,7 +122,7 @@ func (s *session) awareness(ctx context.Context, frame clientFrame) error {
 	}
 	if isNull(frame.body["state"]) {
 		s.server.roomMu.Lock()
-		r.clearAwareness(s)
+		s.server.clearAwareness(r, s)
 		s.server.roomMu.Unlock()
 		return nil
 	}
@@ -188,14 +189,15 @@ func (s *session) setAwareness(r *room, raw []byte) {
 		server.roomMu.Lock()
 		defer server.roomMu.Unlock()
 		if r.awareness[s] == entry {
-			r.clearAwareness(s)
+			s.server.clearAwareness(r, s)
 		}
 	})
 	r.awareness[s] = entry
 	r.relay(raw, s)
+	server.queueBus(BusAwareness, raw)
 }
 
-func (r *room) clearAwareness(s *session) {
+func (server *Server) clearAwareness(r *room, s *session) {
 	entry := r.awareness[s]
 	if entry == nil {
 		return
@@ -205,4 +207,5 @@ func (r *room) clearAwareness(s *session) {
 	// Each field is a string or JSON null, so this message can always encode.
 	raw, _ := json.Marshal(sessionMessage{Type: replyAwareness, Room: r.name, ClientID: s.id, State: json.RawMessage("null")})
 	r.relay(raw, s)
+	server.queueBus(BusAwareness, raw)
 }

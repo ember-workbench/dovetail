@@ -84,7 +84,7 @@ func (server *Server) encodeOp(room string, op StoreOp) (json.RawMessage, error)
 		return nil, check.err
 	}
 	// Use the longest cursor when checking the frame size.
-	feed, err := json.Marshal(feedMessage(room, cursor(^uint64(0)), []json.RawMessage{raw}))
+	feed, err := json.Marshal(feedMessage(room, server.longestCursor(), []json.RawMessage{raw}))
 	if err != nil {
 		return nil, err
 	}
@@ -167,16 +167,19 @@ func (server *Server) publishFeed(name string, ops []json.RawMessage) (string, e
 	if server.stopped.Load() {
 		return "", errStopped
 	}
-	return server.relayFeed(server.room(name), ops, nil)
+	return server.deliverFeed(server.room(name), ops, nil, true)
 }
 
-func (server *Server) relayFeed(r *room, ops []json.RawMessage, except *session) (string, error) {
+func (server *Server) deliverFeed(r *room, ops []json.RawMessage, except *session, publish bool) (string, error) {
 	at := server.appendFeed(r, ops)
 	raw, err := json.Marshal(feedMessage(r.name, at, ops))
 	if err != nil {
 		return "", err
 	}
 	r.relay(raw, except)
+	if publish {
+		server.queueBus(BusFeed, raw)
+	}
 	return at, nil
 }
 
@@ -235,7 +238,7 @@ func (s *session) queueWrite(name, ref string, op StoreOp, document *Document) (
 	server := s.server
 	server.roomMu.Lock()
 	defer server.roomMu.Unlock()
-	at, err := server.relayFeed(s.rooms[name], []json.RawMessage{raw}, s)
+	at, err := server.deliverFeed(s.rooms[name], []json.RawMessage{raw}, s, true)
 	if err != nil {
 		return outgoingFrame{}, err
 	}

@@ -15,14 +15,16 @@ type Server struct {
 	limits  Limits
 	stopped atomic.Bool
 
-	mu       sync.Mutex
-	sessions map[*session]context.CancelFunc
-	drained  chan struct{}
+	mu        sync.Mutex
+	sessions  map[*session]context.CancelFunc
+	drained   chan struct{}
+	busActive bool
 
 	roomMu       sync.Mutex
 	rooms        map[string]*room
 	lastSequence uint64
 
+	bus               *serverBus
 	notificationLocks [64]sync.Mutex
 }
 
@@ -38,13 +40,17 @@ func New(options Options) (*Server, error) {
 	if options.Notifications == nil {
 		options.Notifications = &MemoryNotificationStore{}
 	}
-	return &Server{
+	server := &Server{
 		options:  options,
 		limits:   limits,
 		rooms:    make(map[string]*room),
 		sessions: make(map[*session]context.CancelFunc),
 		drained:  make(chan struct{}),
-	}, nil
+	}
+	if err := server.startBus(); err != nil {
+		return nil, err
+	}
+	return server, nil
 }
 
 // ServeHTTP handles requests after the host removes the mount prefix.
@@ -76,9 +82,10 @@ func (server *Server) Shutdown(ctx context.Context) error {
 		for _, cancel := range server.sessions {
 			cancel()
 		}
-		if len(server.sessions) == 0 {
-			close(server.drained)
+		if server.bus != nil {
+			server.bus.cancel()
 		}
+		server.drainIfStopped()
 	}
 	server.mu.Unlock()
 
@@ -112,7 +119,11 @@ func (server *Server) release(current *session) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	delete(server.sessions, current)
-	if server.stopped.Load() && len(server.sessions) == 0 {
+	server.drainIfStopped()
+}
+
+func (server *Server) drainIfStopped() {
+	if server.stopped.Load() && len(server.sessions) == 0 && !server.busActive {
 		close(server.drained)
 	}
 }

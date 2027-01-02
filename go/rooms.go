@@ -38,15 +38,17 @@ func (held *pendingRoomFrames) add(raw []byte, member *session) {
 
 // The server's room mutex protects membership, history, awareness and frame order.
 type room struct {
-	name      string
-	members   map[*session]*pendingRoomFrames
-	awareness map[*session]*awarenessEntry
-	history   []feedEntry
-	sequence  uint64
-	floor     uint64
-	bytes     int
-	idle      *time.Timer
-	docMu     sync.Mutex
+	name            string
+	tag             string
+	members         map[*session]*pendingRoomFrames
+	awareness       map[*session]*awarenessEntry
+	remoteAwareness map[string]*time.Timer
+	history         []feedEntry
+	sequence        uint64
+	floor           uint64
+	bytes           int
+	idle            *time.Timer
+	docMu           sync.Mutex
 }
 
 func (server *Server) room(name string) *room {
@@ -55,8 +57,10 @@ func (server *Server) room(name string) *room {
 	}
 	current := &room{
 		name: name, members: make(map[*session]*pendingRoomFrames),
-		awareness: make(map[*session]*awarenessEntry),
+		awareness:       make(map[*session]*awarenessEntry),
+		remoteAwareness: make(map[string]*time.Timer),
 	}
+	server.beginRoomHistory(current)
 	server.rooms[name] = current
 	return current
 }
@@ -65,24 +69,55 @@ func cursor(sequence uint64) string {
 	return "c" + strconv.FormatUint(sequence, 10)
 }
 
+func (server *Server) longestCursor() string {
+	at := cursor(^uint64(0))
+	if server.bus != nil {
+		at += "." + server.bus.source + strconv.FormatUint(^uint64(0), 36)
+	}
+	return at
+}
+
+func (server *Server) nextSequence() uint64 {
+	server.lastSequence = max(uint64(time.Now().UnixMicro()), server.lastSequence+1)
+	return server.lastSequence
+}
+
+func (server *Server) beginRoomHistory(r *room) {
+	r.sequence = server.nextSequence()
+	r.floor = r.sequence
+	if server.bus != nil {
+		r.tag = "." + server.bus.source + strconv.FormatUint(r.sequence, 36)
+	}
+}
+
+func (r *room) cursorAt(sequence uint64) string {
+	return cursor(sequence) + r.tag
+}
+
 func (r *room) replay(since string) ([]feedEntry, bool) {
-	if !strings.HasPrefix(since, "c") {
+	raw, found := strings.CutSuffix(since, r.tag)
+	if !found || !strings.HasPrefix(raw, "c") {
 		return nil, false
 	}
-	sequence, err := strconv.ParseUint(since[1:], 10, 64)
+	sequence, err := strconv.ParseUint(raw[1:], 10, 64)
 	if err != nil || sequence > r.sequence || sequence < r.floor {
 		return nil, false
 	}
+	if sequence == r.floor {
+		return slices.Clone(r.history), true
+	}
 	start := sort.Search(len(r.history), func(index int) bool {
-		return r.history[index].sequence > sequence
+		return r.history[index].sequence >= sequence
 	})
-	return slices.Clone(r.history[start:]), true
+	if start == len(r.history) || r.history[start].sequence != sequence {
+		return nil, false
+	}
+	return slices.Clone(r.history[start+1:]), true
 }
 
 func (server *Server) appendFeed(r *room, ops []json.RawMessage) string {
 	for _, op := range ops {
-		server.lastSequence = max(uint64(time.Now().UnixMicro()), server.lastSequence+1)
-		r.sequence = server.lastSequence
+		r.sequence = server.nextSequence()
 		r.history = append(r.history, feedEntry{sequence: r.sequence, op: op})
 		r.bytes += len(op)
 	}
@@ -94,7 +129,7 @@ func (server *Server) appendFeed(r *room, ops []json.RawMessage) string {
 		r.history = r.history[1:]
 	}
 	server.expireIdle(r)
-	return cursor(r.sequence)
+	return r.cursorAt(r.sequence)
 }
 
 func (server *Server) expireIdle(r *room) {
@@ -106,7 +141,7 @@ func (server *Server) expireIdle(r *room) {
 		return
 	}
 	if len(r.history) == 0 || server.stopped.Load() {
-		delete(server.rooms, r.name)
+		server.forgetRoom(r)
 		return
 	}
 	var timer *time.Timer
@@ -114,10 +149,18 @@ func (server *Server) expireIdle(r *room) {
 		server.roomMu.Lock()
 		defer server.roomMu.Unlock()
 		if r.idle == timer && server.rooms[r.name] == r {
-			delete(server.rooms, r.name)
+			server.forgetRoom(r)
 		}
 	})
 	r.idle = timer
+}
+
+func (server *Server) forgetRoom(r *room) {
+	for id, timer := range r.remoteAwareness {
+		timer.Stop()
+		delete(r.remoteAwareness, id)
+	}
+	delete(server.rooms, r.name)
 }
 
 func (r *room) relay(raw []byte, except *session) {
@@ -181,13 +224,16 @@ func (s *session) join(ctx context.Context, frame clientFrame) error {
 	}
 
 	r, ack, replay := s.startJoin(name, frame)
+	if r == nil {
+		return errBusGap
+	}
 	if err := s.send(ctx, ack); err != nil {
 		return err
 	}
 	if frame.text("since") == "" || ack.Reset {
 		err = s.sendSnapshot(ctx, r, ack.Cursor)
 	} else {
-		err = s.sendReplay(ctx, r, replay)
+		err = s.sendReplay(ctx, r.name, ack.Cursor, replay)
 	}
 	if err != nil {
 		return err
@@ -199,13 +245,16 @@ func (s *session) startJoin(name string, frame clientFrame) (*room, sessionMessa
 	server := s.server
 	server.roomMu.Lock()
 	defer server.roomMu.Unlock()
+	if server.bus != nil && !server.bus.available {
+		return nil, sessionMessage{}, nil
+	}
 	r := server.room(name)
 	s.rooms[name] = r
 	r.members[s] = &pendingRoomFrames{}
 	server.expireIdle(r)
 	since := frame.text("since")
 	replay, available := r.replay(since)
-	ack := sessionMessage{Type: replyAck, Ref: frame.id, Cursor: cursor(r.sequence), Reset: since != "" && !available}
+	ack := sessionMessage{Type: replyAck, Ref: frame.id, Cursor: r.cursorAt(r.sequence), Reset: since != "" && !available}
 	return r, ack, replay
 }
 
@@ -244,9 +293,13 @@ func (s *session) sendSnapshot(ctx context.Context, r *room, at string) error {
 	return nil
 }
 
-func (s *session) sendReplay(ctx context.Context, r *room, entries []feedEntry) error {
+func (s *session) sendReplay(ctx context.Context, name, at string, entries []feedEntry) error {
+	var tag string
+	if offset := strings.IndexByte(at, '.'); offset >= 0 {
+		tag = at[offset:]
+	}
 	for _, entry := range entries {
-		if err := s.send(ctx, feedMessage(r.name, cursor(entry.sequence), []json.RawMessage{entry.op})); err != nil {
+		if err := s.send(ctx, feedMessage(name, cursor(entry.sequence)+tag, []json.RawMessage{entry.op})); err != nil {
 			return err
 		}
 	}
@@ -261,7 +314,7 @@ func (s *session) leave(name string) {
 	if r == nil {
 		return
 	}
-	r.clearAwareness(s)
+	server.clearAwareness(r, s)
 	delete(r.members, s)
 	delete(s.rooms, name)
 	server.expireIdle(r)
