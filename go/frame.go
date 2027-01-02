@@ -50,9 +50,13 @@ type clientFrame struct {
 }
 
 func (frame clientFrame) text(field string) string {
+	return jsonText(frame.body[field])
+}
+
+func jsonText(raw json.RawMessage) string {
 	var value string
-	// The parser checks each string field before the session uses it.
-	_ = json.Unmarshal(frame.body[field], &value)
+	// A missing field or a value of another type gives an empty string.
+	_ = json.Unmarshal(raw, &value)
 	return value
 }
 

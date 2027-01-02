@@ -22,6 +22,8 @@ type Server struct {
 	roomMu       sync.Mutex
 	rooms        map[string]*room
 	lastSequence uint64
+
+	notificationLocks [64]sync.Mutex
 }
 
 // New constructs a server for the host to mount and checks its session limits.
@@ -40,12 +42,15 @@ func New(options Options) (*Server, error) {
 }
 
 // ServeHTTP handles requests after the host removes the mount prefix.
-func (s *Server) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.stopped.Load() {
 		http.Error(w, "Dovetail server is shut down", http.StatusServiceUnavailable)
 		return
 	}
 
+	if s.serveNotifications(w, r) {
+		return
+	}
 	http.Error(w, "Dovetail routes are pending", http.StatusNotImplemented)
 }
 
@@ -103,5 +108,11 @@ func (s *Server) release(current *session) {
 	delete(s.sessions, current)
 	if s.stopped.Load() && len(s.sessions) == 0 {
 		close(s.drained)
+	}
+}
+
+func (s *Server) report(err error) {
+	if report := s.options.OnError; report != nil {
+		report(err)
 	}
 }
