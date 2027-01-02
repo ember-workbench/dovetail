@@ -7,7 +7,8 @@ import (
 
 // Bus carries events between Dovetail servers. Delivery is ordered for each
 // publisher while the subscription is healthy. Subscribe returns an active subscription.
-// Its context stays active until the server stops. Publish and Next must honor cancellation.
+// Each completed Publish precedes a Publish that starts later, also across publishers.
+// The Subscribe context stays active until the server stops. Publish and Next honor cancellation.
 type Bus interface {
 	Publish(ctx context.Context, message BusMessage) error
 	Subscribe(ctx context.Context) (Subscription, error)

@@ -112,6 +112,7 @@ func (server *Server) receiveBus(ctx context.Context, sub Subscription) {
 			return
 		}
 		server.invalidateBusRooms()
+		server.invalidateSSEStreams()
 		server.report(fmt.Errorf("receive bus events: %w", err))
 		sub = server.reconnectBus(ctx)
 		if sub == nil {
@@ -141,7 +142,7 @@ func (server *Server) readBus(ctx context.Context, sub Subscription) error {
 		if err != nil {
 			return err
 		}
-		if message.Source == server.bus.source {
+		if message.Source == server.bus.source && message.Kind != BusFrame {
 			continue
 		}
 		if err := server.applyBus(message); err != nil {

@@ -25,6 +25,8 @@ type Server struct {
 	rooms        map[string]*room
 	lastSequence uint64
 
+	sseMu             sync.Mutex
+	sseStreams        map[string]*sseTransport
 	bus               *serverBus
 	notificationLocks [64]sync.Mutex
 }
@@ -43,11 +45,12 @@ func New(options Options) (*Server, error) {
 	}
 	options.WebSocketOrigins = slices.Clone(options.WebSocketOrigins)
 	server := &Server{
-		options:  options,
-		limits:   limits,
-		rooms:    make(map[string]*room),
-		sessions: make(map[*session]context.CancelFunc),
-		drained:  make(chan struct{}),
+		options:    options,
+		limits:     limits,
+		rooms:      make(map[string]*room),
+		sseStreams: make(map[string]*sseTransport),
+		sessions:   make(map[*session]context.CancelFunc),
+		drained:    make(chan struct{}),
 	}
 	if err := server.startBus(); err != nil {
 		return nil, err
@@ -64,6 +67,10 @@ func (server *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == "/ws" {
 		server.serveWebSocket(w, r)
+		return
+	}
+	if r.URL.Path == "/sse" {
+		server.serveSSE(w, r)
 		return
 	}
 	if server.serveNotifications(w, r) {
