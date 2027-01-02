@@ -62,7 +62,8 @@ The methods:
 - `presence(owner, room)`: a `LivePresence` until `owner` is destroyed. All owners of a room
   share one presence room.
 - `doc(owner, room, engine, { doc })`: a `LiveDoc`, a CRDT document that a `DocSession` syncs
-  until `owner` is destroyed. The default document name is `body`.
+  until `owner` is destroyed. The default document name is `body`. Its tracked `synced` and
+  `refusal` show if the server has each local update, and why not.
 
 For a room with a document, call `doc()` before `presence()`. Then the presence uses the
 awareness of the document, and the room has one awareness.

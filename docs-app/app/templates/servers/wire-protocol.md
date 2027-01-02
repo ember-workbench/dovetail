@@ -91,6 +91,10 @@ connection with the code 1007.
 `rate-limited` and `internal`. A `write`, `doc-update`, `doc-sync` or `awareness` message for a room
 that the client did not join gets `not-joined`.
 
+An `error` with a `room` and a `doc` is the refusal of a `doc-update` or a `doc-sync` of that
+document. An `error` with a `room` and no `doc` says that the server removed the session from the
+room, because the user has no `join` right now (ADR 0045).
+
 ## Documents
 
 A room can have CRDT documents, each with a name (`doc`). The server relays the bytes and does not

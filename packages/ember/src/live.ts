@@ -1,7 +1,13 @@
 // Tracked wrappers of the core objects of a room. The core has no framework code (ADR 0011), so
 // these copy each change of its state into a tracked field.
 import { tracked } from '@glimmer/tracking'
-import type { DocSession, PresencePointer, PresenceRoom, PresenceState } from '@dovetail-ts/core'
+import type {
+  DocSession,
+  PresencePointer,
+  PresenceRoom,
+  PresenceState,
+  ProtocolError,
+} from '@dovetail-ts/core'
 import type { DocHandle, JsonObject } from '@dovetail-ts/crdt'
 
 /**
@@ -57,9 +63,11 @@ export class LivePresence implements PresenceSource {
   }
 }
 
-/** A CRDT document of a room, synced by a `DocSession`, with a tracked `synced`. */
+/** A CRDT document of a room, synced by a `DocSession`, with a tracked `synced` and `refusal`. */
 export class LiveDoc {
   @tracked synced = false
+  /** Why the server does not have each local update (`DocSession.refusal`), or undefined. */
+  @tracked refusal: ProtocolError | undefined
   /**
    * True when the session started: the stored updates are in the document. A local update
    * before the start is not lost: it waits in the storage, and the session sends it.
@@ -84,6 +92,7 @@ export class LiveDoc {
     if (this.#destroyed) return
     this.session = session
     session.onSyncChange(synced => (this.synced = synced))
+    session.onRefusalChange(refusal => (this.refusal = refusal))
     await session.start()
     this.started = true
   }

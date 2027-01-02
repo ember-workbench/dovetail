@@ -216,6 +216,8 @@ interface RoomEntry {
   waiters: { resolve(): void; reject(error: Error): void }[]
   /** The failed joins of a held room since its last ack, for the backoff of the next join. */
   failures: number
+  /** The refusal of the server since the last join ack, or undefined. */
+  refusal: ProtocolError | undefined
   /** Cancels the timer of the next join of a held room, or undefined. */
   cancelRetry: (() => void) | undefined
 }
@@ -260,6 +262,7 @@ export class Connection implements ConnectionHost {
   #feeds = new Map<string, Set<(message: FeedMessage) => void>>()
   #joins = new Map<string, Set<() => void>>()
   #resets = new Map<string, Set<() => void>>()
+  #refusals = new Map<string, Set<(error: ProtocolError) => void>>()
   #holds = new Map<string, number>()
   #holderListeners = new Set<(room: string) => void>()
   #states = new Set<(state: ConnectionState) => void>()
@@ -358,6 +361,7 @@ export class Connection implements ConnectionHost {
         joining: undefined,
         waiters: [],
         failures: 0,
+        refusal: undefined,
         cancelRetry: undefined,
       }
       this.#rooms.set(room, entry)
@@ -440,6 +444,26 @@ export class Connection implements ConnectionHost {
     const set = this.#resets.get(room) ?? new Set()
     set.add(listener)
     this.#resets.set(room, set)
+    return () => set.delete(listener)
+  }
+
+  /**
+   * Calls `listener` when the server refuses the join of `room`, and when it removes this client
+   * from `room` later (ADR 0045). When the server refused the room before, it also calls it once,
+   * in a microtask. The next join is at the next `join()` or reconnect. After a removal with
+   * another code than `forbidden`, a held room joins again after the backoff. Returns a function
+   * that stops it.
+   */
+  onRefusal(room: string, listener: (error: ProtocolError) => void): () => void {
+    const set = this.#refusals.get(room) ?? new Set()
+    set.add(listener)
+    this.#refusals.set(room, set)
+    if (this.#rooms.get(room)?.refusal) {
+      queueMicrotask(() => {
+        const refusal = this.#rooms.get(room)?.refusal
+        if (set.has(listener) && refusal) this.#call(listener, refusal)
+      })
+    }
     return () => set.delete(listener)
   }
 
@@ -715,10 +739,26 @@ export class Connection implements ConnectionHost {
               errors: [{ status: String(status), code: message.code, detail: message.message }],
             }),
       )
+    } else if (message.room !== undefined && message.doc === undefined) {
+      this.#removed(message.room, new ProtocolError(message.code, message.message))
     } else if (message.code === 'unauthorized') {
       // The token expired: close, so the reconnect asks the host for a new token.
       this.#transport?.close(4001, 'unauthorized')
     }
+  }
+
+  /** The server removed this client from a room (ADR 0045). */
+  #removed(room: string, error: ProtocolError): void {
+    const entry = this.#rooms.get(room)
+    if (!entry?.joined) return
+    entry.joined = false
+    this.#refuse(room, entry, error)
+    if (error.code !== 'forbidden') this.#retryJoin(room, entry)
+  }
+
+  #refuse(room: string, entry: RoomEntry, error: ProtocolError): void {
+    entry.refusal = error
+    this.#callAll(this.#refusals.get(room), error)
   }
 
   #settle(ref: string, run: (pending: Pending) => void): void {
@@ -763,11 +803,13 @@ export class Connection implements ConnectionHost {
     if (answer.type === 'reject') {
       const error = new ProtocolError('forbidden', answer.errors[0]?.detail ?? 'join refused')
       for (const waiter of entry.waiters.splice(0)) waiter.reject(error)
+      this.#refuse(room, entry, error)
       return
     }
     const reset = answer.type === 'ack' && answer.reset === true
     if (answer.type === 'ack') this.#joinCursor(entry, since, answer.cursor, reset)
     entry.joined = true
+    entry.refusal = undefined
     entry.failures = 0
     if (reset) this.#callAll(this.#resets.get(room), undefined)
     for (const waiter of entry.waiters.splice(0)) waiter.resolve()

@@ -228,8 +228,12 @@ module Dovetail
       end
     end
 
+    # An error names its request, or the document of a message that has no id (ADR 0045).
     def error(message, code, text)
-      { "type" => "error", "code" => code, "message" => text }.tap { |e| e["ref"] = message["id"] if message.key?("id") }
+      { "type" => "error", "code" => code, "message" => text }.tap do |e|
+        e["ref"] = message["id"] if message.key?("id")
+        e.merge!(message.slice("room", "doc")) if %w[doc-update doc-sync].include?(message["type"])
+      end
     end
 
     def change(user_id, id, changes)

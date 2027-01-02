@@ -27,10 +27,12 @@ import type {
   StoreOp,
   WriteMessage,
 } from '@dovetail-ts/protocol'
+import { AccessChecks } from './access'
 import type { ServerBus } from './bus'
 import { hasNotification, isNotification, newNotification, setTimes } from './notification-tools'
 import { DEFAULT_SERVER_LIMITS, SYSTEM_CLOCK } from './options'
 import type {
+  AccessTarget,
   DovetailServerOptions,
   NotifyPayload,
   RoomAction,
@@ -50,6 +52,7 @@ import { MemoryDocPersistence, MemoryNotificationStore, TooLargeError } from './
 import type { DocPersistence, NotificationChanges, NotificationStore } from './stores'
 
 export type {
+  AccessTarget,
   DovetailServerOptions,
   NotifyPayload,
   RoomAction,
@@ -68,7 +71,13 @@ export type {
 /** The origin of the doc updates that the server makes (`writeDoc`, `changeDoc`). */
 export const SERVER_ORIGIN = 'server'
 
-const refId = (message: ClientMessage) => ('id' in message ? { ref: message.id } : {})
+/** What an error names: the request, or the document of a message that has no id. */
+function subject(message: ClientMessage): { ref?: string; room?: string; doc?: string } {
+  if (message.type === 'doc-update' || message.type === 'doc-sync')
+    return { room: message.room, doc: message.doc }
+  // An awareness message gets no `room`: that is the error of a removal from the room.
+  return 'id' in message && message.id !== undefined ? { ref: message.id } : {}
+}
 
 const isObject = (value: JsonValue | undefined): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -93,6 +102,7 @@ export class DovetailServer<U extends User = User> {
   readonly #docs: DocPersistence
   readonly #clock: ServerClock
   readonly #rooms: Rooms<U>
+  readonly #access: AccessChecks<U>
   readonly #sessions = new Set<Session<U>>()
   /** The id of this server on the bus. */
   readonly id = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
@@ -113,8 +123,12 @@ export class DovetailServer<U extends User = User> {
       awarenessTimeout: options.awarenessTimeout ?? 30_000,
       signals: Boolean(options.signals),
       bus: options.bus,
+      reauthorize: target => void this.#access.run(target),
       report: error => this.#report(error),
     })
+    this.#access = new AccessChecks<U>(this.#sessions, this.#rooms, this.#rules, error =>
+      this.#report(error),
+    )
   }
 
   /** The bus of the server, or undefined. The SSE routes send their frames on it (ADR 0028). */
@@ -163,7 +177,7 @@ export class DovetailServer<U extends User = User> {
           return transport.close(1013, 'rate limited')
         session.send({
           type: 'error',
-          ...refId(message),
+          ...subject(message),
           code: 'rate-limited',
           message: 'Slow down.',
         })
@@ -371,13 +385,50 @@ export class DovetailServer<U extends User = User> {
     return this.#rules.allows(user, room, action)
   }
 
+  /**
+   * Asks again for the `join` right of the sessions in a room, of a user, or of a user in a room.
+   * Call it after the change of the rights is stored. The server removes each session with no
+   * right from the room and sends an `error` with the `room`, so the session gets nothing more of
+   * it (ADR 0045). When the hook throws, the server removes the session too, and its client joins
+   * again later. With a bus, the other servers do the same check of their sessions.
+   *
+   * Gives the number of sessions that this server removed, one for each room. Rejects when the bus
+   * fails: then the other servers did not get the check.
+   */
+  async reauthorize(target: AccessTarget): Promise<number> {
+    const { room, user } = target
+    if (room === undefined && user === undefined)
+      throw new Error('dovetail: reauthorize needs a room or a user')
+    const removed = this.#access.run(target)
+    try {
+      await this.#sendReauthorize(target)
+    } finally {
+      await removed
+    }
+    return removed
+  }
+
+  async #sendReauthorize({ room, user }: AccessTarget): Promise<void> {
+    await this.bus?.publish({
+      type: 'reauthorize',
+      server: this.id,
+      ...(room === undefined ? {} : { room }),
+      ...(user === undefined ? {} : { user }),
+    })
+  }
+
   #fail(session: Session<U>, message: ClientMessage, error: unknown): void {
     if (error instanceof Refusal) {
-      session.send({ type: 'error', ...refId(message), code: error.code, message: error.message })
+      session.send({ type: 'error', ...subject(message), code: error.code, message: error.message })
       return
     }
     this.#report(error)
-    session.send({ type: 'error', ...refId(message), code: 'internal', message: 'Internal error.' })
+    session.send({
+      type: 'error',
+      ...subject(message),
+      code: 'internal',
+      message: 'Internal error.',
+    })
   }
 
   async #handle(session: Session<U>, message: ClientMessage): Promise<void> {
@@ -508,7 +559,12 @@ export class DovetailServer<U extends User = User> {
   }
 
   async #join(session: Session<U>, { id, room: name, since }: JoinMessage) {
-    await this.#checkJoin(session, name)
+    // The hook can give the right that the host took away during it, so a new check asks again.
+    let checks: number
+    do {
+      checks = this.#access.started
+      await this.#checkJoin(session, name)
+    } while (checks !== this.#access.started)
     if (session.closed) return
     const room = this.#rooms.join(session, name)
     const reset = since !== undefined && !room.canReplay(since)
@@ -586,6 +642,8 @@ export class DovetailServer<U extends User = User> {
 
   async #sync(session: Session<U>, room: string, doc: string) {
     let updates = await this.#docs.load(room, doc)
+    // The server can remove the session from the room during the load.
+    if (session.closed || !session.rooms.has(room)) return
     if (updates.length === 0) updates = ['']
     else if (updates.length > 1 && this.#options.mergeUpdates) {
       try {

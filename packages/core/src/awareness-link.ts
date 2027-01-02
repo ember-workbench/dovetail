@@ -22,7 +22,8 @@ export interface AwarenessLinkOptions {
  * - When a client that it does not know sends a state, it sends the local state again, so the
  *   new client gets it.
  * - It sends the local state again before the awareness timeout of the server.
- * - When the connection drops, it removes the remote states. The clients send them again.
+ * - When the connection drops, or the server removes this client from the room, it removes the
+ *   remote states. The clients send them again.
  */
 export function linkAwareness(
   connection: Connection,
@@ -54,17 +55,21 @@ export function linkAwareness(
     }
   }
 
+  const drop = () => {
+    live = false
+    clock.clearTimeout(timer)
+    dropRemote()
+  }
+
   const stops = [
     connection.onJoin(room, () => {
       live = true
       send()
     }),
     connection.onStateChange(() => {
-      if (connection.isOpen) return
-      live = false
-      clock.clearTimeout(timer)
-      dropRemote()
+      if (!connection.isOpen) drop()
     }),
+    connection.onRefusal(room, drop),
     awareness.onChange(change => {
       if (change.local) send()
     }),

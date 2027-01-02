@@ -40,7 +40,8 @@ engine. The server reads a document only when your code gives `changeDoc` an eng
 
 A `DocCache` keeps the last snapshot of each document. A `DocSession` with a `cache` applies the
 snapshot before the sync, so the content shows at once, also offline. The session saves a new
-snapshot when it is synced and when it stops.
+snapshot when it is synced, and when the connection or the session stops while it is synced. Thus the
+cache has only content that the server has. The other updates wait in the `DocStorage`.
 
 | Part                | Where the snapshots are                           |
 | ------------------- | ------------------------------------------------- |

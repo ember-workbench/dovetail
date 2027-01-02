@@ -99,6 +99,47 @@ end
 - An exception in a hook goes to `onError`. The client gets an `internal` error with no detail,
   and never the token or the text of the exception.
 
+## When a user loses a right
+
+The server asks `authorize` with `join` only at the join. After that, the session gets each change
+of the room. When your app takes the right away, call `reauthorize` on the Node server:
+
+```ts
+import { auditRoom, commentRoom, lockRoom } from '@dovetail-ts/protocol'
+
+await roles.remove(userId, noteId)
+await server.reauthorize({ user: userId }) // Each room of this user.
+
+await notes.moveToTrash(noteId)
+// Each user in these rooms. A module has a room of its own for the record.
+const note = { type: 'note', id: noteId }
+for (const room of [`note:${noteId}`, commentRoom(note), lockRoom(note), auditRoom(note)])
+  await server.reauthorize({ room })
+```
+
+- The server asks `authorize` again for each session of the target, and removes the sessions with
+  no right. The connection and its other rooms stay. Give `room` and `user` to check one user in
+  one room.
+- Call it after the change is stored. `authorize` must read the rights of now. The `user` is the
+  object that `authenticate` gave at the `hello`, so do not read a role from it. The same rule
+  applies to `isAgent` of [Support chat](support.md).
+- When `authorize` throws, the server removes the session too. The client joins again after a
+  backoff.
+- With a `bus`, each server checks its own sessions. The method gives the number of sessions that
+  this server removed, and it rejects when the bus fails. It does not wait for the other servers:
+  they remove their sessions a short time later.
+- It does not remove the content that the client has already.
+
+On the client, a removal and a refused edit give a signal:
+
+- `liveDoc.refusal` (Ember) and `docSession.refusal` have the error, with a `code`. `synced` is
+  false. Show a message, and do not let the user type more.
+- The session keeps the refused edits on the device, and sends them again after the next join or
+  the next edit. A user that gets the right back does not lose them.
+- An edit that the server refused with `invalid-message` or `too-large` is not kept, and `refusal`
+  stays. Make a new session, for example with a reload, to show the document of the server.
+- `connection.onRefusal(room, listener)` tells you about a room with no document.
+
 ## Write rules
 
 `authorize` decides if a user can write to a room. `handleWrite` decides if the write itself is

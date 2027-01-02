@@ -369,7 +369,7 @@ module Dovetail
       end
 
       def check_error(m)
-        optional_name(m, "ref", "")
+        %w[ref room doc].each { |key| optional_name(m, key, "") }
         fail("code", "is not a known code") unless ERROR_CODES.include?(m["code"])
 
         string(m["message"], "message")

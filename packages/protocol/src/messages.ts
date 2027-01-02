@@ -198,10 +198,16 @@ export interface RejectMessage {
   errors: JsonApiError[]
 }
 
-/** A protocol error. With `ref`, it is the answer to that request. */
+/**
+ * A protocol error. With `ref`, it is the answer to that request. With `room` and `doc`, the server
+ * refused a `doc-update` or a `doc-sync` of that document. With `room` and no `doc`, the server
+ * removed the session from that room (ADR 0045).
+ */
 export interface ErrorMessage {
   type: 'error'
   ref?: string
+  room?: string
+  doc?: string
   code: ErrorCode
   message: string
 }

@@ -438,9 +438,9 @@ RSpec.describe Dovetail::Server do
         session
       end
       send(a, { "type" => "doc-update", "room" => "n", "doc" => "body", "update" => "AAEC" })
-      expect(wires[0].next).to include("type" => "error", "code" => "forbidden")
+      expect(wires[0].next).to include("type" => "error", "code" => "forbidden", "room" => "n", "doc" => "body")
       send(a, { "type" => "doc-sync", "room" => "n", "doc" => "body", "step" => 2, "update" => "AAED" })
-      expect(wires[0].next).to include("type" => "error", "code" => "forbidden")
+      expect(wires[0].next).to include("type" => "error", "code" => "forbidden", "room" => "n", "doc" => "body")
       expect(calls).to include(%w[n write])
       expect(wires[1].frames).to be_empty
       send(b, { "type" => "doc-sync", "room" => "n", "doc" => "body", "step" => 1, "stateVector" => "" })

@@ -44,6 +44,8 @@ const SERVER: ServerMessage[] = [
   },
   { type: 'error', code: 'invalid-message', message: 'type is missing' },
   { type: 'error', ref: 'r1', code: 'forbidden', message: 'not allowed' },
+  { type: 'error', code: 'forbidden', room: 'note:1', message: 'not allowed' },
+  { type: 'error', code: 'forbidden', room: 'note:1', doc: 'body', message: 'not allowed' },
   {
     type: 'feed',
     room: 'note:1',
@@ -109,6 +111,9 @@ describe('parseMessage', () => {
     expect(failure(parseMessage({ type: 'reject', ref: 'r', status: 500, errors: [] })).path).toBe(
       'status',
     )
+    const error = { type: 'error', code: 'forbidden', message: 'No.' }
+    expect(failure(parseMessage({ ...error, room: 1 })).path).toBe('room')
+    expect(failure(parseMessage({ ...error, room: 'a', doc: '' })).path).toBe('doc')
     expect(
       failure(
         parseMessage({

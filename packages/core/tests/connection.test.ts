@@ -402,6 +402,71 @@ describe('Connection rooms', () => {
     expect(connection.state).toBe(ConnectionState.Open)
   })
 
+  it('tells the refusal listeners that the server removed it, and can join again', async () => {
+    const { server, clock, connection } = setup({ onJoin: () => ({ cursor: 'c5' }) })
+    const events: string[] = []
+    connection.onRefusal('note:1', error => events.push(`${error.name} ${error.code}`))
+    connection.onRefusal('note:2', () => events.push('note:2'))
+    connection.connect()
+    connection.retain('note:1')
+    await settle(clock)
+    server.push({ type: 'error', code: 'forbidden', room: 'note:1', message: 'No.' })
+    await settle(clock, 5000)
+    expect(events).toEqual(['ProtocolError forbidden'])
+    // It does not join by itself: the server would refuse it again.
+    expect(server.sent('join')).toHaveLength(1)
+    const again = connection.join('note:1')
+    await settle(clock)
+    await again
+    expect(server.sent('join').map(j => j.since)).toEqual([undefined, 'c5'])
+  })
+
+  it('joins a held room again after the backoff when the server could not check it', async () => {
+    const { server, clock, connection } = setup()
+    connection.connect()
+    connection.retain('note:1')
+    await settle(clock)
+    server.push({ type: 'error', code: 'internal', room: 'note:1', message: 'Internal error.' })
+    await settle(clock)
+    expect(server.sent('join')).toHaveLength(1)
+    await settle(clock, 1000)
+    expect(server.sent('join')).toHaveLength(2)
+  })
+
+  it('stays in the room after an error that names a document, or no room', async () => {
+    const { server, clock, connection } = setup()
+    const refused = vi.fn()
+    connection.onRefusal('note:1', refused)
+    connection.connect()
+    connection.retain('note:1')
+    await settle(clock)
+    server.push({ type: 'error', code: 'forbidden', room: 'note:1', doc: 'body', message: 'No.' })
+    server.push({ type: 'error', code: 'forbidden', message: 'No.' })
+    await settle(clock)
+    await connection.join('note:1')
+    expect(refused).not.toHaveBeenCalled()
+    expect(server.sent('join')).toHaveLength(1)
+  })
+
+  it('tells the refusal listeners about a refused join, also a late listener', async () => {
+    const { server, clock, connection } = setup({ onJoin: () => ({ error: 'forbidden' }) })
+    const codes: string[] = []
+    connection.onRefusal('note:1', error => codes.push(`first ${error.code}`))
+    connection.connect()
+    connection.retain('note:1')
+    await settle(clock)
+    connection.onRefusal('note:1', error => codes.push(`late ${error.code}`))
+    await settle(clock)
+    expect(codes).toEqual(['first forbidden', 'late forbidden'])
+    server.options.onJoin = () => ({})
+    void connection.join('note:1')
+    await settle(clock)
+    const stop = connection.onRefusal('note:1', () => codes.push('joined'))
+    await settle(clock)
+    stop()
+    expect(codes).toHaveLength(2)
+  })
+
   it('keeps the waiters of a join over a drop, and resolves them after the reconnect', async () => {
     const { server, clock, connection } = setup({ onJoin: () => 'none' })
     connection.connect()

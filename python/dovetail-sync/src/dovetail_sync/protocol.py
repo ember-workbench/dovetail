@@ -444,7 +444,8 @@ class Checker:
             self.api_error(error, self.join("errors", index))
 
     def check_error(self, m: dict[str, Any]) -> None:
-        self.optional_name(m, "ref", "")
+        for key in ("ref", "room", "doc"):
+            self.optional_name(m, key, "")
         if m.get("code") not in ERROR_CODES:
             self.fail("code", "is not a known code")
         self.string(m.get("message"), "message")

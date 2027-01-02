@@ -44,6 +44,9 @@ The members:
   it. `onJoin` runs after each join ack, also after a reconnect. `onReset` runs before it when
   the ack has `reset: true`: the server could not send each change after the cursor of the
   client, so the client must load the data of the room again (ADR 0024).
+- `onRefusal(room, listener)` runs when the server refuses the join of a room, and when it removes
+  this client from the room later (ADR 0045). After `forbidden`, the connection joins again only at
+  the next `join(room)` or reconnect.
 - `retain(room)` joins a room and gives a release function. The connection leaves the room
   when the last holder releases it. Use it, not `join` and `leave`, when more than one part of
   an app uses a room.
@@ -146,6 +149,11 @@ await session.destroy()
   `doc-update`. After each join, the session sends the stored updates again.
 - The session clears the storage only after a ping comes back, because then the server has
   the updates. `synced` is then true.
+- When the server refuses an update or the room, `refusal` has the error, and
+  `onRefusalChange(listener)` tells your app. The session is not `synced`, and it keeps the
+  updates. It sends them again after the next join or the next local update. It does not keep an
+  update that the server refused with `invalid-message` or `too-large`, because the server never
+  takes it. That session is then not `synced` again.
 - The room awareness goes to `handle.awareness`. The remote ids are the session ids of the
   protocol.
 - `destroy()` stops the sync and releases the room. The updates that the server does not have

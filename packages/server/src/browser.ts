@@ -2,6 +2,7 @@
 // HTTP code and no `ws`, so a page (a demo, a story) can run a full server.
 export { DovetailServer, SERVER_ORIGIN, createDovetailServer } from './server'
 export type {
+  AccessTarget,
   DovetailServerOptions,
   NotifyPayload,
   RoomAction,

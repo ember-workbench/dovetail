@@ -74,6 +74,9 @@ Read [Auth hooks](auth-hooks.md) for when `getToken` is necessary.
   it. `onJoin` runs after each join ack, also after a reconnect.
 - `onReset` runs after a join ack with `reset: true`, before the `onJoin` listeners. Read
   [The store feed](store-feed.md).
+- `onRefusal(room, listener)` runs when the server refuses the join of a room, and when it removes
+  this client from the room later. After `forbidden`, the connection joins again only at the next
+  `join(room)` or reconnect. Read [Auth hooks](auth-hooks.md).
 - `retain(room)` joins a room and gives a release function. The connection leaves the room when
   the last holder releases it. Use it, not `join` and `leave`, when more than one part of an app
   uses a room.

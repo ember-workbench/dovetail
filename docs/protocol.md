@@ -92,6 +92,24 @@ set to that id.
 The error codes are `invalid-message`, `too-large`, `unsupported-version`, `unauthorized`,
 `forbidden`, `not-joined`, `rate-limited` and `internal`.
 
+An `error` can have two more fields (ADR 0045). A client that does not know them ignores them.
+
+- `room` and `doc`: the server refused a `doc-update` or a `doc-sync` of that document. These
+  messages have no `id`, so the error has no `ref`.
+- `room` with no `doc`: the server removed the session from that room. Read [Rooms](#rooms).
+
+An error of an `awareness` message has no `room`, because it is not a removal.
+
+```json
+{
+  "type": "error",
+  "code": "forbidden",
+  "room": "note:1",
+  "doc": "body",
+  "message": "You cannot write to this room."
+}
+```
+
 ## Rooms
 
 `join` adds the client to a room. `since` is the last feed cursor that the client has. The
@@ -107,6 +125,21 @@ The server calls the host `authorize(user, room, action)` hook for each join, wi
 ```json
 { "type": "join", "id": "r1", "room": "note:1", "since": "c41" }
 { "type": "ack", "ref": "r1", "cursor": "c44" }
+```
+
+A server can ask for the join right again later. It then removes a session with no right from
+the room, and sends an `error` with the `room` and no `ref`. The code is `forbidden`, or
+`internal` when the hook failed. The session gets nothing more of the room, and the other members
+get its null awareness state. The client can send a `join` again: after `forbidden`, when the user
+has the right again, and after `internal`, after a backoff.
+
+```json
+{
+  "type": "error",
+  "code": "forbidden",
+  "room": "note:1",
+  "message": "You cannot read this room now."
+}
 ```
 
 When the server cannot send each change after `since` (its history of the room is shorter, it

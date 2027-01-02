@@ -36,6 +36,9 @@ Read [Auth hooks](../features/auth-hooks.md) for the code.
 - `authorize` decides who can write. `handleWrite` decides if the write is valid. Check each
   field of a write there, and reject a bad write with a 4xx status.
 - The server calls `authorize` for each update, so keep the hook fast.
+- A join gives the read access until the session leaves the room. When you take a right away, call
+  `server.reauthorize({ room, user })` on the Node server. The Rails, Django and FastAPI servers do
+  not have it yet: there, the read access stays until the connection ends.
 
 ## The per-user room and notifications
 
@@ -101,4 +104,6 @@ Read [Auth hooks](../features/auth-hooks.md) for the code.
 10. Use `wss:` and `https:` URLs only. The token goes in each `hello` and each SSE request.
 11. On Rails, give `attributes:` to each `broadcasts_dovetail`, with only the columns that each
     member of the room can see.
-12. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`) to your logs.
+12. On the Node server, call `reauthorize` after each change that takes a right away: a role, a
+    membership, or a record in the trash. Check the rooms of the modules too.
+13. Send `onError` and `onWarning` (Ruby `on_error`, `on_warning`) to your logs.

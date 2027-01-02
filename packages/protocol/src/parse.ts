@@ -290,7 +290,7 @@ const BODIES: Record<string, (c: Checker, m: Record<string, unknown>) => void> =
     c.array(m['errors'], 'errors').forEach((e, i) => c.apiError(e, join('errors', i)))
   },
   error(c, m) {
-    c.optionalName(m, 'ref', '')
+    for (const key of ['ref', 'room', 'doc']) c.optionalName(m, key, '')
     if (!(ERROR_CODES as readonly unknown[]).includes(m['code']))
       c.fail('code', 'is not a known code')
     c.string(m['message'], 'message')

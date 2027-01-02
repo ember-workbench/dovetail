@@ -1,6 +1,6 @@
 # 0030: Server writes, a local doc cache and a tracked map
 
-Status: proposed (2026-12-07)
+Status: proposed (2026-12-07). ADR 0045 changes when a session saves its snapshot.
 
 ## Context
 

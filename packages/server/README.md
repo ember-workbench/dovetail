@@ -126,21 +126,22 @@ than `maxDocBytes` (default 16 MiB of base64) with a `too-large` error.
 
 A user can join only the own per-user room (`user:<id>`), whatever `authorize` answers.
 
-| Method                    |                                                                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `accept(transport)`       | Serves one connection: a `ServerTransport` (a `TextSocket`, or the server end of a `FakeHub`).                       |
-| `publish(room, document)` | Sends a JSON:API document to the store feed of a room. Gives the cursor.                                             |
-| `remove(room, ref)`       | Sends the delete of one record. Gives the cursor.                                                                    |
-| `notify(userId, payload)` | Makes, stores and sends a notification. `payload`: `verb`, `actor`, `target`, and an optional `id` and `attributes`. |
-| `markRead(userId, id)`    | Sets `readAt`, and feeds the change to the per-user room.                                                            |
-| `archive(userId, id)`     | Sets `archivedAt`, and feeds the change.                                                                             |
-| `markAllRead(userId)`     | Marks each unread notification as read. Gives the count.                                                             |
-| `authenticate(token)`     | The user of a token, with the hook. Null on a refusal or an error.                                                   |
-| `notifications`           | The `NotificationStore`.                                                                                             |
-| `id`                      | The id of the server on the bus.                                                                                     |
-| `bus`                     | The bus of the server, or undefined.                                                                                 |
-| `sendFrame(frame)`        | Sends a frame of a `POST /sse` on the bus. False with no bus or when the bus fails. The routes use it.               |
-| `close()`                 | Closes each connection, and stops the listener of the bus.                                                           |
+| Method                        |                                                                                                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accept(transport)`           | Serves one connection: a `ServerTransport` (a `TextSocket`, or the server end of a `FakeHub`).                                                                                                            |
+| `publish(room, document)`     | Sends a JSON:API document to the store feed of a room. Gives the cursor.                                                                                                                                  |
+| `remove(room, ref)`           | Sends the delete of one record. Gives the cursor.                                                                                                                                                         |
+| `notify(userId, payload)`     | Makes, stores and sends a notification. `payload`: `verb`, `actor`, `target`, and an optional `id` and `attributes`.                                                                                      |
+| `markRead(userId, id)`        | Sets `readAt`, and feeds the change to the per-user room.                                                                                                                                                 |
+| `archive(userId, id)`         | Sets `archivedAt`, and feeds the change.                                                                                                                                                                  |
+| `markAllRead(userId)`         | Marks each unread notification as read. Gives the count.                                                                                                                                                  |
+| `authenticate(token)`         | The user of a token, with the hook. Null on a refusal or an error.                                                                                                                                        |
+| `reauthorize({ room, user })` | Asks again for the `join` right of the sessions in a room, of a user, or of a user in a room, and removes the sessions with no right. Call it when you take a right away. Gives the count of this server. |
+| `notifications`               | The `NotificationStore`.                                                                                                                                                                                  |
+| `id`                          | The id of the server on the bus.                                                                                                                                                                          |
+| `bus`                         | The bus of the server, or undefined.                                                                                                                                                                      |
+| `sendFrame(frame)`            | Sends a frame of a `POST /sse` on the bus. False with no bus or when the bus fails. The routes use it.                                                                                                    |
+| `close()`                     | Closes each connection, and stops the listener of the bus.                                                                                                                                                |
 
 ## More than one server
 
@@ -179,6 +180,9 @@ const server = createDovetailServer({ bus, docs, notifications /* and the hooks 
   as a `signal` message (ADR 0033). The server of the sender makes the checks. The server of
   the target gives it only to a session of version 2 in the room. Update all the servers before
   you turn `signals` on: an older server sends a `signal` of the bus to `onError`.
+- `reauthorize` sends a `reauthorize` message, and each server checks its own sessions (ADR 0045).
+  It rejects when the bus fails. An older server sends the message to `onError` and does no check,
+  so update all the servers first.
 - `MemoryServerBus` is a bus in memory, for tests with two servers in one process.
 
 ## Postgres

@@ -1,5 +1,6 @@
 export { DovetailServer, SERVER_ORIGIN, createDovetailServer } from './server'
 export type {
+  AccessTarget,
   DovetailServerOptions,
   NotifyPayload,
   RoomAction,
