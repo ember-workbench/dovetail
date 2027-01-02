@@ -23,6 +23,8 @@ type Options struct {
 	Documents          DocumentStore
 	Notifications      NotificationStore
 	Bus                Bus
+	// WebSocketOrigins lists additional origin patterns for the WebSocket upgrade.
+	WebSocketOrigins []string
 }
 
 // User identifies an authenticated host user.

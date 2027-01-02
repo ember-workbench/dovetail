@@ -22,7 +22,7 @@ func TestServerMount(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	checkStatus(t, mux, "/dovetail/ws", http.StatusNotImplemented)
+	checkStatus(t, mux, "/dovetail/ws", http.StatusUpgradeRequired)
 	checkStatus(t, mux, "/health", http.StatusNoContent)
 
 	var callers sync.WaitGroup
