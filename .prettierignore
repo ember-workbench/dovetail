@@ -15,10 +15,6 @@ docs/site/demo/
 docs/site/404.html
 # The gems have their own formatter (rubocop).
 ruby/
-# The Workbench release kit: a copy, locked by scripts/release-kit/lock.json, and the
-# workflow that it writes from release-kit.json (node scripts/release-kit/release-kit.mjs).
-scripts/release-kit/
-.github/workflows/release.yml
 # The Workbench footer kit: a copy, locked by scripts/workbench-footer/lock.json, and the
 # files that it writes from workbench-footer.json (node scripts/workbench-footer/footer.mjs).
 scripts/workbench-footer/

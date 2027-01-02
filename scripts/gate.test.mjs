@@ -61,7 +61,7 @@ test('the job gate always runs, and passes only when each part passed', () => {
   const gate = ci.slice(ci.indexOf('\n  gate:\n'))
   assert.match(gate, /^ {4}name: gate$/m)
   assert.match(gate, /^ {4}needs: part$/m)
-  assert.match(gate, /^ {4}if: always\(\)$/m)
+  assert.match(gate, /^ {4}if: always\(\) && github\.event\.pull_request\.draft != true$/m)
   assert.match(gate, /RESULT: \$\{\{ needs\.part\.result \}\}/)
   assert.match(gate, /run: test "\$RESULT" = success$/m)
 })
