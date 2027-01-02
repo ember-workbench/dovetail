@@ -2905,6 +2905,14 @@
                     "state": "accepted"
                   },
                   {
+                    "key": "adr/0046-go-socketio-library",
+                    "label": "ADR",
+                    "title": "The Go Server Uses Zishang520 Socket.IO",
+                    "href": "adr/0046-go-socketio-library/index.html",
+                    "status": "Accepted",
+                    "state": "accepted"
+                  },
+                  {
                     "key": "polish/go-server-parity-wi-1",
                     "label": "PR",
                     "title": "#100 feat(go): add the server module and checks",
@@ -2945,6 +2953,12 @@
                     "label": "PR",
                     "title": "#107 feat(go): serve SSE sessions",
                     "href": "#"
+                  },
+                  {
+                    "key": "polish/go-server-parity-wi-8",
+                    "label": "PR",
+                    "title": "#108 feat(go): serve Socket.IO sessions",
+                    "href": "#"
                   }
                 ]
               }
@@ -2964,7 +2978,7 @@
         <!-- For the readers of the index: the title, the summary and the meta of the page. -->
         <header hidden>
           <h1>Knowledge base</h1>
-          <p class="lead">7 pages in 1 group.</p>
+          <p class="lead">8 pages in 1 group.</p>
           <dl class="meta">
             <div>
               <dt>Status</dt>
@@ -3068,7 +3082,7 @@
           <p class="kb-tags">
             <span data-status="accepted"><span class="tag">Accepted</span></span
             ><span>Kenneth Buck</span><span>Changed 2027-01-02</span
-            ><span class="kb-roll">7 PRs · 0 rounds</span>
+            ><span class="kb-roll">8 PRs · 0 rounds</span>
           </p>
           <p class="kb-lead">
             Add a Dovetail server in plain Go with feature and transport parity with Ruby, Python,
@@ -3098,7 +3112,7 @@
                   Go apps install a Dovetail server module that runs on net/http and supports the
                   existing Dovetail clients. 16 FRs · 3 NFRs · 19 work items · changed 2027-01-02.
                 </p>
-                <p class="kb-roll-line">Polish: 7 PRs · 0 rounds.</p>
+                <p class="kb-roll-line">Polish: 8 PRs · 0 rounds.</p>
               </li>
             </ul>
           </div>
@@ -3132,6 +3146,16 @@
                 <span data-status="accepted"><span class="tag">Accepted</span></span>
                 <p>
                   The Go server uses Coder WebSocket v1.8.15 for the WebSocket route. 2 options ·
+                  changed 2027-01-02.
+                </p>
+              </li>
+              <li>
+                <a href="adr/0046-go-socketio-library/index.html"
+                  >The Go Server Uses Zishang520 Socket.IO</a
+                >
+                <span data-status="accepted"><span class="tag">Accepted</span></span>
+                <p>
+                  The Go server uses Zishang520 Socket.IO v2.5.0 and Engine.IO v2.5.0. 2 options ·
                   changed 2027-01-02.
                 </p>
               </li>
@@ -3255,9 +3279,25 @@
                   </li>
                 </ul>
               </div>
+              <div class="kb-wi">
+                <p class="kb-wi-h">
+                  <a href="prd/2027-01-02-go-server-parity/index.html#WI-8">WI-8</a> Socket.IO
+                  transport
+                </p>
+                <ul>
+                  <li class="kb-pr">
+                    <a href="https://github.com/ember-workbench/dovetail/pull/108"
+                      >#108 feat(go): serve Socket.IO sessions</a
+                    >
+                    <span class="tag">Open</span>
+                    <ol class="kb-rungs" aria-label="Polish rounds of #108"></ol>
+                    <p>0 rounds · 0 open.</p>
+                  </li>
+                </ul>
+              </div>
               <p class="kb-none">
-                WI-8, WI-9, WI-10, WI-11, WI-12, WI-13, WI-14, WI-15, WI-16, WI-17, WI-18 and WI-19:
-                no pull request yet.
+                WI-9, WI-10, WI-11, WI-12, WI-13, WI-14, WI-15, WI-16, WI-17, WI-18 and WI-19: no
+                pull request yet.
               </p>
             </div>
           </div>
@@ -3305,6 +3345,16 @@
                   </td>
                   <td>Kenneth Buck (agent)</td>
                   <td>Record the approved WebSocket dependency.</td>
+                </tr>
+                <tr>
+                  <td>2027-01-02</td>
+                  <td>
+                    <a href="adr/0046-go-socketio-library/index.html"
+                      >The Go Server Uses Zishang520 Socket.IO</a
+                    >
+                  </td>
+                  <td>Kenneth Buck (agent)</td>
+                  <td>Recorded the maintainer&#39;s approval of Zishang520 Socket.IO.</td>
                 </tr>
                 <tr>
                   <td>2027-01-02</td>
@@ -3413,7 +3463,7 @@
             </table>
           </div>
         </section>
-        <p class="foot">Built by skillsaw from 7 pages and tree.json.</p>
+        <p class="foot">Built by skillsaw from 8 pages and tree.json.</p>
       </main>
     </div>
     <!-- skillsaw:script -->

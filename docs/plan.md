@@ -335,6 +335,8 @@ The maintainer added the Go server to decision 4 in
   [ADR-0043](adr/0043-go-session-state-machine/index.html).
 - The Go WebSocket route uses Coder WebSocket v1.8.15. See
   [ADR-0044](adr/0044-go-websocket-library/index.html).
+- The Go Socket.IO route uses Zishang520 Socket.IO and Engine.IO v2.5.0. See
+  [ADR-0046](adr/0046-go-socketio-library/index.html).
 - The Go server will pass the shared conformance suite over WebSocket, SSE, and Socket.IO.
 
 ## Modules (2026-12-11)

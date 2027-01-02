@@ -707,6 +707,13 @@
       "title": "The Go Server Uses Coder WebSocket",
       "tracker": null
     },
+    "adr/0046-go-socketio-library": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0046-go-socketio-library/index.html",
+      "title": "The Go Server Uses Zishang520 Socket.IO",
+      "tracker": null
+    },
     "prd/2026-12-07-co-edited-document-types": {
       "kind": "prd",
       "onePager": null,

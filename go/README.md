@@ -15,7 +15,8 @@ mux.Handle("/dovetail/", http.StripPrefix("/dovetail", server))
 
 The host handles process signals. Call `server.Shutdown(ctx)` before the host stops its
 HTTP server so Dovetail can close its own streams first.
-The WebSocket route is `GET /dovetail/ws`. The SSE route uses `GET` and `POST` at `/dovetail/sse`. The Socket.IO route serves HTTP 501.
+The WebSocket route is `GET /dovetail/ws`. SSE and Socket.IO use `GET` and `POST` at
+`/dovetail/sse` and `/dovetail/socket.io`.
 The Dovetail handler serves HTTP 503 after shutdown starts.
 
 ## WebSocket sessions
@@ -39,6 +40,18 @@ frame to the same route in a separate POST. The POST includes the connection ID 
 If the host supplies a bus, all SSE POST frames go through it. The server that owns the
 stream compares the header digest before it accepts a frame. The bus receives the digest
 of the authorization header and the Dovetail frame. Use a trusted bus for protocol frames.
+
+## Socket.IO sessions
+
+Use the existing Dovetail Socket.IO transport with the mounted URL
+`https://example.com/dovetail/socket.io`. The route supports the default namespace
+over WebSocket and HTTP long-polling. The default client can start with polling
+and upgrade to WebSocket. See [ADR-0046](../docs/adr/0046-go-socketio-library/index.html).
+
+The route accepts requests when the `Origin` host matches the request host or when
+the client omits the `Origin` header.
+If a load balancer serves more than one Go server, use sticky routing for a polling
+session and its upgrade request. Each server keeps its own Engine.IO sessions.
 
 ## Rooms and documents
 
