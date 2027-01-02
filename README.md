@@ -164,6 +164,36 @@ volta run --node 24.11.1 pnpm install
 volta run --node 24.11.1 pnpm gate
 ```
 
+### Skillsaw setup
+
+Run these steps from the repository root.
+
+1. Install the development dependencies from [pnpm-lock.yaml](pnpm-lock.yaml).
+
+   ```sh
+   volta run --node 24.11.1 pnpm install --frozen-lockfile
+   ```
+
+2. Copy the Skillsaw skills and rules into the checkout.
+
+   ```sh
+   volta run --node 24.11.1 pnpm exec skillsaw install
+   ```
+
+3. Format the [agent instructions](AGENTS.md) that Skillsaw updates.
+
+   ```sh
+   volta run --node 24.11.1 pnpm exec prettier --write AGENTS.md
+   ```
+
+4. Check that Skillsaw reads the [project configuration](.skillsaw/config.json).
+
+   ```sh
+   volta run --node 24.11.1 pnpm exec skillsaw livery show
+   ```
+
+Skillsaw shows the project name. Git ignores the local skills and rules.
+
 ## License
 
 MIT. Read [LICENSE](LICENSE).

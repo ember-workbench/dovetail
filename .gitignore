@@ -8,6 +8,9 @@ declarations/
 tmp/
 testem.log
 .eslintcache
+/.agents/
+/.claude/
+/.skillsaw/test-report.xml
 
 # Copied into each package by its prepack (scripts/legal-files.mjs).
 packages/*/LICENSE
