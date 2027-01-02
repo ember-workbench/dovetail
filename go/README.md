@@ -15,7 +15,7 @@ mux.Handle("/dovetail/", http.StripPrefix("/dovetail", server))
 
 The host handles process signals. Call `server.Shutdown(ctx)` before the host stops its
 HTTP server so Dovetail can close its own streams first.
-The WebSocket route is `GET /dovetail/ws`. The SSE and Socket.IO routes serve HTTP 501.
+The WebSocket route is `GET /dovetail/ws`. The SSE route uses `GET` and `POST` at `/dovetail/sse`. The Socket.IO route serves HTTP 501.
 The Dovetail handler serves HTTP 503 after shutdown starts.
 
 ## WebSocket sessions
@@ -29,6 +29,16 @@ Each pattern matches an origin host. A pattern with a scheme matches the scheme 
 The server checks the message size before it passes a text frame to the session.
 It sends a WebSocket ping at each `PingInterval`. It closes a connection that does not answer
 within that interval. The Dovetail protocol also supports its own JSON ping and pong.
+
+## SSE sessions
+
+The existing SSE transport opens a stream and reads its `open` event. It sends each client
+frame to the same route in a separate POST. The POST includes the connection ID in
+`Dovetail-Connection` and the same `Authorization` header as the stream.
+
+If the host supplies a bus, all SSE POST frames go through it. The server that owns the
+stream compares the header digest before it accepts a frame. The bus receives the digest
+of the authorization header and the Dovetail frame. Use a trusted bus for protocol frames.
 
 ## Rooms and documents
 

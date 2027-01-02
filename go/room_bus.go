@@ -18,8 +18,10 @@ func (server *Server) applyBus(message BusMessage) error {
 		return server.applyBusRelay(message.Payload, frameDocUpdate)
 	case BusAwareness:
 		return server.applyBusRelay(message.Payload, frameAwareness)
-	case BusFrame, BusSignal:
-		// The transport and signal handlers consume these event kinds.
+	case BusFrame:
+		return server.applySSEFrame(message.Payload)
+	case BusSignal:
+		// The signal handler consumes this event kind.
 		return nil
 	default:
 		return errors.New("unknown event kind")

@@ -133,6 +133,10 @@ func newSessionMachine() *fsm.FSM {
 }
 
 func (server *Server) serveSession(ctx context.Context, transport frameTransport) error {
+	return server.serveStartedSession(ctx, transport, nil)
+}
+
+func (server *Server) serveStartedSession(ctx context.Context, transport frameTransport, start func(context.Context) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	current := &session{
@@ -148,6 +152,11 @@ func (server *Server) serveSession(ctx context.Context, transport frameTransport
 		return current.closeTransport(ctx, refusal)
 	}
 	defer server.release(current)
+	if start != nil {
+		if err := start(ctx); err != nil {
+			return errors.Join(err, current.finish(ctx, closeTransport))
+		}
+	}
 
 	writerDone := make(chan struct{})
 	go func() {

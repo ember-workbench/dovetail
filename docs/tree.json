@@ -64,6 +64,16 @@
       "parent": "prd/2027-01-02-go-server-parity#WI-6",
       "parentFrom": "flag",
       "rungs": []
+    },
+    "polish/go-server-parity-wi-7": {
+      "title": "feat(go): serve SSE sessions",
+      "branch": "go-server-parity/wi-7",
+      "pr": 107,
+      "prUrl": "https://github.com/ember-workbench/dovetail/pull/107",
+      "state": "open",
+      "parent": "prd/2027-01-02-go-server-parity#WI-7",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
